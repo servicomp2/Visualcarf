@@ -28,7 +28,11 @@ case "${1:-}" in
         mkdir -p target/nsis/paquetes
         (cd target/nsis/paquetes && apt-get download nsis nsis-common && for d in nsis*.deb; do dpkg-deb -x "$d" ..; done)
       fi
-      export PATH=$PWD/target/nsis/usr/bin:$PATH NSISDIR=$PWD/target/nsis/usr/share/nsis
+      # Tauri no deja pasar NSISDIR: la pone este guion.
+      mkdir -p target/nsis/bin
+      printf '#!/bin/sh\nexport NSISDIR="%s"\nexec "%s" "$@"\n' "$PWD/target/nsis/usr/share/nsis" "$PWD/target/nsis/usr/bin/makensis" > target/nsis/bin/makensis
+      chmod +x target/nsis/bin/makensis
+      export PATH=$PWD/target/nsis/bin:$PATH
     fi
     export CARGO_TARGET_DIR=$PWD/target/ide-windows XDG_CACHE_HOME=$PWD/target/cache
     # El programa no arranca sin esta biblioteca a su lado.
