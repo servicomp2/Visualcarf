@@ -1,7 +1,9 @@
 # Estado
 
 Actualizado: 2026-12-30. Publicada: 0.0.1. La 0.0.2 está enviada (etiqueta `v0.0.2`), en la
-cola de GitHub Actions por una incidencia suya. Hay cambios posteriores sin publicar (`CAMBIOS.md`). Repositorio: https://github.com/servicomp2/Visualcarf
+cola de GitHub Actions por una incidencia suya. La 0.0.3 (lógica visual, informes, licencia nueva y sin Codex) está solo en
+este equipo: paquetes en `salida/publicacion-0.0.3/paquetes` y código en `main`, **sin subir hasta que el autor lo pida**.
+Repositorio: https://github.com/servicomp2/Visualcarf
 
 ## Hecho y comprobado en Linux
 - IDE: proyectos, tablas, generación de pantallas, diseñador con arrastrar y soltar, propiedades, acciones de los botones,
@@ -15,7 +17,7 @@ cola de GitHub Actions por una incidencia suya. Hay cambios posteriores sin publ
 - Gráficos dinámicos con Apache ECharts.
 - Informes: asistente, diseñador por secciones, grupos, totales, fórmulas, filtros, datos que se piden, formato condicional,
   gráficos, vista previa, impresión y archivos PDF, Excel, Word, CSV y texto. Con SQLite, PostgreSQL y MariaDB.
-- Generación de aplicaciones para Linux y Windows. Con SQLite pesan 6,1 MB en Linux y 5 MB en Windows.
+- Generación de aplicaciones para Linux y Windows. Con SQLite pesan 7,3 MB en Linux y 5,9 MB en Windows.
 - Asistente de IA: API compatible con OpenAI (con un servidor simulado) y MCP. Claude Code leyó un
   proyecto de prueba por MCP.
 - Paquetes: `.deb` para Linux e instalador `.exe` para Windows, que prepara y publica `publicar.sh`.
@@ -23,7 +25,8 @@ cola de GitHub Actions por una incidencia suya. Hay cambios posteriores sin publ
   simula el permiso de administrador (`pkexec`).
 - «Acerca de»: versión, autor, licencia, repositorio y licencias de terceros.
 - Marca e icono, hechos con Codex.
-- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_controles.py`, `e2e_logica.py`, `e2e_ia.py`, `e2e_informes.py` y `e2e_actualizar.py`.
+- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_controles.py`, `e2e_logica.py`, `e2e_ia.py` y `e2e_informes.py` pasan con la 0.0.3. `e2e_actualizar.py` pasó
+  con la 0.0.2 y no se ha repetido.
 
 ## Sin comprobar
 - Nada se ha abierto en un equipo con Windows: ni el IDE ni las aplicaciones generadas. En Wine, el instalador instala y
