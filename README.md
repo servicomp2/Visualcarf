@@ -3,7 +3,7 @@
 IDE visual para crear aplicaciones de escritorio con base de datos sin programar, con la forma de trabajar de
 Visual Basic 6: arrastras controles a un formulario, ajustas sus propiedades y pulsas Ejecutar.
 
-- El IDE funciona en Linux. Hay versión para Windows, todavía sin probar en un equipo con Windows.
+- El IDE funciona en Linux y Windows
 - Genera aplicaciones para Linux y Windows, sin instalar compiladores.
 - Bases de datos: SQLite, PostgreSQL y MariaDB.
 - Más de 30 controles: cajas con formato, menús, pestañas, temporizador, calendario, gráficos...
@@ -16,7 +16,6 @@ Descarga el paquete de tu sistema desde la [última versión](https://github.com
 - **Ubuntu, Debian y derivados**: el `.deb`. `sudo apt install ./VisualCarf_*_amd64.deb`
 - **Windows**: el `-setup.exe`. No está firmado con un certificado de Microsoft, así que Windows puede avisar al abrirlo.
 
-Después se actualiza solo.
 
 ## Documentación
 - [Manual de uso](docs/manual.md)
@@ -42,4 +41,4 @@ herramientas/publicar.sh parche          # publica la versión siguiente (solo e
 
 ## Autor y licencia
 Cesar Augusto Rojas Fuenmayor. El IDE es código abierto con licencia AGPL-3.0; lo que va dentro de las aplicaciones que
-creas, con Apache 2.0, así que puedes venderlas. Detalle en [LICENCIAS.md](LICENCIAS.md).
+creas, con Apache 2.0. Detalle en [LICENCIAS.md](LICENCIAS.md).
