@@ -5,6 +5,7 @@
 |---|---|
 | `crates/datos` | Acceso a datos. Misma interfaz para todos los motores (sqlx). |
 | `crates/puente` | Órdenes de Tauri sobre los datos, comunes al IDE y al motor. |
+| `crates/informes` | Crea los PDF, con sus letras, y los paquetes de Excel y Word. |
 | `crates/proyecto` | Mete el proyecto dentro del ejecutable y lo lee. |
 | `ide` | Programa del IDE (Tauri 2). |
 | `motor` | Programa que ejecuta las aplicaciones creadas (Tauri 2). |
@@ -61,8 +62,9 @@ Claude va por MCP porque [Anthropic no permite](https://code.claude.com/docs/en/
 envíen peticiones con la suscripción de sus usuarios. VisualCarf no lee las credenciales de Claude ni de Codex.
 
 Con Codex el límite es otro: OpenAI [admite el plan de ChatGPT](https://developers.openai.com/siwc) en proyectos de código
-abierto y en proyectos personales locales, pero no en productos comerciales sin acuerdo previo. Si VisualCarf se vende, hay
-que quitar la opción de Codex dentro del IDE o acordarlo con OpenAI. Su documentación no menciona expresamente
+abierto y en proyectos personales locales, pero no en productos comerciales sin acuerdo previo. **Pendiente de decidir:** con
+la licencia PolyForm Shield, VisualCarf ya no es de código abierto en sentido estricto. Al repartirlo hay que quitar la
+opción de Codex dentro del IDE o acordarla con OpenAI. Su documentación no menciona expresamente
 `codex exec`, que es lo que usa el IDE. Consultado el 2026-12-30.
 
 El proceso MCP y el IDE se comunican con archivos en `.visualcarf`, junto al proyecto, que se borran al cerrar el panel.
@@ -95,6 +97,17 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
 - Notificaciones del sistema sin dependencias pesadas: D-Bus con GLib en Linux y WinRT en Windows, donde la aplicación se
   registra en `HKCU\Software\Classes\AppUserModelId`.
 
+### Informes
+- `reporte.ts` hace dos pasos sin depender de la interfaz: `desplegar` agrupa y calcula; `paginar` coloca los trazos de cada
+  página. La vista previa, la impresión, el PDF, Word y el texto salen de ahí, así que coinciden. Excel y CSV salen de lo
+  desplegado, para llevar valores y no textos.
+- Las medidas son de 1/96 de pulgada. Los textos se miden en la interfaz con la misma letra que se incrusta en el PDF.
+- `datosInforme.ts` lee hasta 200.000 registros, ya filtrados por la base de datos. Más allá, pide usar un filtro.
+- PDF propio (`pdf-writer`, `subsetter`) en lugar del que imprime el sistema: sale igual en Linux y Windows, no abre ningún
+  cuadro y solo lleva las letras usadas. Excel y Word son XML propio: las bibliotecas pesaban más que todo lo demás.
+- Al imprimir en Linux se indica la hoja a GTK, porque WebKitGTK no hace caso del `@page` de la página; WebView2 sí.
+- Las compilaciones de prueba guardan e imprimen sin preguntar en la carpeta `VCARF_GUARDAR_EN`; las definitivas la ignoran.
+
 ## Formato `.vcarf`
 JSON con `formato: 1`. Los tipos están en `web/src/nucleo/modelo.ts`. `esquema` es una copia de las tablas usadas, que el
 motor crea la primera vez si la base es SQLite.
@@ -105,6 +118,7 @@ motor crea la primera vez si la base es SQLite.
 | Tauri y sus extensiones, sqlx, tokio | MIT o Apache 2.0 |
 | Svelte, Vite | MIT |
 | Apache ECharts | Apache 2.0 |
+| pdf-writer, subsetter, ttf-parser, miniz_oxide, png | MIT o Apache 2.0 |
 | anthropic (solo en el IDE) | Apache 2.0 |
 | editpe, image (solo en el IDE) | BSD 2-Clause; MIT o Apache 2.0 |
 | reqwest, keyring, tempfile (solo en el IDE) | MIT o Apache 2.0 |

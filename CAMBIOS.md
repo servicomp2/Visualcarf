@@ -1,6 +1,9 @@
 # Cambios
 
 ## Sin publicar
+- Informes: se diseñan por secciones arrastrando campos, con grupos, totales, fórmulas, gráficos, filtros, datos que se piden
+  al abrir y formato según condiciones. Un asistente los crea a partir de una tabla.
+- Los informes se ven antes de imprimir y se guardan en PDF, Excel, Word, CSV y texto. También desde un botón de la aplicación.
 - Licencia nueva del IDE: uso gratuito, también en empresas, pero sin venderlo ni hacerle competencia sin permiso del autor.
   Las aplicaciones que creas siguen siendo tuyas.
 - Lógica sin código: condiciones «Si… si no…», bucles (repetir, mientras y por cada registro de una tabla), variables y

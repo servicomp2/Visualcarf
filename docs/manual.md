@@ -119,7 +119,51 @@ Arrastra un **Gráfico**, elige la tabla, por qué campo se agrupa y qué se cal
 El gráfico se actualiza cuando cambian los datos en la aplicación. Si otros equipos usan el mismo servidor, indica en
 **Releer cada** cuántos segundos debe esperar para volver a consultar.
 
-## 7. Generar la aplicación
+## 7. Informes
+Pulsa **Informe nuevo**, elige la tabla, los campos, por qué agrupar y qué sumar. El asistente crea el informe completo y
+después lo ajustas. También puedes empezar en blanco.
+
+### Secciones
+| Sección | Cuándo sale |
+|---|---|
+| Encabezado del informe | Una vez, al principio |
+| Encabezado de página | Arriba de cada página |
+| Encabezado de grupo | Al empezar cada grupo |
+| Detalles | Una vez por registro |
+| Pie de grupo | Al terminar cada grupo: el sitio de los subtotales |
+| Pie del informe | Una vez, al final: el sitio de los totales |
+| Pie de página | Abajo de cada página |
+
+Arrastra los campos desde **Campos**, también los de las tablas relacionadas, y mueve los elementos de una sección a otra.
+La altura se cambia arrastrando el borde de abajo. En **Propiedades** cada sección puede empezar página nueva u ocultarse
+según una condición.
+
+### Elementos
+- **Campo**, **Texto** (con datos dentro: `Página {pagina} de {paginas}`), **Imagen**, **Gráfico**, **Recuadro** y **Líneas**.
+- **Total**: suma, promedio, cantidad, mínimo o máximo. Calcula sobre lo que abarca su sección: en un pie de grupo, el grupo;
+  en el pie del informe, todo. También puede ser acumulado.
+- **Fórmula**: una operación entre dos datos, como `{precio}` por `{cantidad}`.
+- **Formato condicional**: cambia el color, el fondo o la negrita si se cumple una condición.
+
+### Datos
+**Tabla, grupos, orden y filtro** reúne lo que decide qué registros salen. Con **Pedir un dato** el informe pregunta algo
+al abrirse, por ejemplo una fecha, y el filtro lo usa.
+
+### Ver, imprimir y guardar
+**Vista previa** enseña las páginas tal como se imprimen. **Guardar como** ofrece:
+
+| Formato | Para qué |
+|---|---|
+| PDF | Entregarlo igual que se ve |
+| Excel | Seguir calculando: los números y las fechas lo son de verdad |
+| Word | Cambiar el texto |
+| CSV | Pasar los registros a otro programa |
+| Texto | Verlo en cualquier sitio, sin formato |
+
+Para usarlo en la aplicación, añade a un botón la acción **Abrir o imprimir un informe**. Puede mostrarlo, imprimirlo o guardarlo, y
+filtrarlo con lo que haya en el formulario. No hay informes dentro de otros informes.
+
+## 8. Generar la aplicación
 Pulsa **Generar aplicación**, marca los sistemas y elige la carpeta. Se revisa el proyecto y se avisa de lo que falte.
 
 - **Linux**: un solo ejecutable. El equipo necesita `libwebkit2gtk-4.1-0` (en Debian y Ubuntu,
@@ -141,7 +185,7 @@ Para hacer una copia de seguridad, cierra la aplicación y copia esa carpeta.
 Con un servidor, la primera vez se piden los datos del servidor. Si marcas **Recordar en este equipo**, la contraseña
 queda sin cifrar en esa misma carpeta, legible solo por tu usuario en Linux.
 
-## 8. Asistente de IA (opcional)
+## 9. Asistente de IA (opcional)
 Pulsa **Asistente** y elige cómo conectarlo:
 
 - **Codex, con tu suscripción**: necesita Codex instalado y la sesión iniciada (`codex login` en una terminal).
@@ -157,7 +201,7 @@ pero no quita las tablas ni los campos creados.
 
 Se envían los nombres de tus tablas, campos y formularios. No se envían los registros ni las contraseñas.
 
-## 9. Actualizaciones
+## 10. Actualizaciones
 VisualCarf busca versiones nuevas al abrirse y las descarga. Cuando una está lista, aparece un aviso con sus novedades:
 pulsa **Actualizar y reiniciar** o déjalo para **Más tarde**. En Linux se pide la contraseña del equipo.
 
@@ -166,6 +210,6 @@ desactivar la búsqueda automática. Ahí están también la versión, el autor,
 
 Las aplicaciones que creas con VisualCarf no se actualizan solas: hay que repartir el ejecutable nuevo.
 
-## 10. Configuración
+## 11. Configuración
 En **Herramientas > Configuración**: tema claro u oscuro de VisualCarf, color de realce, guardado automático, paneles a la
 vista, cuadrícula y actualizaciones. Con un proyecto abierto están también los datos de la aplicación y su base de datos.

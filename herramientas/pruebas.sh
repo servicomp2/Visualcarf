@@ -11,7 +11,7 @@ abrir_servidores
 (cd web && npm run -s check) & a=$!
 (cd web && npx vitest run --mode test) & b=$!
 fallo=0
-cargo test -q -p vcarf-datos -p vcarf-proyecto -p vcarf-puente -p vcarf-motor -p visualcarf || fallo=1
+cargo test -q -p vcarf-datos -p vcarf-informes -p vcarf-proyecto -p vcarf-puente -p vcarf-motor -p visualcarf || fallo=1
 wait $a || fallo=1
 wait $b || fallo=1
 [ $fallo = 0 ] && echo "Todo correcto" || echo "HAY FALLOS"

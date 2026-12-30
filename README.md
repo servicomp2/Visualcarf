@@ -8,6 +8,7 @@ Visual Basic 6: arrastras controles a un formulario, ajustas sus propiedades y p
 - Bases de datos: SQLite, PostgreSQL y MariaDB.
 - Más de 30 controles: cajas con formato, menús, pestañas, temporizador, calendario, gráficos...
 - Gráficos con Apache ECharts.
+- Informes por secciones, para imprimir o guardar en PDF, Excel, Word, CSV y texto.
 - Asistente de IA opcional: Codex o Claude Code con tu suscripción, o una clave de API.
 
 ## Instalar

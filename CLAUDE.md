@@ -22,6 +22,8 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
   mensajes. `VCARF_PARTE=app|editor` permite hacer las dos partes a la vez.
 - `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [capturas] [--codex]`: asistente en el IDE real, con una API
   simulada y MCP. `--codex` hace además una petición de verdad, que gasta de la suscripción.
+- `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_informes.py [capturas]`: informes, sus cinco formatos y la impresión.
+  Usa el motor y el IDE sin `--release` (`cargo build -p vcarf-motor -p visualcarf`): solo ellos guardan sin preguntar.
 - `herramientas/instaladores.sh linux|windows`: después de `motores.sh`.
 - `xvfb-run -a -s "-screen 0 1440x900x24" herramientas/e2e_actualizar.py [capturas]`: actualización completa, de 0.0.1 a 0.0.2.
 - `herramientas/publicar.sh parche|menor|mayor`: publica en GitHub (`servicomp2/Visualcarf`) y llega a todos los instalados.
