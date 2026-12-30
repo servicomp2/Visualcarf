@@ -1,4 +1,4 @@
-//! Conexión con Claude Code y Codex por MCP: `visualcarf --mcp proyecto.vcarf`.
+//! Conexión con Claude Code por MCP: `visualcarf --mcp proyecto.vcarf`.
 //!
 //! La persona usa su programa de siempre, con su suscripción, y este le ofrece dos
 //! herramientas: ver el proyecto y proponer cambios. Este proceso y el IDE se comunican con
@@ -61,17 +61,14 @@ pub fn mcp_cerrar(ruta: String) {
     let _ = std::fs::remove_dir(c);
 }
 
-/// Órdenes para conectar cada programa, listas para pegar en una terminal.
+/// Orden para conectar Claude Code, lista para pegar en una terminal.
 #[tauri::command]
-pub fn mcp_ordenes(ruta: String) -> Result<Value, String> {
+pub fn mcp_orden(ruta: String) -> Result<String, String> {
     let programa = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
     let comillas = |s: &str| if cfg!(windows) { format!("\"{s}\"") } else { format!("'{}'", s.replace('\'', "'\\''")) };
     let dir = Path::new(&ruta).parent().unwrap_or(Path::new(".")).to_string_lossy().into_owned();
     let servidor = format!("{} --mcp {}", comillas(&programa), comillas(&ruta));
-    Ok(json!({
-        "claude": format!("cd {} && claude mcp add --transport stdio visualcarf -- {servidor} && claude", comillas(&dir)),
-        "codex": format!("cd {} && codex mcp add visualcarf -- {servidor} && codex", comillas(&dir)),
-    }))
+    Ok(format!("cd {} && claude mcp add --transport stdio visualcarf -- {servidor} && claude", comillas(&dir)))
 }
 
 // ---- Lado del agente ----

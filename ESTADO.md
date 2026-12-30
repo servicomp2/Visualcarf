@@ -13,15 +13,17 @@ cola de GitHub Actions por una incidencia suya. Hay cambios posteriores sin publ
   petición de datos y avisos. Se edita con bloques anidados y también la propone la IA.
 - SQLite, PostgreSQL 18 y MariaDB, en el IDE y en las aplicaciones.
 - Gráficos dinámicos con Apache ECharts.
+- Informes: asistente, diseñador por secciones, grupos, totales, fórmulas, filtros, datos que se piden, formato condicional,
+  gráficos, vista previa, impresión y archivos PDF, Excel, Word, CSV y texto. Con SQLite, PostgreSQL y MariaDB.
 - Generación de aplicaciones para Linux y Windows. Con SQLite pesan 6,1 MB en Linux y 5 MB en Windows.
-- Asistente de IA: API compatible con OpenAI (con un servidor simulado), MCP y una petición real a Codex. Claude Code leyó un
+- Asistente de IA: API compatible con OpenAI (con un servidor simulado) y MCP. Claude Code leyó un
   proyecto de prueba por MCP.
 - Paquetes: `.deb` para Linux e instalador `.exe` para Windows, que prepara y publica `publicar.sh`.
 - Actualizaciones automáticas del IDE, firmadas. `e2e_actualizar.py` hace el recorrido completo de una versión a otra; solo
   simula el permiso de administrador (`pkexec`).
 - «Acerca de»: versión, autor, licencia, repositorio y licencias de terceros.
 - Marca e icono, hechos con Codex.
-- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_controles.py`, `e2e_logica.py`, `e2e_ia.py` y `e2e_actualizar.py` pasan.
+- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_controles.py`, `e2e_logica.py`, `e2e_ia.py`, `e2e_informes.py` y `e2e_actualizar.py`.
 
 ## Sin comprobar
 - Nada se ha abierto en un equipo con Windows: ni el IDE ni las aplicaciones generadas. En Wine, el instalador instala y
@@ -30,10 +32,11 @@ cola de GitHub Actions por una incidencia suya. Hay cambios posteriores sin publ
 - Guardar la clave en el almacén de contraseñas del sistema.
 - Notificaciones del sistema: en Linux, solo con un escritorio simulado; en Windows, sin probar.
 - Ventanas sin borde, color y hora en las aplicaciones: se dibujan, pero no tienen prueba de uso.
+- Imprimir en una impresora: solo se ha comprobado la impresión a un archivo, en Linux. En Windows, ni eso.
 - Los diálogos de elegir carpeta y archivo, y la instalación del `.deb` no tienen prueba automática.
 
 ## Falta
-1. Diseñador de reportes con PDF.
+1. Informes dentro de otros informes.
 2. Acciones que creen o cambien registros de otras tablas, y variables compartidas entre formularios.
 3. SQL Server, API REST, MongoDB y ODBC.
 4. Tarjetas y contenedores que ordenan solos su contenido.
@@ -41,11 +44,11 @@ cola de GitHub Actions por una incidencia suya. Hay cambios posteriores sin publ
 6. Android con el mismo proyecto.
 
 ## Pendiente de decidir o revisar
-- Si sale una versión de suscripción: quitar la opción de Codex o acordarla con OpenAI (ver `docs/arquitectura.md`), y pedir
+- Si sale una versión de suscripción: pedir
   permiso a quien haya aportado código.
 - Comprobar los dominios `.com` y `.dev`. Existe VCarve, de Vectric (software para CNC), con un nombre parecido.
 - Guardar una copia de `claves/actualizaciones.key` fuera de este equipo: si se pierde, las copias instaladas no podrán
   actualizarse solas.
 
 ## Siguiente paso
-Probar el IDE en Windows y empezar el diseñador de reportes.
+Probar el IDE y los informes en Windows, e imprimir en una impresora real.

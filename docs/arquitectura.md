@@ -50,22 +50,18 @@ máximo: con `resizable(false)`, GTK no baja de 200 píxeles. Los cambios de dat
 SQL. `plan.ts` ensaya la lista entera sobre una copia y, si un paso falla, no se aplica nada. No hay operaciones para
 borrar tablas ni campos. Se envía la estructura del proyecto; los registros y los datos de conexión, no.
 
-**Cuatro formas de conectar la IA**, todas opcionales:
+**Tres formas de conectar la IA**, todas opcionales:
 | Forma | Cómo funciona |
 |---|---|
-| Codex con suscripción | El IDE ejecuta el `codex` instalado, en modo de solo lectura, en una carpeta vacía y sin la configuración personal. |
 | Claude Code con suscripción | La persona usa Claude Code y este llama a VisualCarf por MCP (`visualcarf --mcp proyecto.vcarf`). |
 | API de Claude | SDK oficial `anthropic`, con salida estructurada. Modelo inicial: `claude-opus-5-6`. |
 | Otra API | `POST /chat/completions`, el formato de OpenAI. Solo HTTPS, salvo en el propio equipo. |
 
 Claude va por MCP porque [Anthropic no permite](https://code.claude.com/docs/en/legal-and-compliance) que otros programas
-envíen peticiones con la suscripción de sus usuarios. VisualCarf no lee las credenciales de Claude ni de Codex.
+envíen peticiones con la suscripción de sus usuarios. VisualCarf no lee las credenciales de Claude.
 
-Con Codex el límite es otro: OpenAI [admite el plan de ChatGPT](https://developers.openai.com/siwc) en proyectos de código
-abierto y en proyectos personales locales, pero no en productos comerciales sin acuerdo previo. **Pendiente de decidir:** con
-la licencia PolyForm Shield, VisualCarf ya no es de código abierto en sentido estricto. Al repartirlo hay que quitar la
-opción de Codex dentro del IDE o acordarla con OpenAI. Su documentación no menciona expresamente
-`codex exec`, que es lo que usa el IDE. Consultado el 2026-12-30.
+Codex se quitó el 2026-12-30: OpenAI [admite el plan de ChatGPT](https://developers.openai.com/siwc) en proyectos de código
+abierto y personales, y con la licencia PolyForm Shield VisualCarf ya no lo es. Los modelos de OpenAI se usan con clave de API.
 
 El proceso MCP y el IDE se comunican con archivos en `.visualcarf`, junto al proyecto, que se borran al cerrar el panel.
 Las claves de API van al almacén de contraseñas del sistema; si no hay, duran lo que la sesión.

@@ -6,6 +6,7 @@
 - Los informes se ven antes de imprimir y se guardan en PDF, Excel, Word, CSV y texto. También desde un botón de la aplicación.
 - Licencia nueva del IDE: uso gratuito, también en empresas, pero sin venderlo ni hacerle competencia sin permiso del autor.
   Las aplicaciones que creas siguen siendo tuyas.
+- El asistente ya no se conecta con Codex. Siguen Claude Code, la API de Claude y otras API, como la de OpenAI.
 - Lógica sin código: condiciones «Si… si no…», bucles (repetir, mientras y por cada registro de una tabla), variables y
   cálculos. Las acciones se ponen unas dentro de otras, también en una ventana grande.
 - Cada control dice qué pasa si queda vacío, si no es válido, si es válido, al entrar y al salir.

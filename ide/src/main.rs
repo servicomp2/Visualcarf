@@ -268,7 +268,7 @@ fn main() {
             ia::mcp::mcp_publicar,
             ia::mcp::mcp_responder,
             ia::mcp::mcp_cerrar,
-            ia::mcp::mcp_ordenes,
+            ia::mcp::mcp_orden,
             vcarf_puente::ordenes::datos_esquema,
             vcarf_puente::ordenes::datos_listar,
             vcarf_puente::ordenes::datos_resumir,

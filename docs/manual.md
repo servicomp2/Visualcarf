@@ -188,7 +188,6 @@ queda sin cifrar en esa misma carpeta, legible solo por tu usuario en Linux.
 ## 9. Asistente de IA (opcional)
 Pulsa **Asistente** y elige cómo conectarlo:
 
-- **Codex, con tu suscripción**: necesita Codex instalado y la sesión iniciada (`codex login` en una terminal).
 - **Claude Code, con tu suscripción**: copia la orden que aparece y pégala en una terminal. Escribes en Claude Code y sus
   propuestas llegan al panel, que debe seguir abierto.
 - **API de Claude**: con una clave de la consola de Anthropic. Se paga por uso, aparte de la suscripción.

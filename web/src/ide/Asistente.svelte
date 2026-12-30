@@ -23,7 +23,7 @@
 
   let { alCerrar }: { alCerrar: () => void } = $props()
 
-  type Via = 'codex' | 'claude_code' | 'claude' | 'compatible'
+  type Via = 'claude_code' | 'claude' | 'compatible'
   interface Ajustes {
     via: Via | null
     modelos: Record<string, string>
@@ -32,7 +32,10 @@
   const leer = (): Ajustes => {
     const base: Ajustes = { via: null, modelos: {}, url: 'https://api.openai.com/v1' }
     try {
-      return { ...base, ...JSON.parse(localStorage.getItem('asistente') ?? '{}') }
+      const a: Ajustes = { ...base, ...JSON.parse(localStorage.getItem('asistente') ?? '{}') }
+      // Una conexión que ya no existe obliga a elegir otra.
+      if (!['claude_code', 'claude', 'compatible'].includes(a.via ?? '')) a.via = null
+      return a
     } catch {
       return base
     }
@@ -40,11 +43,11 @@
 
   let ajustes = $state(leer())
   let editando = $state(ajustes.via === null)
-  interface Equipo { codex: boolean; claude_code: boolean; clave_claude: boolean; clave_compatible: boolean }
+  interface Equipo { claude_code: boolean; clave_claude: boolean; clave_compatible: boolean }
   // Sin valor hasta que se comprueba, para no avisar de algo que aún no se sabe.
   let hay = $state<Equipo>()
   let clave = $state('')
-  let ordenes = $state<{ claude: string; codex: string } | null>(null)
+  let orden = $state('')
   let texto = $state('')
   let ocupado = $state(false)
   let error = $state('')
@@ -64,7 +67,6 @@
   })
 
   const VIAS: { via: Via; titulo: string; detalle: string }[] = [
-    { via: 'codex', titulo: 'Codex, con tu suscripción', detalle: 'Usa la sesión de ChatGPT de este equipo.' },
     { via: 'claude_code', titulo: 'Claude Code, con tu suscripción', detalle: 'Escribes en Claude Code y apruebas los cambios aquí.' },
     { via: 'claude', titulo: 'API de Claude', detalle: 'Pago por uso, con tu clave.' },
     { via: 'compatible', titulo: 'Otra API', detalle: 'OpenAI, OpenRouter, Ollama y otros servicios compatibles.' },
@@ -153,7 +155,7 @@
   // Claude Code: mientras el panel está abierto se publica el proyecto y se recogen propuestas.
   $effect(() => {
     if (ajustes.via !== 'claude_code') return
-    invoke<{ claude: string; codex: string }>('mcp_ordenes', { ruta }).then((o) => (ordenes = o), (e) => (error = mensajeError(e)))
+    invoke<string>('mcp_orden', { ruta }).then((o) => (orden = o), (e) => (error = mensajeError(e)))
     let vivo = true
     const vuelta = async () => {
       try {
@@ -193,7 +195,7 @@
   {#if editando}
     <div class="ajustes">
       {#each VIAS as v (v.via)}
-        {const falta = $derived((v.via === 'codex' && hay?.codex === false) || (v.via === 'claude_code' && hay?.claude_code === false))}
+        {const falta = $derived(v.via === 'claude_code' && hay?.claude_code === false)}
         <label class="opcion">
           <input type="radio" name="via" value={v.via} bind:group={ajustes.via} />
           <span><b>{v.titulo}</b>{v.detalle}{#if falta}{' '}<em>No está instalado en este equipo.</em>{/if}</span>
@@ -205,7 +207,7 @@
       {#if ajustes.via && ajustes.via !== 'claude_code'}
         <label>Modelo
           <input class="campo" id="ia-modelo" spellcheck="false" value={ajustes.modelos[ajustes.via] ?? ''} oninput={(e) => (ajustes.modelos[ajustes.via!] = e.currentTarget.value.trim())}
-            placeholder={{ codex: 'El de tu cuenta', claude: 'claude-opus-5-6', compatible: 'Nombre del modelo' }[ajustes.via]} />
+            placeholder={{ claude: 'claude-opus-5-6', compatible: 'Nombre del modelo' }[ajustes.via]} />
         </label>
       {/if}
       {#if ajustes.via === 'claude' || ajustes.via === 'compatible'}
@@ -225,12 +227,8 @@
       {#if ajustes.via === 'claude_code'}
         <details open={!charla.entradas.length}>
           <summary>Cómo conectarlo</summary>
-          <p>Pega esto en una terminal. Solo hace falta añadirlo la primera vez; después basta con abrir el programa en la carpeta del proyecto.</p>
-          {#if ordenes}
-            {#each [['Claude Code', ordenes.claude], ['Codex', ordenes.codex]] as [n, o] (n)}
-              <p class="orden"><b>{n}</b><button class="btn" onclick={() => copiar(o)}>Copiar</button><code>{o}</code></p>
-            {/each}
-          {/if}
+          <p>Pega esto en una terminal. Solo hace falta añadirlo la primera vez; después basta con abrir Claude Code en la carpeta del proyecto.</p>
+          {#if orden}<p class="orden"><b>Claude Code</b><button class="btn" onclick={() => copiar(orden)}>Copiar</button><code>{orden}</code></p>{/if}
           <p>Deja este panel abierto. Las propuestas aparecerán aquí.</p>
         </details>
       {:else if !charla.entradas.length}

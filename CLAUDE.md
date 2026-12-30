@@ -20,8 +20,8 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
 
 - `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_logica.py [capturas]`: condiciones, bucles, validación, errores y
   mensajes. `VCARF_PARTE=app|editor` permite hacer las dos partes a la vez.
-- `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [capturas] [--codex]`: asistente en el IDE real, con una API
-  simulada y MCP. `--codex` hace además una petición de verdad, que gasta de la suscripción.
+- `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [capturas]`: asistente en el IDE real, con una API
+  simulada y MCP.
 - `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_informes.py [capturas]`: informes, sus cinco formatos y la impresión.
   Usa el motor y el IDE sin `--release` (`cargo build -p vcarf-motor -p visualcarf`): solo ellos guardan sin preguntar.
 - `herramientas/instaladores.sh linux|windows`: después de `motores.sh`.
@@ -42,6 +42,8 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
 - Una acción nueva: los pasos están en `docs/arquitectura.md`, «Lógica visual».
 - Las operaciones de la IA están en tres sitios que deben coincidir: `ide/src/ia/plan.schema.json`,
   `ide/src/ia/instrucciones.txt` y `web/src/ide/plan.ts`.
+- Codex se quitó del asistente por decisión del autor: OpenAI limita el plan de ChatGPT en programas que no son de código
+  abierto. No lo vuelvas a añadir.
 - No llames a Claude Code desde el IDE: Anthropic no permite que otro programa use la suscripción. Ver la arquitectura.
 - Un tipo de control nuevo se añade en `modelo.ts` (tipo, `CATALOGO`, `PIEZAS`), `ControlVista.svelte`, `filas.ts`,
   `iconos.ts` y el esquema de la IA. `plan.test.ts` avisa si el esquema no coincide.

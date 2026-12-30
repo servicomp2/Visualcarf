@@ -23,7 +23,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
 tempfile = "3.27.0"
-tokio = { version = "1.55.1", features = ["process", "io-util", "time", "macros"] }
+tokio = { version = "1.55.1", features = ["time", "macros"] }
 vcarf-datos = { path = "../crates/datos" }
 vcarf-proyecto = { path = "../crates/proyecto", features = ["iconos"] }
 vcarf-puente = { path = "../crates/puente" }

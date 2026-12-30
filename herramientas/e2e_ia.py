@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Prueba del asistente en el IDE real: una API simulada y la conexión MCP. Con --codex, además,
-una petición de verdad a Codex, que gasta de la suscripción de quien la ejecuta.
+"""Prueba del asistente en el IDE real: una API simulada y la conexión MCP.
 
-Uso: xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [carpeta para capturas] [--codex]
+Uso: xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [carpeta para capturas]
 """
 import http.server, json, os, subprocess, sys, threading
-con_codex = "--codex" in sys.argv
-sys.argv = [a for a in sys.argv if a != "--codex"]
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import e2e
@@ -125,21 +122,6 @@ def por_mcp(n):
     assert not contexto.exists(), "al cerrar el panel se retira el proyecto"
 
 
-def por_codex(n):
-    n.clic("header button", "Asistente")
-    n.clic(".via")
-    elegir(n, "codex")
-    n.clic(".ajustes > button", "Listo")
-    previas = n.js("return document.querySelectorAll('.mensaje').length")
-    pedir(n, "Añade a pacientes un campo para la fecha de nacimiento. Nada más.")
-    n.cumple(f"return document.querySelectorAll('.mensaje').length > {previas + 1} || document.querySelector('.charla .error')", "Codex responde", 170)
-    n.captura("ia-5-codex")
-    print("Codex:", n.js("return [...document.querySelectorAll('.mensaje')].at(-1).innerText"))
-    assert not n.busca(".charla .error"), n.js("return document.querySelector('.charla .error').innerText")
-    n.clic("button", "Aplicar cambios")
-    n.cumple("return [...document.querySelectorAll('.campo-tabla')].some(b => b.textContent.includes('nacimiento'))", "el campo de Codex aparece")
-
-
 def main():
     api = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
     threading.Thread(target=api.serve_forever, daemon=True).start()
@@ -149,9 +131,6 @@ def main():
         print("Asistente por API: correcto")
         por_mcp(n)
         print("Asistente por MCP: correcto")
-        if con_codex:
-            por_codex(n)
-            print("Asistente con Codex: correcto")
     finally:
         n.cerrar()
         e2e.shutil.rmtree(TMP, ignore_errors=True)

@@ -1,7 +1,6 @@
-//! Asistente. Hay tres formas de usarlo:
-//! - Codex, con la sesión que la persona ya tiene iniciada en su equipo.
+//! Asistente. Hay dos formas de usarlo:
 //! - Una clave de API: Claude o cualquier servicio compatible con OpenAI.
-//! - Claude Code (o Codex) como programa principal, conectado a VisualCarf por MCP (`mcp.rs`).
+//! - Claude Code como programa principal, conectado a VisualCarf por MCP (`mcp.rs`).
 //!   Anthropic no permite que otros programas usen la suscripción de Claude por su cuenta.
 //!
 //! La IA solo propone cambios; los aplica la interfaz cuando la persona los acepta.
@@ -11,11 +10,9 @@ pub mod mcp;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::State;
-use tokio::io::AsyncWriteExt;
 
 const INSTRUCCIONES: &str = include_str!("instrucciones.txt");
 const ESPERA: Duration = Duration::from_secs(600);
@@ -64,7 +61,6 @@ fn buscar_programa(nombre: &str) -> Option<PathBuf> {
 #[tauri::command]
 pub async fn ia_estado(claves: State<'_, Claves>) -> Result<Value, String> {
     Ok(json!({
-        "codex": buscar_programa("codex").is_some(),
         "claude_code": buscar_programa("claude").is_some(),
         "clave_claude": clave(&claves, "claude").is_some(),
         "clave_compatible": clave(&claves, "compatible").is_some(),
@@ -113,7 +109,6 @@ pub async fn ia_pedir(
     let con_clave = |p: &str| clave(&claves, p).ok_or_else(|| "Falta la clave de API. Añádela en los ajustes.".to_string());
     let tarea = async {
         match proveedor.as_str() {
-            "codex" => codex(modelo, &contexto, &mensajes).await,
             "claude" => claude(&con_clave("claude")?, modelo, &contexto, &mensajes).await,
             "compatible" => {
                 // Los servicios del propio equipo, como Ollama, no necesitan clave.
@@ -251,54 +246,6 @@ async fn compatible(
         return Err("La propuesta es demasiado larga. Pide los cambios por partes.".into());
     }
     m["message"]["content"].as_str().map(String::from).ok_or_else(|| "El servicio respondió vacío.".into())
-}
-
-/// Codex sin herramientas de escritura, en una carpeta vacía y sin la configuración personal.
-async fn codex(modelo: &str, contexto: &Value, mensajes: &[Mensaje]) -> Result<String, String> {
-    let programa = buscar_programa("codex").ok_or("Codex no está instalado en este equipo.")?;
-    let carpeta = tempfile::tempdir().map_err(|e| format!("No se pudo preparar la petición: {e}"))?;
-    let (forma, salida) = (carpeta.path().join("esquema.json"), carpeta.path().join("respuesta.json"));
-    let trabajo = carpeta.path().join("trabajo");
-    std::fs::create_dir(&trabajo).and_then(|_| std::fs::write(&forma, esquema().to_string())).map_err(|e| e.to_string())?;
-
-    let mut texto = format!("{INSTRUCCIONES}\nNo ejecutes órdenes ni leas archivos: todo lo necesario está aquí.\n\n{}\n", proyecto(contexto));
-    for m in mensajes {
-        texto.push_str(&format!("\n{}: {}\n", if m.rol == "usuario" { "Persona" } else { "Asistente" }, m.texto));
-    }
-
-    let mut orden = tokio::process::Command::new(programa);
-    orden
-        .args(["exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox", "read-only"])
-        .arg("--output-schema")
-        .arg(&forma)
-        .arg("--output-last-message")
-        .arg(&salida)
-        .arg("--cd")
-        .arg(&trabajo);
-    if !modelo.is_empty() {
-        orden.arg("--model").arg(modelo);
-    }
-    orden.arg("-").current_dir(&trabajo).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
-    #[cfg(windows)]
-    orden.creation_flags(0x0800_0000); // sin ventana de consola
-    let mut hijo = orden.spawn().map_err(|e| format!("No se pudo iniciar Codex: {e}"))?;
-    let mut entrada = hijo.stdin.take().expect("entrada redirigida");
-    let escribir = async move {
-        let _ = entrada.write_all(texto.as_bytes()).await;
-        drop(entrada);
-    };
-    let (_, fin) = tokio::join!(escribir, hijo.wait_with_output());
-    let fin = fin.map_err(|e| format!("Codex se interrumpió: {e}"))?;
-    if !fin.status.success() {
-        let error = String::from_utf8_lossy(&fin.stderr);
-        let minusculas = error.to_lowercase();
-        return Err(if minusculas.contains("not logged in") || minusculas.contains("401") {
-            "Codex no tiene la sesión iniciada. Abre una terminal y ejecuta: codex login".into()
-        } else {
-            format!("Codex devolvió un error: {}", error.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("sin detalles"))
-        });
-    }
-    std::fs::read_to_string(&salida).map_err(|_| "Codex no devolvió ninguna respuesta.".into())
 }
 
 #[cfg(test)]

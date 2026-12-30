@@ -9,7 +9,7 @@ Visual Basic 6: arrastras controles a un formulario, ajustas sus propiedades y p
 - Más de 30 controles: cajas con formato, menús, pestañas, temporizador, calendario, gráficos...
 - Gráficos con Apache ECharts.
 - Informes por secciones, para imprimir o guardar en PDF, Excel, Word, CSV y texto.
-- Asistente de IA opcional: Codex o Claude Code con tu suscripción, o una clave de API.
+- Asistente de IA opcional: Claude Code con tu suscripción, o una clave de API.
 
 ## Instalar
 Descarga el paquete de tu sistema desde la [última versión](https://github.com/servicomp2/Visualcarf/releases/latest):
