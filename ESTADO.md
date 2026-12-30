@@ -44,14 +44,3 @@ Repositorio: https://github.com/servicomp2/Visualcarf
 3. SQL Server, API REST, MongoDB y ODBC.
 4. Tarjetas y contenedores que ordenan solos su contenido.
 5. Instaladores para las aplicaciones generadas.
-6. Android con el mismo proyecto.
-
-## Pendiente de decidir o revisar
-- Si sale una versión de suscripción: pedir
-  permiso a quien haya aportado código.
-- Comprobar los dominios `.com` y `.dev`. Existe VCarve, de Vectric (software para CNC), con un nombre parecido.
-- Guardar una copia de `claves/actualizaciones.key` fuera de este equipo: si se pierde, las copias instaladas no podrán
-  actualizarse solas.
-
-## Siguiente paso
-Probar el IDE y los informes en Windows, e imprimir en una impresora real.
