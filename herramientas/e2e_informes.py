@@ -3,7 +3,7 @@
 
 Uso: xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_informes.py [carpeta para las capturas]
 Necesita pdftotext y pdfinfo, y el motor y el IDE compilados sin --release: solo ellos guardan sin preguntar dónde.
-VCARF_MOTOR y VCARF_IDE indican otros ejecutables.
+VCARF_MOTOR y VCARF_IDE indican otros ejecutables. Con VCARF_PRUEBA_PG y VCARF_PRUEBA_MARIADB se abre también con esos servidores.
 """
 import csv, json, os, re, shutil, sqlite3, subprocess, sys, time, traceback, zipfile
 from pathlib import Path
@@ -231,6 +231,55 @@ def abrir_en_aplicacion(ruta):
         n.cerrar()
 
 
+def con_servidor(ruta, motor, datos):
+    """El mismo informe con los datos en un servidor: fechas, decimales y relaciones llegan de otra forma."""
+    servidor, puerto, base, usuario, contrasena = datos.split(":")
+    if motor == "postgres":
+        orden, clave = ["psql", "-qX", "-v", "ON_ERROR_STOP=1", "-h", servidor, "-p", puerto, "-U", usuario, base], {"PGPASSWORD": contrasena}
+    else:
+        orden, clave = ["mariadb", "--skip-ssl", "--default-character-set=utf8mb4", "-h", servidor, "-P", puerto, "-u", usuario, base], {"MYSQL_PWD": contrasena}
+    sql = lambda s: subprocess.run(orden, input=s, env={**os.environ, **clave}, check=True, capture_output=True, text=True)
+    sql("CREATE TABLE clientes (id bigint PRIMARY KEY, nombre varchar(80) NOT NULL, ciudad varchar(80));"
+        "CREATE TABLE ventas (id bigint PRIMARY KEY, cliente bigint, fecha date, detalle varchar(80), total numeric(18,4), FOREIGN KEY (cliente) REFERENCES clientes(id));"
+        + "".join(f"INSERT INTO clientes VALUES ({i}, '{c}', 'Mérida');" for i, c in enumerate(CLIENTES, 1))
+        + "".join(f"INSERT INTO ventas VALUES ({i}, {c}, '{f}', '{d}', {t});" for i, (c, f, d, t) in enumerate(VENTAS, 1)))
+    try:
+        p = json.loads(ruta.read_text())
+        p["id"] = f"informes-{motor}"
+        p["conexion"] = {"motor": motor, "servidor": servidor, "puerto": int(puerto), "base": base, "usuario": usuario, "cifrado": False}
+        carpeta = TMP / motor
+        carpeta.mkdir()
+        (carpeta / "ventas.vcarf").write_text(json.dumps(p))
+        n = Navegador(MOTOR, ["--proyecto", str(carpeta / "ventas.vcarf")])
+        try:
+            n.escribe("[type=password]", contrasena)
+            n.clic("button", "Conectar")
+            n.clic("[data-nombre] button", "Ver")
+            n.ventana(2)
+            n.espera(".dialogo .hoja input")
+            n.js("const e = document.querySelector('.dialogo .hoja input'); e.value = '2026-02-01'; e.dispatchEvent(new Event('input', {bubbles: true}))")
+            n.clic(".dialogo button", "Aceptar")
+            suyas = [v for v in VENTAS if v[0] == 2 and v[1] >= "2026-02-01"]
+            n.espera(".visor .cuantos", f"{len(suyas)} registros")
+            (SALIDA / "ventas-por-cliente.pdf").unlink(missing_ok=True)
+            guardar(n, "PDF", "pdf")
+            _, texto = pdf("ventas-por-cliente.pdf")
+            total = next(l for l in texto.splitlines() if "Total Bruno Peña" in l)
+            assert plano(f"{sum(v[3] for v in suyas):.2f}") == plano(total), total
+            assert "Mérida" in texto and re.search(r"\b13 feb", texto), texto[:800]
+            n.captura(f"i12-{motor}")
+            cerrar(n)
+        except BaseException:
+            traceback.print_exc()
+            n.captura(f"fallo-{motor}")
+            raise
+        finally:
+            n.cerrar()
+    finally:
+        sql("DROP TABLE ventas; DROP TABLE clientes;")
+    print(f"Informe con {motor}: correcto")
+
+
 def main():
     ruta = TMP / "ventas/ventas.vcarf"
     try:
@@ -249,6 +298,11 @@ def main():
         print("Informe diseñado en el IDE y guardado en cinco formatos: correcto")
         abrir_en_aplicacion(ruta)
         print("Informe abierto desde una aplicación: correcto")
+        for motor, variable in (("postgres", "VCARF_PRUEBA_PG"), ("mariadb", "VCARF_PRUEBA_MARIADB")):
+            if datos := os.environ.get(variable):
+                con_servidor(ruta, motor, datos)
+            else:
+                print(f"{motor} sin probar: falta {variable}")
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
 
