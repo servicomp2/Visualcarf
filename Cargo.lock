@@ -4936,7 +4936,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-datos"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4946,7 +4946,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-motor"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
@@ -4959,7 +4959,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-proyecto"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "base64 0.22.1",
  "editpe",
@@ -4969,7 +4969,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-puente"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "serde_json",
  "tauri",
@@ -4997,7 +4997,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "visualcarf"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anthropic",
  "keyring",

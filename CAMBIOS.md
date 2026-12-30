@@ -1,6 +1,8 @@
 # Cambios
 
 ## Sin publicar
+
+## 0.0.2 (2026-12-30)
 - Aspecto nuevo, al estilo de Visual Studio: menús, barra de herramientas con iconos, pestañas y explorador del proyecto.
 - Más de 20 controles nuevos: cajas con formato (solo números, solo texto, contraseña, máscara...), temporizador, menús,
   menú contextual, barras, pestañas, grupos, calendario, imagen, navegador de registros y otros.
