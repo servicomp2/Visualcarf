@@ -1,0 +1,23 @@
+[package]
+name = "vcarf-motor"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "Apache-2.0"
+
+[features]
+default = ["sqlite", "postgres"]
+sqlite = ["vcarf-puente/sqlite", "vcarf-datos/sqlite"]
+postgres = ["vcarf-puente/postgres", "vcarf-datos/postgres"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", default-features = false }
+
+[dependencies]
+serde_json = "1"
+tauri = { version = "2", default-features = false, features = ["wry", "compression"] }
+vcarf-datos = { path = "../crates/datos", default-features = false }
+vcarf-proyecto = { path = "../crates/proyecto" }
+vcarf-puente = { path = "../crates/puente", default-features = false }

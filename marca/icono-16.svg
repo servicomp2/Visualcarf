@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="VisualCarf">
+  <rect width="16" height="16" rx="3.5" fill="#005961"/>
+  <path fill="#FFFDF5" d="M2 3H5.5L8 10L9 7H12.5L10 13H6Z"/>
+  <rect x="10" y="3" width="4" height="3" rx=".5" fill="#FFBE45"/>
+</svg>

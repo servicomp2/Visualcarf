@@ -1,0 +1,170 @@
+<script lang="ts">
+  import { invoke } from '@tauri-apps/api/core'
+  import { aplicarTema, datos, mensajeError } from '../nucleo/api'
+  import { preguntar } from '../nucleo/avisos.svelte'
+  import Avisos from '../nucleo/Avisos.svelte'
+  import Dialogo from '../nucleo/Dialogo.svelte'
+  import type { Conexion, Fila, Formulario, Proyecto, Tabla } from '../nucleo/modelo'
+  import FormularioVivo from './FormularioVivo.svelte'
+
+  type Servidor = Extract<Conexion, { motor: 'postgres' }>
+  interface Abierto {
+    n: number
+    formulario: Formulario
+    registro: Fila | null
+    cambios: boolean
+  }
+
+  let proyecto = $state.raw<Proyecto | null>(null)
+  let tablas = $state.raw<Tabla[]>([])
+  let fallo = $state('')
+  let pedir = $state<Servidor | null>(null)
+  let recordar = $state(true)
+  let conectando = $state(false)
+  let errorConexion = $state('')
+  // Sin proxy: se compara por identidad con los formularios del menú.
+  let actual = $state.raw<Formulario | null>(null)
+  let cambiosActual = $state(false)
+  let abiertos = $state<Abierto[]>([])
+  let refresco = $state(0)
+  let serie = 0
+
+  const menu = $derived(proyecto?.formularios.filter((f) => f.enMenu) ?? [])
+
+  async function iniciar() {
+    try {
+      const p = await invoke<Proyecto & { fallo?: string }>('app_proyecto')
+      if (p.fallo) throw p.fallo
+      proyecto = p
+      document.title = p.nombre
+      aplicarTema(document.documentElement, p.tema)
+      const r = await invoke<{ estado: string; conexion?: Servidor; error?: string }>('app_iniciar')
+      if (r.estado === 'pedir') {
+        pedir = { ...r.conexion!, contrasena: r.conexion!.contrasena ?? '' }
+        errorConexion = r.error ?? ''
+      } else {
+        await entrar(r.estado === 'conectado')
+      }
+    } catch (e) {
+      fallo = mensajeError(e)
+    }
+  }
+
+  async function entrar(conDatos: boolean) {
+    if (conDatos) tablas = await datos.esquema()
+    actual = proyecto!.formularios.find((f) => f.id === proyecto!.inicio) ?? menu[0] ?? proyecto!.formularios[0] ?? null
+  }
+
+  async function conectar(e: SubmitEvent) {
+    e.preventDefault()
+    conectando = true
+    errorConexion = ''
+    try {
+      await invoke('app_conectar', { conexion: pedir, recordar })
+      await entrar(true)
+      pedir = null
+    } catch (e) {
+      errorConexion = mensajeError(e)
+    } finally {
+      conectando = false
+    }
+  }
+
+  const descartar = () => preguntar('Hay cambios sin guardar', 'Si continúas, se perderán.', 'Descartar cambios', true)
+
+  async function irA(f: Formulario) {
+    if (f === actual || (cambiosActual && !(await descartar()))) return
+    cambiosActual = false
+    actual = f
+  }
+
+  function abrir(id: string, registro: Fila | null) {
+    const formulario = proyecto!.formularios.find((f) => f.id === id)
+    if (formulario) abiertos.push({ n: ++serie, formulario, registro, cambios: false })
+  }
+
+  const quitar = (n: number) => (abiertos = abiertos.filter((a) => a.n !== n))
+  async function cerrarConCuidado(a: Abierto) {
+    if (!a.cambios || (await descartar())) quitar(a.n)
+  }
+
+  iniciar()
+</script>
+
+{#if fallo}
+  <main class="centro"><div><h1>No se pudo iniciar la aplicación</h1><p>{fallo}</p></div></main>
+{:else if pedir}
+  <main class="centro">
+    <form onsubmit={conectar}>
+      <h1>{proyecto?.nombre}</h1>
+      <p>Datos para conectar con la base de datos.</p>
+      <div class="par">
+        <label>Servidor<input class="campo" bind:value={pedir.servidor} required /></label>
+        <label class="puerto">Puerto<input class="campo" type="number" min="1" max="65535" bind:value={pedir.puerto} required /></label>
+      </div>
+      <label>Base de datos<input class="campo" bind:value={pedir.base} required /></label>
+      <label>Usuario<input class="campo" bind:value={pedir.usuario} required autocomplete="off" /></label>
+      <label>Contraseña<input class="campo" type="password" bind:value={pedir.contrasena} /></label>
+      <label class="linea"><input type="checkbox" bind:checked={recordar} />Recordar en este equipo</label>
+      {#if errorConexion}<p class="error" role="alert">{errorConexion}</p>{/if}
+      <button class="btn principal" disabled={conectando}>{conectando ? 'Conectando…' : 'Conectar'}</button>
+    </form>
+  </main>
+{:else if proyecto}
+  <div class={['app', { 'con-menu': menu.length > 1 }]}>
+    {#if menu.length > 1}
+      <nav aria-label="Menú">
+        <strong>{proyecto.nombre}</strong>
+        {#each menu as f (f.id)}
+          <button aria-current={f === actual ? 'page' : undefined} onclick={() => irA(f)}>{f.titulo}</button>
+        {/each}
+      </nav>
+    {/if}
+    <main>
+      {#if actual}
+        {#key actual.id}
+          <FormularioVivo formulario={actual} {tablas} {refresco} alAbrir={abrir} alCerrar={() => {}}
+            alCambiarDatos={() => refresco++} alEditar={(c) => (cambiosActual = c)} />
+        {/key}
+      {/if}
+    </main>
+  </div>
+  {#each abiertos as a (a.n)}
+    <Dialogo titulo={a.formulario.titulo} ancho="{a.formulario.ancho + 2}px" alCerrar={() => cerrarConCuidado(a)}>
+      <div style:height="{a.formulario.alto}px">
+        <FormularioVivo formulario={a.formulario} registro={a.registro} {tablas} {refresco} alAbrir={abrir}
+          alCerrar={() => quitar(a.n)} alCambiarDatos={() => refresco++} alEditar={(c) => (a.cambios = c)} />
+      </div>
+    </Dialogo>
+  {/each}
+{/if}
+<Avisos />
+
+<style>
+  .app { display: grid; height: 100%; }
+  .app.con-menu { grid-template-columns: 212px 1fr; }
+  nav { display: flex; flex-direction: column; gap: 2px; padding: 20px 10px; background: var(--superficie); border-right: 1px solid var(--linea); overflow: auto; }
+  nav strong { padding: 0 12px 14px; font-size: 16px; overflow-wrap: anywhere; }
+  nav button { padding: 8px 12px; border: 0; border-radius: var(--radio); background: none; text-align: left; cursor: pointer; }
+  nav button:hover { background: var(--fondo); }
+  nav button[aria-current] { background: var(--resalte); color: var(--acento); font-weight: 500; }
+  .app main { min-width: 0; min-height: 0; overflow: auto; }
+  .centro { height: 100%; display: grid; place-items: center; padding: 24px; overflow: auto; }
+  .centro > * { width: min(400px, 100%); }
+  .centro h1 { font-size: 22px; margin-bottom: 4px; }
+  form { display: grid; gap: 14px; }
+  form p { color: var(--tenue); margin-top: -10px; }
+  form p.error { color: var(--error); margin: 0; }
+  label { display: grid; gap: 4px; font-weight: 500; }
+  label input { font-weight: 400; }
+  .linea { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+  .par { display: flex; gap: 12px; }
+  .par label:first-child { flex: 1; }
+  .puerto { width: 96px; }
+  @media (max-width: 720px) {
+    .app.con-menu { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    nav { flex-direction: row; padding: 8px; border-right: 0; border-bottom: 1px solid var(--linea); }
+    nav strong { display: none; }
+    nav button { white-space: nowrap; }
+  }
+</style>

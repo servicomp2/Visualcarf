@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="VisualCarf">
+  <rect width="1024" height="1024" rx="224" fill="#005961"/>
+  <path fill="#FFFDF5" d="M144 192H324Q344 192 350 212L508 644Q512 654 516 644L588 448H800L652 800Q640 832 606 832H418Q384 832 372 800L128 216Q118 192 144 192Z"/>
+  <rect x="640" y="192" width="256" height="192" rx="44" fill="#FFBE45"/>
+</svg>

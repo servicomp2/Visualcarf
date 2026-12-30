@@ -1,0 +1,40 @@
+# VisualCarf
+
+IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de escritorio con base de datos sin programar.
+
+## Reglas
+- Código, interfaz y documentos en español. La interfaz no enseña código al usuario.
+- Nada de Oracle. MariaDB en lugar de MySQL.
+- Que ninguna función esencial dependa de un servicio externo, una cuenta o una activación.
+- Al cambiar algo, actualiza `docs/` y `ESTADO.md`.
+
+## Comandos
+- `herramientas/pruebas.sh`: pruebas de Rust (SQLite y un PostgreSQL temporal), tipos y vitest.
+- `herramientas/motores.sh [linux|windows]`: compila los motores. **Hace falta tras tocar `motor`, `crates` o
+  `web/src/{nucleo,motor}`**; si no, Ejecutar y Generar usan los antiguos.
+- `xvfb-run -a -s "-screen 0 1440x900x24" herramientas/e2e.py [capturas]`: maneja el IDE real y la aplicación generada.
+  Antes: `(cd web && npx vite build --mode ide) && cargo build -p visualcarf` y los motores al día. Necesita WebKitWebDriver
+  (`VCARF_WEBDRIVER` si no está en el PATH) y, para PostgreSQL, `VCARF_PRUEBA_PG`.
+
+- `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [capturas] [--codex]`: asistente en el IDE real, con una API
+  simulada y MCP. `--codex` hace además una petición de verdad, que gasta de la suscripción.
+- `herramientas/instaladores.sh linux|windows`: después de `motores.sh`.
+- `xvfb-run -a -s "-screen 0 1440x900x24" herramientas/e2e_actualizar.py [capturas]`: actualización completa, de 0.0.1 a 0.0.2.
+- `herramientas/publicar.sh parche|menor|mayor`: publica en GitHub (`servicomp2/Visualcarf`) y llega a todos los instalados.
+  Solo cuando el usuario lo pida. Con `--sin-subir` solo prepara los archivos.
+
+## Versiones
+- El número está únicamente en `Cargo.toml` y lo cambia `publicar.sh`.
+- Cada cambio que note quien usa el programa se anota en `CAMBIOS.md`, bajo «Sin publicar»: es el texto del aviso.
+- `claves/actualizaciones.key` firma las actualizaciones. No está en Git, no se enseña y no se vuelve a crear: con otra
+  clave, las copias instaladas rechazan las versiones nuevas.
+
+## A tener en cuenta
+- `cargo build -p visualcarf` necesita `salida/motores` y `salida/terceros` (`motores.sh` y `terceros.py`).
+- `docs/arquitectura.md` explica las decisiones.
+- Las órdenes de Tauri de una biblioteca van en un módulo, no en la raíz: si no, da error de nombres duplicados.
+- Las operaciones de la IA están en tres sitios que deben coincidir: `ide/src/ia/plan.schema.json`,
+  `ide/src/ia/instrucciones.txt` y `web/src/ide/plan.ts`.
+- No llames a Claude Code desde el IDE: Anthropic no permite que otro programa use la suscripción. Ver la arquitectura.
+- No uses arrastrar y soltar de HTML5: el IDE usa eventos de puntero.
+- En PostgreSQL, ordena por `"tabla"."columna"`: la columna sola se toma del `CAST` a texto.

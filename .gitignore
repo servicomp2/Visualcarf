@@ -1,0 +1,8 @@
+node_modules/
+target/
+dist/
+/salida/
+*.log
+/claves/
+__pycache__/
+gen/

@@ -1,0 +1,89 @@
+# Arquitectura y decisiones
+
+## Piezas
+| Carpeta | Qué es |
+|---|---|
+| `crates/datos` | Acceso a datos. Misma interfaz para todos los motores (sqlx). |
+| `crates/puente` | Órdenes de Tauri sobre los datos, comunes al IDE y al motor. |
+| `crates/proyecto` | Mete el proyecto dentro del ejecutable y lo lee. |
+| `ide` | Programa del IDE (Tauri 2). |
+| `motor` | Programa que ejecuta las aplicaciones creadas (Tauri 2). |
+| `web/src/nucleo` | Modelo del proyecto, generador de pantallas y controles. Lo usan los dos programas. |
+| `web/src/ide`, `web/src/motor` | Interfaz de cada programa (Svelte 5 y TypeScript). |
+
+## Decisiones
+**Las aplicaciones no se compilan: se empaquetan.** El motor se compila una vez por plataforma y tipo de base. Generar una
+aplicación es copiar ese motor y añadir al final el proyecto en JSON, su longitud y una marca. Por eso quien usa el IDE no
+necesita Rust, y desde Linux se generan aplicaciones para Windows. Consecuencia: si se firma el `.exe`, hay que hacerlo
+después de empaquetar y adaptar la lectura, porque la firma se añade al final del archivo.
+
+**Un motor por tipo de base de datos.** Cada aplicación lleva solo el conector que usa.
+
+**El diseñador muestra los controles reales.** `ControlVista.svelte` es el mismo en el lienzo y en la aplicación.
+
+**Sin SQL desde la interfaz.** La interfaz pide operaciones (listar, insertar, resumir...). Los nombres se comprueban con
+el esquema y los valores van como parámetros.
+
+**Valores como texto.** Se leen con `CAST(... AS TEXT)` y se convierten según el tipo de columna; los decimales llegan a la
+interfaz como texto para no perder precisión. En SQLite los decimales se guardan como número de coma flotante: para
+importes que exijan exactitud total conviene PostgreSQL. Al ordenar o agrupar hay que poner la tabla delante de la columna;
+si no, PostgreSQL ordena por el texto.
+
+**La contraseña no está en el proyecto ni en el ejecutable.** La pide la aplicación en cada equipo.
+
+**Sin Oracle.** Decisión del autor. Tampoco se probará MySQL; en su lugar irá MariaDB.
+
+**La IA propone y la persona decide.** El modelo devuelve una lista de operaciones con un esquema cerrado, nunca código ni
+SQL. `plan.ts` ensaya la lista entera sobre una copia y, si un paso falla, no se aplica nada. No hay operaciones para
+borrar tablas ni campos. Se envía la estructura del proyecto; los registros y los datos de conexión, no.
+
+**Cuatro formas de conectar la IA**, todas opcionales:
+| Forma | Cómo funciona |
+|---|---|
+| Codex con suscripción | El IDE ejecuta el `codex` instalado, en modo de solo lectura, en una carpeta vacía y sin la configuración personal. |
+| Claude Code con suscripción | La persona usa Claude Code y este llama a VisualCarf por MCP (`visualcarf --mcp proyecto.vcarf`). |
+| API de Claude | SDK oficial `anthropic`, con salida estructurada. Modelo inicial: `claude-opus-5-6`. |
+| Otra API | `POST /chat/completions`, el formato de OpenAI. Solo HTTPS, salvo en el propio equipo. |
+
+Claude va por MCP porque [Anthropic no permite](https://code.claude.com/docs/en/legal-and-compliance) que otros programas
+envíen peticiones con la suscripción de sus usuarios. VisualCarf no lee las credenciales de Claude ni de Codex.
+
+Con Codex el límite es otro: OpenAI [admite el plan de ChatGPT](https://developers.openai.com/siwc) en proyectos de código
+abierto y en proyectos personales locales, pero no en productos comerciales sin acuerdo previo. Si VisualCarf se vende, hay
+que quitar la opción de Codex dentro del IDE o acordarlo con OpenAI. Su documentación no menciona expresamente
+`codex exec`, que es lo que usa el IDE. Consultado el 2026-12-30.
+
+El proceso MCP y el IDE se comunican con archivos en `.visualcarf`, junto al proyecto, que se borran al cerrar el panel.
+Las claves de API van al almacén de contraseñas del sistema; si no hay, duran lo que la sesión.
+
+**Se actualiza solo, con permiso.** Al abrirse y cada seis horas, el IDE instalado lee `latest.json` de la última versión en
+GitHub, descarga el paquete y avisa. Instalar lo decide la persona: en Linux con `apt-get` y la contraseña del equipo; en
+Windows con el instalador, sin permisos de administrador. Sin internet funciona igual. Cada paquete va firmado (minisign)
+junto con su número de versión, de modo que ni un archivo alterado ni una versión antigua disfrazada se instalan. La
+clave privada solo está en el equipo del autor: por eso se compila y firma ahí, y GitHub Actions solo publica
+(`.github/workflows/publicar.yml`). Es distinto del certificado de Windows, que no hay.
+
+**Dos licencias.** AGPL-3.0 para el IDE y Apache 2.0 para lo que acaba dentro de las aplicaciones creadas. El autor, dueño
+del código, puede ofrecer además una versión de suscripción; para incluir en ella aportes ajenos necesita el permiso de
+quien los hizo.
+
+**Android.** El motor es Tauri 2, que admite Android con el mismo código. Falta otra forma de entregar el proyecto (como
+recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los formularios a pantallas estrechas.
+
+## Formato `.vcarf`
+JSON con `formato: 1`. Los tipos están en `web/src/nucleo/modelo.ts`. `esquema` es una copia de las tablas usadas, que el
+motor crea la primera vez si la base es SQLite.
+
+## Componentes de terceros
+| Componente | Licencia |
+|---|---|
+| Tauri y sus extensiones, sqlx, tokio | MIT o Apache 2.0 |
+| Svelte, Vite | MIT |
+| Apache ECharts | Apache 2.0 |
+| anthropic (solo en el IDE) | Apache 2.0 |
+| reqwest, keyring, tempfile (solo en el IDE) | MIT o Apache 2.0 |
+| IBM Plex Sans | SIL OFL 1.1 |
+| WebView2Loader.dll | Microsoft, redistribuible con el SDK de WebView2 |
+
+La lista completa, con sus textos, la crea `herramientas/terceros.py`. El IDE la incluye y copia la del motor junto a cada
+aplicación generada, porque las licencias exigen repartirla.

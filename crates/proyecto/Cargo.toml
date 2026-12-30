@@ -1,0 +1,10 @@
+[package]
+name = "vcarf-proyecto"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+serde_json = "1"

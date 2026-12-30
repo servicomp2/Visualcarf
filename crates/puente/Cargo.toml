@@ -1,0 +1,18 @@
+[package]
+name = "vcarf-puente"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "Apache-2.0"
+
+[features]
+default = ["sqlite", "postgres"]
+sqlite = ["vcarf-datos/sqlite"]
+postgres = ["vcarf-datos/postgres"]
+
+[dependencies]
+serde_json = "1"
+tauri = { version = "2", default-features = false, features = ["wry"] }
+tokio = { version = "1", features = ["sync"] }
+vcarf-datos = { path = "../datos", default-features = false }
