@@ -18,7 +18,8 @@ Actualizado: 2026-12-30. Primera versión: 0.0.1. Repositorio: https://github.co
 - Pruebas: `pruebas.sh`, `e2e.py`, `e2e_ia.py` y `e2e_actualizar.py` pasan.
 
 ## Sin comprobar
-- Nada se ha abierto en un equipo con Windows: ni el IDE ni las aplicaciones generadas.
+- Nada se ha abierto en un equipo con Windows: ni el IDE ni las aplicaciones generadas. En Wine, el instalador instala y
+  actualiza bien y el programa arranca en modo MCP, pero la interfaz no se ha visto.
 - La API de Claude con una clave real, y OpenAI, OpenRouter u Ollama reales.
 - Guardar la clave en el almacén de contraseñas del sistema.
 - El botón Ejecutar, los diálogos de elegir carpeta y archivo, y la instalación del `.deb` no tienen prueba automática.
