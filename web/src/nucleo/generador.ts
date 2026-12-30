@@ -1,7 +1,7 @@
 // Genera pantallas y controles a partir de las tablas.
 import {
   aTitulo, crearControl, crearFormulario, nombreLibre,
-  type Columna, type ColumnaRejilla, type Control, type Formulario, type Proyecto, type Relacion, type Tabla, type TipoControl,
+  type Accion, type Columna, type ColumnaRejilla, type Control, type ElementoMenu, type Formulario, type Proyecto, type Relacion, type Tabla, type TipoControl,
 } from './modelo'
 
 const POR_TIPO: Record<Columna['tipo'], TipoControl> = {
@@ -103,6 +103,7 @@ export function generarPantallas(p: Proyecto, t: Tabla, tablas: Tabla[]): Formul
   ficha.enMenu = false
   ficha.tabla = t.nombre
   ficha.ancho = 560
+  Object.assign(ficha.ventana!, { borde: 'fija', minimizar: false, maximizar: false })
   const { fin } = agregarCampos(ficha, t, tablas, 24, 24)
   ficha.alto = fin + 64
   const boton = (f: Formulario, nombre: string, texto: string, x: number, y: number, extra: Partial<Control>) =>
@@ -156,12 +157,24 @@ export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
   return tablas.filter((t) => usadas.has(t.nombre))
 }
 
+const DE_REGISTRO: Accion['tipo'][] = ['guardar', 'nuevo', 'eliminar', 'primero', 'anterior', 'siguiente', 'ultimo']
+
+export const todosLosElementos = (lista: ElementoMenu[] = []): ElementoMenu[] => lista.flatMap((e) => [e, ...todosLosElementos(e.hijos)])
+
 /** Problemas que harían fallar la aplicación en otro equipo. */
 export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
   const avisos: string[] = []
   const tabla = (n: string | null | undefined) => tablas.find((t) => t.nombre === n)
   const existe = (id: string) => p.formularios.some((f) => f.id === id)
+  const acciones = (f: Formulario, donde: string, lista: Accion[]) => {
+    for (const a of lista) {
+      if (a.tipo === 'abrir' && !existe(a.formulario)) avisos.push(`${donde}: abre un formulario que ya no existe.`)
+      if ('control' in a && !f.controles.some((c) => c.id === a.control)) avisos.push(`${donde}: una acción usa un control que ya no existe.`)
+      if (DE_REGISTRO.includes(a.tipo) && !f.tabla) avisos.push(`${donde}: la acción necesita que el formulario tenga una tabla.`)
+    }
+  }
   if (!p.formularios.length) avisos.push('El proyecto no tiene formularios.')
+  if (p.inicio && !existe(p.inicio)) avisos.push('El formulario de inicio ya no existe.')
   if (p.formularios.length && !p.formularios.some((f) => f.enMenu || f.id === p.inicio))
     avisos.push('Ningún formulario aparece en el menú ni es el de inicio.')
   for (const f of p.formularios) {
@@ -187,12 +200,19 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
           avisos.push(`${donde}: elige el campo que se calcula.`)
       }
       if (c.alAbrir && !existe(c.alAbrir)) avisos.push(`${donde}: abre un formulario que ya no existe.`)
-      for (const a of c.clic ?? []) {
-        if (a.tipo === 'abrir' && !existe(a.formulario)) avisos.push(`${donde}: abre un formulario que ya no existe.`)
-        if (['guardar', 'nuevo', 'eliminar'].includes(a.tipo) && !f.tabla)
-          avisos.push(`${donde}: la acción necesita que el formulario tenga una tabla.`)
+      if (c.tipo === 'navegador' && !f.tabla) avisos.push(`${donde}: necesita que el formulario tenga una tabla.`)
+      if (c.menu && !f.controles.some((o) => o.id === c.menu)) avisos.push(`${donde}: su menú contextual ya no existe.`)
+      acciones(f, donde, [...(c.clic ?? []), ...(c.dobleClic ?? []), ...(c.cambio ?? [])])
+      const atajos = new Set<string>()
+      for (const e of todosLosElementos(c.elementos)) {
+        acciones(f, `${donde} «${e.texto}»`, e.acciones)
+        const atajo = e.atajo?.toLowerCase().replaceAll(' ', '')
+        if (atajo && atajos.has(atajo)) avisos.push(`${donde}: el atajo ${e.atajo} está repetido.`)
+        if (atajo) atajos.add(atajo)
       }
     }
+    if (f.menu && !f.controles.some((o) => o.id === f.menu)) avisos.push(`${f.nombre}: su menú contextual ya no existe.`)
+    acciones(f, f.nombre, f.alAbrirse ?? [])
   }
   if (p.conexion?.motor === 'sqlite')
     for (const t of tablasUsadas(p, tablas)) {

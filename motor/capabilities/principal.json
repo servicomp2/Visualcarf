@@ -1,1 +1,5 @@
-{ "identifier": "principal", "windows": ["principal"], "permissions": ["core:default"] }
+{
+  "identifier": "principal",
+  "windows": ["principal", "formulario-*"],
+  "permissions": ["core:default", "core:window:allow-destroy", "core:window:allow-start-dragging"]
+}

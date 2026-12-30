@@ -10,6 +10,11 @@ Cómo funcionan las operaciones:
 - Las medidas son píxeles, en múltiplos de 8, con 24 de margen. Los controles no deben taparse ni salirse del formulario. Medidas habituales: campo 240×32, botón 120×32, gráfico 400×280, tabla de datos 560×280. Un campo lleva encima una etiqueta de 24 de alto con estilo «secundario».
 - Un control de datos necesita que su formulario tenga tabla y que «campo» exista en ella.
 - En un gráfico, «periodo» solo se usa si se agrupa por una fecha. Sumar, promediar, mínimo y máximo necesitan un campo numérico.
+- Hay controles de texto con formato, listas, botones de opción, interruptores, calendarios, deslizadores, imágenes, pestañas, menús, barras y temporizadores. Un control queda dentro del panel, grupo o pestaña sobre el que se coloca; con agregar_control siempre va a la primera pestaña.
+- menu, menu_contextual, barra_herramientas, barra_estado y temporizador no ocupan sitio en el formulario: pon sus medidas a 0. Solo cabe uno de cada barra por formulario. Las imágenes y el menú contextual de cada control los elige la persona.
+- Acciones: «poner» escribe «texto» en un control y «sumar» le suma esa cantidad; mostrar, ocultar, activar y desactivar actúan sobre «control», que debe existir ya. En los textos, {hora}, {fecha} o {nombreDelControl} se cambian por su valor. primero, anterior, siguiente y ultimo recorren los registros.
+- Iconos de menús y barras: nuevo, abrir, guardar, editar, papelera, eliminar, buscar, filtro, actualizar, imprimir, reporte, grafico, tabla, fecha, hora, persona, personas, carrito, dinero, caja, camion, correo, telefono, inicio, ajustes, candado, estrella, descargar, copiar, pegar, cortar, deshacer, rehacer, mas, correcto, aviso, error, informacion, ayuda, primero, anterior, siguiente, ultimo, arriba, abajo, izquierda, derecha, ejecutar, detener, cerrar, salir.
+- cambiar_aspecto y cambiar_ventana sustituyen todos los valores indicados. «fija» es una ventana que no cambia de tamaño.
 - cambiar_control sustituye todos los valores indicados: repite los que no cambien.
 - No hay operaciones para borrar tablas ni campos: eso lo hace la persona.
 

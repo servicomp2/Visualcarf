@@ -3,19 +3,24 @@
 @import '@fontsource/ibm-plex-sans/latin-700.css';
 @import '@fontsource/ibm-plex-sans/latin-ext-400.css';
 
-:root {
+:root, [data-modo='claro'] {
   --fondo: #f4f8f8; --superficie: #ffffff; --borde: #77898b; --linea: #d5dfe0; --texto: #162e33;
   --tenue: #486166; --acento: #005961; --sobre-acento: #ffffff; --exito: #17673d; --aviso: #864900; --error: #b02736;
-  --resalte: color-mix(in srgb, var(--acento) 10%, var(--superficie));
-  --radio: 5px;
+  --i-azul: #1b7a8c; --i-ambar: #e0a030; --i-rojo: #cc3f4c; --i-verde: #2f9558;
   color-scheme: light;
-  font: 400 14px/1.45 'IBM Plex Sans', system-ui, sans-serif;
 }
-:root[data-modo='oscuro'] {
+[data-modo='oscuro'] {
   --fondo: #0e1d21; --superficie: #192d32; --borde: #799397; --linea: #2f474d; --texto: #f4fafa;
   --tenue: #afc5c8; --acento: #61d9d2; --sobre-acento: #192d32; --exito: #74da9d; --aviso: #ffbe45; --error: #ff9098;
+  --i-azul: #5cc8d6; --i-ambar: #f0b84d; --i-rojo: #ff7d87; --i-verde: #63cf8d;
   color-scheme: dark;
 }
+:root, [data-modo] {
+  --resalte: color-mix(in srgb, var(--acento) 12%, var(--superficie));
+  --radio: 5px;
+  color: var(--texto);
+}
+:root { font: 400 14px/1.45 'IBM Plex Sans', system-ui, sans-serif; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body { background: var(--fondo); color: var(--texto); overflow: hidden; }
@@ -46,6 +51,7 @@ select.campo {
   background-position: right 14px center, right 9px center; background-size: 5px 5px; background-repeat: no-repeat;
 }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--acento); }
+input[type='color'].campo { padding: 3px; }
 .campo:disabled { background-color: var(--fondo); color: var(--tenue); }
 .campo[aria-invalid='true'] { border-color: var(--error); box-shadow: 0 0 0 1px var(--error); }
 .campo::placeholder { color: var(--tenue); }

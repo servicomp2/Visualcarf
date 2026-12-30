@@ -1,13 +1,14 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core'
   import { mensajeError } from '../nucleo/api'
+  import Icono from '../nucleo/Icono.svelte'
   import type { Conexion } from '../nucleo/modelo'
   import { actualizar } from './actualizar.svelte'
   import CamposConexion from './CamposConexion.svelte'
   import { ide } from './estado.svelte'
   import icono from './icono.svg'
 
-  let { alAcercaDe }: { alAcercaDe: () => void } = $props()
+  let { alAcercaDe, alConfigurar }: { alAcercaDe: () => void; alConfigurar: () => void } = $props()
   let recientes = $state<string[]>([])
   let nombre = $state('')
   let carpeta = $state('')
@@ -46,12 +47,13 @@
 <main>
   <section class="abrir">
     <h1><img src={icono} alt="" width="40" height="40" />VisualCarf</h1>
-    <button class="btn" onclick={elegir} disabled={ocupado}>Abrir proyecto</button>
+    <button class="btn" onclick={elegir} disabled={ocupado}><Icono nombre="abrir" />Abrir proyecto</button>
+      <button class="btn" onclick={alConfigurar}><Icono nombre="ajustes" />Configuración</button>
     {#if recientes.length}
       <h2>Recientes</h2>
       <ul>
         {#each recientes as r (r)}
-          <li><button onclick={() => hacer(() => ide.abrir(r))} disabled={ocupado}><b>{archivo(r)}</b><span>{r}</span></button></li>
+          <li><button onclick={() => hacer(() => ide.abrir(r))} disabled={ocupado}><Icono nombre="proyecto" medida={24} /><span><b>{archivo(r)}</b><small>{r}</small></span></button></li>
         {/each}
       </ul>
     {/if}
@@ -61,7 +63,7 @@
     </footer>
   </section>
   <form onsubmit={crear}>
-    <h2>Proyecto nuevo</h2>
+    <h2><Icono nombre="nuevo" medida={20} />Proyecto nuevo</h2>
     <label>Nombre<input class="campo" id="nombre-proyecto" bind:value={nombre} required maxlength="60" /></label>
     <label>Guardar en
       <span class="par"><input class="campo" id="carpeta-proyecto" bind:value={carpeta} required /><button type="button" class="btn" onclick={buscarCarpeta}>Elegir…</button></span>
@@ -75,14 +77,15 @@
 <style>
   main { height: 100%; display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 460px); justify-content: center; align-content: center; gap: 72px; padding: 32px; overflow: auto; }
   h1 { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; font-size: 28px; letter-spacing: -0.02em; }
-  h2 { font-size: 16px; }
+  h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; }
   .abrir h2 { margin: 28px 0 8px; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li button { width: 100%; padding: 8px 10px; margin-left: -10px; border: 0; border-radius: var(--radio); background: none; text-align: left; cursor: pointer; }
+  li button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; margin-left: -10px; border: 0; border-radius: var(--radio); background: none; text-align: left; cursor: pointer; }
   li button:hover { background: var(--resalte); }
-  li b, li span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li span { min-width: 0; }
+  li b, li small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li b { font-weight: 500; }
-  li span { color: var(--tenue); font-size: 13px; }
+  li small { color: var(--tenue); font-size: 13px; }
   footer { display: flex; gap: 12px; margin-top: 32px; color: var(--tenue); font-size: 13px; }
   footer button { padding: 0; border: 0; background: none; color: var(--acento); cursor: pointer; }
   footer button:hover { text-decoration: underline; }

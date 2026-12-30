@@ -1,5 +1,6 @@
 <script lang="ts">
   import { claveDe, datos, mensajeError, mostrar } from './api'
+  import { estilo } from './formato'
   import type { ColumnaRejilla, Control, Fila, Tabla } from './modelo'
 
   interface Props {
@@ -90,7 +91,7 @@
   {#if control.buscador}
     <input class="campo" type="search" placeholder="Buscar" aria-label="Buscar" bind:value={buscar} oninput={() => (pagina = 0)} />
   {/if}
-  <div class="marco">
+  <div class="marco" style={estilo(control.aspecto, control.cursor)}>
     <table>
       <thead>
         <tr>

@@ -5,7 +5,8 @@ Visual Basic 6: arrastras controles a un formulario, ajustas sus propiedades y p
 
 - El IDE funciona en Linux. Hay versión para Windows, todavía sin probar en un equipo con Windows.
 - Genera aplicaciones para Linux y Windows, sin instalar compiladores.
-- Bases de datos: SQLite y PostgreSQL.
+- Bases de datos: SQLite, PostgreSQL y MariaDB.
+- Más de 30 controles: cajas con formato, menús, pestañas, temporizador, calendario, gráficos...
 - Gráficos con Apache ECharts.
 - Asistente de IA opcional: Codex o Claude Code con tu suscripción, o una clave de API.
 

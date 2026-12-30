@@ -5,6 +5,8 @@
 mod modelo;
 mod sql;
 
+#[cfg(feature = "mariadb")]
+mod mariadb;
 #[cfg(feature = "postgres")]
 mod postgres;
 #[cfg(feature = "sqlite")]
@@ -19,6 +21,8 @@ pub enum Base {
     Sqlite(sqlx::SqlitePool),
     #[cfg(feature = "postgres")]
     Postgres(sqlx::PgPool),
+    #[cfg(feature = "mariadb")]
+    Mariadb(sqlx::MySqlPool),
 }
 
 /// Ejecuta la misma expresión sobre el motor que corresponda.
@@ -37,6 +41,12 @@ macro_rules! en_motor {
                 use crate::postgres as $modulo;
                 $cuerpo
             }
+            #[cfg(feature = "mariadb")]
+            Base::Mariadb($pool) => {
+                #[allow(unused_imports)]
+                use crate::mariadb as $modulo;
+                $cuerpo
+            }
         }
     };
 }
@@ -48,6 +58,8 @@ impl Base {
             Conexion::Sqlite { archivo } => Ok(Base::Sqlite(sqlite::conectar(archivo).await?)),
             #[cfg(feature = "postgres")]
             Conexion::Postgres(servidor) => Ok(Base::Postgres(postgres::conectar(servidor).await?)),
+            #[cfg(feature = "mariadb")]
+            Conexion::Mariadb(servidor) => Ok(Base::Mariadb(mariadb::conectar(servidor).await?)),
             #[allow(unreachable_patterns)]
             _ => Err(Error::Invalido(
                 "Esta aplicación no incluye el conector para ese tipo de base de datos.".into(),
@@ -61,6 +73,8 @@ impl Base {
             Base::Sqlite(_) => Motor::Sqlite,
             #[cfg(feature = "postgres")]
             Base::Postgres(_) => Motor::Postgres,
+            #[cfg(feature = "mariadb")]
+            Base::Mariadb(_) => Motor::Mariadb,
         }
     }
 
@@ -151,6 +165,15 @@ impl Base {
         if destino.columna(columna)?.clave {
             return Err(Error::Invalido("No se puede eliminar la clave primaria.".into()));
         }
+        // MariaDB no quita un campo mientras lo use una relación.
+        #[cfg(feature = "mariadb")]
+        #[allow(irrefutable_let_patterns)] // Con un solo motor compilado siempre se cumple.
+        if let Base::Mariadb(p) = self {
+            for relacion in mariadb::relaciones(p, tabla, columna).await? {
+                let orden = format!("ALTER TABLE {} DROP FOREIGN KEY {}", sql::id(tabla), sql::id(&relacion));
+                self.ejecutar(sql::Consulta::simple(orden)).await?;
+            }
+        }
         self.ejecutar(sql::Consulta::simple(format!(
             "ALTER TABLE {} DROP COLUMN {}",
             sql::id(tabla),
@@ -172,7 +195,7 @@ impl Base {
     /// Filas con «etiqueta» y «valor», listas para un gráfico.
     pub async fn resumir(&self, tabla: &str, resumen: &Resumen) -> Resultado<Vec<Fila>> {
         let t = self.tabla(tabla).await?;
-        let consulta = sql::resumir(&t, resumen)?;
+        let consulta = sql::resumir(self.motor(), &t, resumen)?;
         let grupo = t.columna(&resumen.grupo)?;
         let etiqueta = Columna {
             nombre: "etiqueta".into(),
@@ -193,6 +216,13 @@ impl Base {
         Ok(filas.into_iter().next())
     }
 
+    /// Registro siguiente o anterior a una clave; con clave nula, el primero o el último.
+    pub async fn vecino(&self, tabla: &str, clave: &serde_json::Value, siguiente: bool) -> Resultado<Option<Fila>> {
+        let t = self.tabla(tabla).await?;
+        let filas = self.filas(sql::vecino(self.motor(), &t, clave, siguiente)?, &t.columnas).await?;
+        Ok(filas.into_iter().next())
+    }
+
     /// Inserta un registro y lo devuelve tal como quedó guardado.
     pub async fn insertar(&self, tabla: &str, valores: &Fila) -> Resultado<Fila> {
         let t = self.tabla(tabla).await?;
@@ -205,7 +235,14 @@ impl Base {
 
     pub async fn actualizar(&self, tabla: &str, clave: &serde_json::Value, valores: &Fila) -> Resultado<Fila> {
         let t = self.tabla(tabla).await?;
-        self.filas(sql::actualizar(self.motor(), &t, clave, valores)?, &t.columnas)
+        let consulta = sql::actualizar(self.motor(), &t, clave, valores)?;
+        if self.motor() == Motor::Mariadb {
+            // Su UPDATE no devuelve el registro: se lee después, por si cambió la clave.
+            self.ejecutar(consulta).await?;
+            let actual = valores.get(&t.clave()?.nombre).unwrap_or(clave);
+            return self.obtener(tabla, actual).await?.ok_or_else(|| Error::Invalido("El registro ya no existe.".into()));
+        }
+        self.filas(consulta, &t.columnas)
             .await?
             .into_iter()
             .next()

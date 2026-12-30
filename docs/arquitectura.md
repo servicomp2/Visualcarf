@@ -31,7 +31,19 @@ si no, PostgreSQL ordena por el texto.
 
 **La contraseña no está en el proyecto ni en el ejecutable.** La pide la aplicación en cada equipo.
 
-**Sin Oracle.** Decisión del autor. Tampoco se probará MySQL; en su lugar irá MariaDB.
+**Sin Oracle.** Decisión del autor. En lugar de MySQL se usa MariaDB, desde la 10.5 (`INSERT ... RETURNING`), en modo
+`ANSI_QUOTES` y estricto para compartir el SQL con los demás. Al abrir se rechaza cualquier otro servidor.
+
+**Contenedores con lista plana.** Todos los controles guardan coordenadas del formulario y `dentro` indica su contenedor y su
+página. Un contenedor va siempre antes que su contenido en la lista. `geometria.ts` calcula las anclas respecto al
+contenedor, con las mismas funciones en el diseñador y en la aplicación.
+
+**Ventanas.** `motor/src/ventanas.rs` crea cada una con la medida del formulario más las barras y la navegación, cuyas
+medidas comparten Rust y TypeScript en `medidas.json`. En Linux, una ventana fija es la que tiene iguales el mínimo y el
+máximo: con `resizable(false)`, GTK no baja de 200 píxeles. Los cambios de datos se avisan entre ventanas con un evento.
+
+**Icono de los `.exe`.** `editpe` cambia los recursos del motor antes de añadir el proyecto al final. Va en la función
+`iconos` de `crates/proyecto`, que solo activa el IDE.
 
 **La IA propone y la persona decide.** El modelo devuelve una lista de operaciones con un esquema cerrado, nunca código ni
 SQL. `plan.ts` ensaya la lista entera sobre una copia y, si un paso falla, no se aplica nada. No hay operaciones para
@@ -81,6 +93,7 @@ motor crea la primera vez si la base es SQLite.
 | Svelte, Vite | MIT |
 | Apache ECharts | Apache 2.0 |
 | anthropic (solo en el IDE) | Apache 2.0 |
+| editpe, image (solo en el IDE) | BSD 2-Clause; MIT o Apache 2.0 |
 | reqwest, keyring, tempfile (solo en el IDE) | MIT o Apache 2.0 |
 | IBM Plex Sans | SIL OFL 1.1 |
 | WebView2Loader.dll | Microsoft, redistribuible con el SDK de WebView2 |

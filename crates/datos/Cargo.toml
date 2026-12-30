@@ -7,9 +7,10 @@ repository.workspace = true
 license = "Apache-2.0"
 
 [features]
-default = ["sqlite", "postgres"]
+default = ["sqlite", "postgres", "mariadb"]
 sqlite = ["sqlx/sqlite"]
 postgres = ["sqlx/postgres"]
+mariadb = ["sqlx/mysql"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

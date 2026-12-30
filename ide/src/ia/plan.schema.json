@@ -1,470 +1,732 @@
 {
- "type": "object",
- "properties": {
-  "respuesta": {
-   "type": "string",
-   "description": "Respuesta breve para el usuario, en español y sin tecnicismos"
+  "type": "object",
+  "properties": {
+    "respuesta": {
+      "type": "string",
+      "description": "Respuesta breve para el usuario, en español y sin tecnicismos"
+    },
+    "operaciones": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "crear_tabla"
+                ]
+              },
+              "nombre": {
+                "type": "string"
+              },
+              "campos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "nombre": {
+                      "type": "string"
+                    },
+                    "tipo": {
+                      "type": "string",
+                      "enum": [
+                        "texto",
+                        "texto_largo",
+                        "entero",
+                        "decimal",
+                        "booleano",
+                        "fecha",
+                        "fecha_hora"
+                      ]
+                    },
+                    "obligatorio": {
+                      "type": "boolean"
+                    },
+                    "relacion": {
+                      "type": "string",
+                      "description": "Tabla relacionada, o vacío"
+                    }
+                  },
+                  "required": [
+                    "nombre",
+                    "tipo",
+                    "obligatorio",
+                    "relacion"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "op",
+              "nombre",
+              "campos"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "agregar_campo"
+                ]
+              },
+              "tabla": {
+                "type": "string"
+              },
+              "campo": {
+                "type": "object",
+                "properties": {
+                  "nombre": {
+                    "type": "string"
+                  },
+                  "tipo": {
+                    "type": "string",
+                    "enum": [
+                      "texto",
+                      "texto_largo",
+                      "entero",
+                      "decimal",
+                      "booleano",
+                      "fecha",
+                      "fecha_hora"
+                    ]
+                  },
+                  "obligatorio": {
+                    "type": "boolean"
+                  },
+                  "relacion": {
+                    "type": "string",
+                    "description": "Tabla relacionada, o vacío"
+                  }
+                },
+                "required": [
+                  "nombre",
+                  "tipo",
+                  "obligatorio",
+                  "relacion"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "op",
+              "tabla",
+              "campo"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "generar_pantallas"
+                ]
+              },
+              "tabla": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "tabla"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "crear_formulario"
+                ]
+              },
+              "nombre": {
+                "type": "string"
+              },
+              "titulo": {
+                "type": "string"
+              },
+              "tabla": {
+                "type": "string",
+                "description": "Tabla que edita, o vacío"
+              },
+              "en_menu": {
+                "type": "boolean"
+              },
+              "ancho": {
+                "type": "integer"
+              },
+              "alto": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "op",
+              "nombre",
+              "titulo",
+              "tabla",
+              "en_menu",
+              "ancho",
+              "alto"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "agregar_control"
+                ]
+              },
+              "formulario": {
+                "type": "string"
+              },
+              "tipo": {
+                "type": "string",
+                "enum": [
+                  "etiqueta",
+                  "texto",
+                  "texto_largo",
+                  "numero",
+                  "casilla",
+                  "interruptor",
+                  "opciones",
+                  "fecha",
+                  "hora",
+                  "fecha_hora",
+                  "calendario",
+                  "lista",
+                  "lista_visible",
+                  "deslizador",
+                  "progreso",
+                  "color",
+                  "boton",
+                  "enlace",
+                  "imagen",
+                  "separador",
+                  "figura",
+                  "rejilla",
+                  "grafico",
+                  "navegador",
+                  "panel",
+                  "grupo",
+                  "pestanas",
+                  "temporizador",
+                  "menu",
+                  "menu_contextual",
+                  "barra_herramientas",
+                  "barra_estado"
+                ]
+              },
+              "nombre": {
+                "type": "string",
+                "description": "Vacío para uno automático"
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              },
+              "ancho": {
+                "type": "integer"
+              },
+              "alto": {
+                "type": "integer"
+              },
+              "texto": {
+                "type": "string"
+              },
+              "campo": {
+                "type": "string",
+                "description": "Campo de la tabla del formulario, o vacío"
+              },
+              "tabla": {
+                "type": "string",
+                "description": "Rejilla y gráfico; también de dónde salen las opciones de una lista. Si no, vacío"
+              },
+              "estilo": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "titulo",
+                  "secundario",
+                  "principal",
+                  "peligro"
+                ]
+              },
+              "estirar": {
+                "type": "boolean",
+                "description": "Se estira con la ventana"
+              },
+              "abrir": {
+                "type": "string",
+                "description": "Rejilla: formulario que abre al hacer doble clic, o vacío"
+              },
+              "acciones": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tipo": {
+                      "type": "string",
+                      "enum": [
+                        "guardar",
+                        "nuevo",
+                        "eliminar",
+                        "cerrar",
+                        "salir",
+                        "primero",
+                        "anterior",
+                        "siguiente",
+                        "ultimo",
+                        "mostrar",
+                        "ocultar",
+                        "activar",
+                        "desactivar",
+                        "poner",
+                        "sumar",
+                        "refrescar",
+                        "abrir",
+                        "mensaje"
+                      ]
+                    },
+                    "formulario": {
+                      "type": "string",
+                      "description": "Formulario que se abre, o vacío"
+                    },
+                    "control": {
+                      "type": "string",
+                      "description": "Control sobre el que actúa, o vacío"
+                    },
+                    "texto": {
+                      "type": "string",
+                      "description": "Mensaje, o valor de poner y sumar; si no, vacío"
+                    }
+                  },
+                  "required": [
+                    "tipo",
+                    "formulario",
+                    "control",
+                    "texto"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "grafico": {
+                "type": "object",
+                "properties": {
+                  "forma": {
+                    "type": "string",
+                    "enum": [
+                      "barras",
+                      "horizontales",
+                      "lineas",
+                      "area",
+                      "circular",
+                      "anillo"
+                    ]
+                  },
+                  "grupo": {
+                    "type": "string",
+                    "description": "Campo por el que se agrupa; vacío si no es un gráfico"
+                  },
+                  "periodo": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "dia",
+                      "mes",
+                      "anio"
+                    ]
+                  },
+                  "calculo": {
+                    "type": "string",
+                    "enum": [
+                      "contar",
+                      "sumar",
+                      "promedio",
+                      "minimo",
+                      "maximo"
+                    ]
+                  },
+                  "campo": {
+                    "type": "string",
+                    "description": "Campo numérico, o vacío al contar"
+                  }
+                },
+                "required": [
+                  "forma",
+                  "grupo",
+                  "periodo",
+                  "calculo",
+                  "campo"
+                ],
+                "additionalProperties": false
+              },
+              "formato": {
+                "type": "string",
+                "enum": [
+                  "libre",
+                  "solo_texto",
+                  "solo_numeros",
+                  "alfanumerico",
+                  "correo",
+                  "telefono",
+                  "contrasena",
+                  "mascara"
+                ],
+                "description": "Solo «texto»; si no, libre"
+              },
+              "mascara": {
+                "type": "string",
+                "description": "0 cifra, L letra, A letra o cifra; por ejemplo L-00.000.000. Vacío si no se usa"
+              },
+              "opciones": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Opciones de una lista o de botones de opción, o títulos de las pestañas"
+              },
+              "intervalo": {
+                "type": "integer",
+                "description": "Milisegundos del temporizador; si no, 0"
+              },
+              "elementos": {
+                "type": "array",
+                "description": "Elementos de menu, menu_contextual o barra_herramientas",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "grupo": {
+                      "type": "string",
+                      "description": "Menú en el que va, por ejemplo Archivo. Vacío en las barras y menús contextuales"
+                    },
+                    "texto": {
+                      "type": "string",
+                      "description": "Un guion solo es un separador"
+                    },
+                    "icono": {
+                      "type": "string",
+                      "description": "Nombre del icono, o vacío"
+                    },
+                    "atajo": {
+                      "type": "string",
+                      "description": "Por ejemplo Ctrl+N, o vacío"
+                    },
+                    "acciones": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tipo": {
+                            "type": "string",
+                            "enum": [
+                              "guardar",
+                              "nuevo",
+                              "eliminar",
+                              "cerrar",
+                              "salir",
+                              "primero",
+                              "anterior",
+                              "siguiente",
+                              "ultimo",
+                              "mostrar",
+                              "ocultar",
+                              "activar",
+                              "desactivar",
+                              "poner",
+                              "sumar",
+                              "refrescar",
+                              "abrir",
+                              "mensaje"
+                            ]
+                          },
+                          "formulario": {
+                            "type": "string",
+                            "description": "Formulario que se abre, o vacío"
+                          },
+                          "control": {
+                            "type": "string",
+                            "description": "Control sobre el que actúa, o vacío"
+                          },
+                          "texto": {
+                            "type": "string",
+                            "description": "Mensaje, o valor de poner y sumar; si no, vacío"
+                          }
+                        },
+                        "required": [
+                          "tipo",
+                          "formulario",
+                          "control",
+                          "texto"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "grupo",
+                    "texto",
+                    "icono",
+                    "atajo",
+                    "acciones"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "op",
+              "formulario",
+              "tipo",
+              "nombre",
+              "x",
+              "y",
+              "ancho",
+              "alto",
+              "texto",
+              "campo",
+              "tabla",
+              "estilo",
+              "estirar",
+              "abrir",
+              "acciones",
+              "grafico",
+              "formato",
+              "mascara",
+              "opciones",
+              "intervalo",
+              "elementos"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "cambiar_control"
+                ]
+              },
+              "formulario": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              },
+              "ancho": {
+                "type": "integer"
+              },
+              "alto": {
+                "type": "integer"
+              },
+              "texto": {
+                "type": "string"
+              },
+              "visible": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "op",
+              "formulario",
+              "control",
+              "x",
+              "y",
+              "ancho",
+              "alto",
+              "texto",
+              "visible"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "cambiar_aspecto"
+                ]
+              },
+              "formulario": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              },
+              "color_texto": {
+                "type": "string",
+                "description": "Color en #rrggbb, o vacío para el del tema"
+              },
+              "color_fondo": {
+                "type": "string",
+                "description": "Fondo en #rrggbb, o vacío para el del tema"
+              },
+              "tamano": {
+                "type": "integer",
+                "description": "Letra en píxeles; 0 para la del tema"
+              },
+              "negrita": {
+                "type": "boolean"
+              },
+              "borde": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "ninguno",
+                  "solido",
+                  "guiones",
+                  "puntos",
+                  "doble",
+                  "hundido",
+                  "relieve"
+                ]
+              },
+              "cursor": {
+                "type": "string",
+                "description": "Puntero: pointer, text, wait, help, crosshair, move, not-allowed… o vacío"
+              }
+            },
+            "required": [
+              "op",
+              "formulario",
+              "control",
+              "color_texto",
+              "color_fondo",
+              "tamano",
+              "negrita",
+              "borde",
+              "cursor"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "cambiar_ventana"
+                ]
+              },
+              "formulario": {
+                "type": "string"
+              },
+              "titulo": {
+                "type": "string"
+              },
+              "ancho": {
+                "type": "integer"
+              },
+              "alto": {
+                "type": "integer"
+              },
+              "borde": {
+                "type": "string",
+                "enum": [
+                  "redimensionable",
+                  "fija",
+                  "sin_borde"
+                ]
+              },
+              "minimizar": {
+                "type": "boolean"
+              },
+              "maximizar": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "op",
+              "formulario",
+              "titulo",
+              "ancho",
+              "alto",
+              "borde",
+              "minimizar",
+              "maximizar"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "quitar_control"
+                ]
+              },
+              "formulario": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "formulario",
+              "control"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "cambiar_tema"
+                ]
+              },
+              "acento": {
+                "type": "string",
+                "description": "#rrggbb"
+              },
+              "modo": {
+                "type": "string",
+                "enum": [
+                  "claro",
+                  "oscuro",
+                  "sistema"
+                ]
+              }
+            },
+            "required": [
+              "op",
+              "acento",
+              "modo"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
   },
-  "operaciones": {
-   "type": "array",
-   "items": {
-    "anyOf": [
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "crear_tabla"
-        ]
-       },
-       "nombre": {
-        "type": "string"
-       },
-       "campos": {
-        "type": "array",
-        "items": {
-         "type": "object",
-         "properties": {
-          "nombre": {
-           "type": "string"
-          },
-          "tipo": {
-           "type": "string",
-           "enum": [
-            "texto",
-            "texto_largo",
-            "entero",
-            "decimal",
-            "booleano",
-            "fecha",
-            "fecha_hora"
-           ]
-          },
-          "obligatorio": {
-           "type": "boolean"
-          },
-          "relacion": {
-           "type": "string",
-           "description": "Tabla relacionada, o vacío"
-          }
-         },
-         "required": [
-          "nombre",
-          "tipo",
-          "obligatorio",
-          "relacion"
-         ],
-         "additionalProperties": false
-        }
-       }
-      },
-      "required": [
-       "op",
-       "nombre",
-       "campos"
-      ],
-      "additionalProperties": false
-     },
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "agregar_campo"
-        ]
-       },
-       "tabla": {
-        "type": "string"
-       },
-       "campo": {
-        "type": "object",
-        "properties": {
-         "nombre": {
-          "type": "string"
-         },
-         "tipo": {
-          "type": "string",
-          "enum": [
-           "texto",
-           "texto_largo",
-           "entero",
-           "decimal",
-           "booleano",
-           "fecha",
-           "fecha_hora"
-          ]
-         },
-         "obligatorio": {
-          "type": "boolean"
-         },
-         "relacion": {
-          "type": "string",
-          "description": "Tabla relacionada, o vacío"
-         }
-        },
-        "required": [
-         "nombre",
-         "tipo",
-         "obligatorio",
-         "relacion"
-        ],
-        "additionalProperties": false
-       }
-      },
-      "required": [
-       "op",
-       "tabla",
-       "campo"
-      ],
-      "additionalProperties": false
-     },
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "generar_pantallas"
-        ]
-       },
-       "tabla": {
-        "type": "string"
-       }
-      },
-      "required": [
-       "op",
-       "tabla"
-      ],
-      "additionalProperties": false
-     },
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "crear_formulario"
-        ]
-       },
-       "nombre": {
-        "type": "string"
-       },
-       "titulo": {
-        "type": "string"
-       },
-       "tabla": {
-        "type": "string",
-        "description": "Tabla que edita, o vacío"
-       },
-       "en_menu": {
-        "type": "boolean"
-       },
-       "ancho": {
-        "type": "integer"
-       },
-       "alto": {
-        "type": "integer"
-       }
-      },
-      "required": [
-       "op",
-       "nombre",
-       "titulo",
-       "tabla",
-       "en_menu",
-       "ancho",
-       "alto"
-      ],
-      "additionalProperties": false
-     },
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "agregar_control"
-        ]
-       },
-       "formulario": {
-        "type": "string"
-       },
-       "tipo": {
-        "type": "string",
-        "enum": [
-         "etiqueta",
-         "texto",
-         "texto_largo",
-         "numero",
-         "casilla",
-         "fecha",
-         "fecha_hora",
-         "lista",
-         "boton",
-         "rejilla",
-         "grafico",
-         "panel"
-        ]
-       },
-       "nombre": {
-        "type": "string",
-        "description": "Vacío para uno automático"
-       },
-       "x": {
-        "type": "integer"
-       },
-       "y": {
-        "type": "integer"
-       },
-       "ancho": {
-        "type": "integer"
-       },
-       "alto": {
-        "type": "integer"
-       },
-       "texto": {
-        "type": "string"
-       },
-       "campo": {
-        "type": "string",
-        "description": "Campo de la tabla del formulario, o vacío"
-       },
-       "tabla": {
-        "type": "string",
-        "description": "Solo rejilla y gráfico; si no, vacío"
-       },
-       "estilo": {
-        "type": "string",
-        "enum": [
-         "normal",
-         "titulo",
-         "secundario",
-         "principal",
-         "peligro"
-        ]
-       },
-       "estirar": {
-        "type": "boolean",
-        "description": "Se estira con la ventana"
-       },
-       "abrir": {
-        "type": "string",
-        "description": "Rejilla: formulario que abre al hacer doble clic, o vacío"
-       },
-       "acciones": {
-        "type": "array",
-        "items": {
-         "type": "object",
-         "properties": {
-          "tipo": {
-           "type": "string",
-           "enum": [
-            "guardar",
-            "nuevo",
-            "eliminar",
-            "cerrar",
-            "refrescar",
-            "abrir",
-            "mensaje"
-           ]
-          },
-          "formulario": {
-           "type": "string",
-           "description": "Nombre del formulario que se abre, o vacío"
-          },
-          "texto": {
-           "type": "string",
-           "description": "Texto del mensaje, o vacío"
-          }
-         },
-         "required": [
-          "tipo",
-          "formulario",
-          "texto"
-         ],
-         "additionalProperties": false
-        }
-       },
-       "grafico": {
-        "type": "object",
-        "properties": {
-         "forma": {
-          "type": "string",
-          "enum": [
-           "barras",
-           "horizontales",
-           "lineas",
-           "area",
-           "circular",
-           "anillo"
-          ]
-         },
-         "grupo": {
-          "type": "string",
-          "description": "Campo por el que se agrupa; vacío si no es un gráfico"
-         },
-         "periodo": {
-          "type": "string",
-          "enum": [
-           "",
-           "dia",
-           "mes",
-           "anio"
-          ]
-         },
-         "calculo": {
-          "type": "string",
-          "enum": [
-           "contar",
-           "sumar",
-           "promedio",
-           "minimo",
-           "maximo"
-          ]
-         },
-         "campo": {
-          "type": "string",
-          "description": "Campo numérico, o vacío al contar"
-         }
-        },
-        "required": [
-         "forma",
-         "grupo",
-         "periodo",
-         "calculo",
-         "campo"
-        ],
-        "additionalProperties": false
-       }
-      },
-      "required": [
-       "op",
-       "formulario",
-       "tipo",
-       "nombre",
-       "x",
-       "y",
-       "ancho",
-       "alto",
-       "texto",
-       "campo",
-       "tabla",
-       "estilo",
-       "estirar",
-       "abrir",
-       "acciones",
-       "grafico"
-      ],
-      "additionalProperties": false
-     },
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "cambiar_control"
-        ]
-       },
-       "formulario": {
-        "type": "string"
-       },
-       "control": {
-        "type": "string"
-       },
-       "x": {
-        "type": "integer"
-       },
-       "y": {
-        "type": "integer"
-       },
-       "ancho": {
-        "type": "integer"
-       },
-       "alto": {
-        "type": "integer"
-       },
-       "texto": {
-        "type": "string"
-       },
-       "visible": {
-        "type": "boolean"
-       }
-      },
-      "required": [
-       "op",
-       "formulario",
-       "control",
-       "x",
-       "y",
-       "ancho",
-       "alto",
-       "texto",
-       "visible"
-      ],
-      "additionalProperties": false
-     },
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "quitar_control"
-        ]
-       },
-       "formulario": {
-        "type": "string"
-       },
-       "control": {
-        "type": "string"
-       }
-      },
-      "required": [
-       "op",
-       "formulario",
-       "control"
-      ],
-      "additionalProperties": false
-     },
-     {
-      "type": "object",
-      "properties": {
-       "op": {
-        "type": "string",
-        "enum": [
-         "cambiar_tema"
-        ]
-       },
-       "acento": {
-        "type": "string",
-        "description": "#rrggbb"
-       },
-       "modo": {
-        "type": "string",
-        "enum": [
-         "claro",
-         "oscuro",
-         "sistema"
-        ]
-       }
-      },
-      "required": [
-       "op",
-       "acento",
-       "modo"
-      ],
-      "additionalProperties": false
-     }
-    ]
-   }
-  }
- },
- "required": [
-  "respuesta",
-  "operaciones"
- ],
- "additionalProperties": false
+  "required": [
+    "respuesta",
+    "operaciones"
+  ],
+  "additionalProperties": false
 }

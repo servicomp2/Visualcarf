@@ -2,16 +2,17 @@ import { invoke } from '@tauri-apps/api/core'
 import { datos, mensajeError } from '../nucleo/api'
 import { avisar, notar, preguntar } from '../nucleo/avisos.svelte'
 import { agregarCampo, agregarCampos, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
-import { ajustar } from '../nucleo/geometria'
+import { ajustar, contenedorEn, encajar } from '../nucleo/geometria'
 import {
-  aArchivo, crearControl, crearFormulario, nombreLibre, nuevoId,
-  type Conexion, type Control, type Formulario, type Proyecto, type Tabla, type TipoControl,
+  aArchivo, CATALOGO, colocar, conContenido, crearControl, crearFormulario, nombreLibre, nuevoId, PIEZAS,
+  type Conexion, type Control, type Formulario, type Proyecto, type Tabla,
 } from '../nucleo/modelo'
+import { paso } from './preferencias.svelte'
 import { aplicarAlProyecto, columnaDe, comprobar, tablaDe, type Operacion } from './plan'
 
 /** Lo que se arrastra desde la caja de controles o desde las tablas. */
 export type Arrastre =
-  | { que: 'control'; tipo: TipoControl }
+  | { que: 'control'; pieza: string }
   | { que: 'tabla'; tabla: string }
   | { que: 'campo'; tabla: string; campo: string }
 
@@ -27,6 +28,14 @@ class Estado {
   arrastre = $state<{ dato: Arrastre; x: number; y: number } | null>(null)
   /** Cambia cuando se modifican datos, para refrescar las vistas previas. */
   refresco = $state(0)
+  /** Pestañas de documentos abiertos. */
+  abiertas = $state<NonNullable<Vista>[]>([])
+  /** Pestaña que se está diseñando en cada control de pestañas. */
+  paginas = $state<Record<string, number>>({})
+  pestanaPropiedades = $state<'propiedades' | 'eventos'>('propiedades')
+  /** Menú abierto en su editor. */
+  editandoMenu = $state<string | null>(null)
+  probando = $state(false)
   #atras = $state.raw<string[]>([])
   #adelante = $state.raw<string[]>([])
   #guardado = $state('')
@@ -39,6 +48,7 @@ class Estado {
     return v?.que === 'formulario' ? (this.proyecto?.formularios.find((f) => f.id === v.id) ?? null) : null
   })
   elegidos = $derived(this.formulario?.controles.filter((c) => this.seleccion.includes(c.id)) ?? [])
+  pagina = (id: string) => this.paginas[id] ?? 0
   sucio = $derived(!!this.proyecto && JSON.stringify(this.proyecto) !== this.#guardado)
   puedeDeshacer = $derived(this.#atras.length > 0)
   puedeRehacer = $derived(this.#adelante.length > 0)
@@ -65,8 +75,15 @@ class Estado {
     this.proyecto = JSON.parse(de[de.length - 1])
     this.#grupo = ''
     this.seleccion = []
-    if (this.vista?.que === 'formulario' && !this.formulario) this.vista = null
+    this.#limpiarPestanas()
     return de.slice(0, -1)
+  }
+  /** Quita las pestañas de lo que ya no existe. */
+  #limpiarPestanas() {
+    const existe = (v: NonNullable<Vista>) =>
+      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
+    this.abiertas = this.abiertas.filter(existe)
+    if (this.vista && !existe(this.vista)) this.vista = this.abiertas.at(-1) ?? null
   }
   deshacer() {
     if (!this.#atras.length) return
@@ -108,7 +125,11 @@ class Estado {
     this.tablas = []
     this.conectado = false
     this.seleccion = []
-    this.vista = p.formularios[0] ? { que: 'formulario', id: p.formularios[0].id } : null
+    this.abiertas = []
+    this.paginas = {}
+    this.vista = null
+    const primero = p.formularios.find((f) => f.id === p.inicio) ?? p.formularios[0]
+    if (primero) this.mostrar({ que: 'formulario', id: primero.id })
     await invoke('reciente_anotar', { ruta }).catch((e) => notar(mensajeError(e), 'error'))
   }
 
@@ -184,9 +205,20 @@ class Estado {
     if (!(await this.preparar())) return
     try {
       await invoke('ejecutar', { ruta: this.ruta, proyecto: $state.snapshot(this.proyecto) })
+      this.probando = true
+      const mirar = async () => {
+        this.probando = await invoke<boolean>('prueba_activa').catch(() => false)
+        if (this.probando) setTimeout(mirar, 1000)
+      }
+      setTimeout(mirar, 1000)
     } catch (e) {
       notar(mensajeError(e), 'error')
     }
+  }
+
+  async detener() {
+    await invoke('prueba_detener')
+    this.probando = false
   }
 
   // ---- Formularios ----
@@ -206,8 +238,19 @@ class Estado {
     this.cambiar(() => {
       p.formularios = p.formularios.filter((o) => o.id !== f.id)
       if (p.inicio === f.id) p.inicio = null
-      if (this.vista?.que === 'formulario' && this.vista.id === f.id) this.mostrar(null)
+      this.#limpiarPestanas()
     })
+  }
+
+  duplicarFormulario(f: Formulario) {
+    const p = this.proyecto!
+    // Los identificadores nuevos se sustituyen en todo el texto: contenedores, menús y acciones siguen apuntando bien.
+    let texto = JSON.stringify($state.snapshot(f))
+    const elementos = (l: Control['elementos']): string[] => (l ?? []).flatMap((e) => [e.id, ...elementos(e.hijos)])
+    for (const id of [f.id, ...f.controles.flatMap((c) => [c.id, ...elementos(c.elementos)])]) texto = texto.replaceAll(`"${id}"`, `"${nuevoId()}"`)
+    const copia: Formulario = { ...JSON.parse(texto), nombre: nombreFormulario(p, `${f.nombre}Copia`) }
+    this.cambiar(() => p.formularios.push(copia))
+    this.mostrar({ que: 'formulario', id: copia.id })
   }
 
   generar(t: Tabla) {
@@ -242,8 +285,22 @@ class Estado {
   }
 
   mostrar(v: Vista) {
+    if (v) {
+      const ya = this.abiertas.find((o) => JSON.stringify(o) === JSON.stringify(v))
+      // La tabla recién creada ocupa la pestaña en la que se creó.
+      const nueva = this.abiertas.findIndex((o) => o.que === 'tabla_nueva')
+      if (!ya && v.que === 'tabla' && this.vista?.que === 'tabla_nueva' && nueva >= 0) this.abiertas[nueva] = v
+      else if (!ya) this.abiertas.push(v)
+    }
     this.vista = v
     this.seleccion = []
+  }
+
+  cerrarPestana(v: NonNullable<Vista>) {
+    const i = this.abiertas.findIndex((o) => JSON.stringify(o) === JSON.stringify(v))
+    const activa = JSON.stringify(this.vista) === JSON.stringify(v)
+    this.abiertas.splice(i, 1)
+    if (activa) this.mostrar(this.abiertas[Math.min(i, this.abiertas.length - 1)] ?? null)
   }
 
   // ---- Controles ----
@@ -251,15 +308,21 @@ class Estado {
   soltar(d: Arrastre, x: number, y: number) {
     const f = this.formulario
     if (!f) return
-    const px = Math.max(0, ajustar(x))
-    const py = Math.max(0, ajustar(y))
+    const px = Math.max(0, ajustar(x, paso()))
+    const py = Math.max(0, ajustar(y, paso()))
     if (d.que === 'control') {
+      const pieza = PIEZAS.flatMap((g) => g.piezas).find((q) => q.id === d.pieza)!
+      if (['menu', 'barra_herramientas', 'barra_estado'].includes(pieza.tipo) && f.controles.some((c) => c.tipo === pieza.tipo)) {
+        notar(`Este formulario ya tiene ${CATALOGO[pieza.tipo].nombre.toLowerCase()}.`, 'error')
+        return
+      }
       this.cambiar(() => {
-        const c = crearControl(f, d.tipo, px, py)
-        // Los paneles van detrás para no tapar a los demás controles.
-        if (d.tipo === 'panel') f.controles.unshift(c)
-        else f.controles.push(c)
+        const bandeja = CATALOGO[pieza.tipo].bandeja
+        const dentro = bandeja ? undefined : contenedorEn(f, x, y, new Set(), this.pagina)
+        const c = crearControl(f, pieza.tipo, bandeja ? 0 : px, bandeja ? 0 : py, { ...structuredClone(pieza.extra), ...(dentro && { dentro }) })
+        colocar(f, c)
         this.seleccion = [c.id]
+        if (c.elementos) this.editandoMenu = c.id
       })
       return
     }
@@ -274,6 +337,7 @@ class Estado {
       if (d.que === 'campo') {
         const c = t.columnas.find((c) => c.nombre === d.campo)
         if (c) this.seleccion = agregarCampo(f, c, this.tablas, px, py).map((c) => c.id)
+        this.reubicar(this.seleccion)
       } else {
         const { nuevos, fin } = agregarCampos(f, t, this.tablas, px, py)
         f.alto = Math.max(f.alto, fin + 24)
@@ -283,15 +347,50 @@ class Estado {
     })
   }
 
+  /** Tras moverlos, cada control pasa a estar dentro del contenedor sobre el que ha quedado. */
+  reubicar(ids: string[]) {
+    const f = this.formulario!
+    for (const id of ids) {
+      const c = f.controles.find((c) => c.id === id)
+      // Lo que se ha movido junto con su contenedor sigue en él.
+      if (!c || CATALOGO[c.tipo].bandeja || (c.dentro && ids.includes(c.dentro.id))) continue
+      const fuera = new Set([...conContenido(f, [id]), ...ids])
+      const nuevo = contenedorEn(f, c.x + c.ancho / 2, c.y + c.alto / 2, fuera, this.pagina)
+      if (nuevo) c.dentro = nuevo
+      else delete c.dentro
+      const padre = f.controles.findIndex((o) => o.id === nuevo?.id)
+      if (padre > f.controles.indexOf(c)) this.#llevar(f, c, padre)
+    }
+  }
+  /** Pone un control, con su contenido, justo detrás de una posición de la lista. */
+  #llevar(f: Formulario, c: Control, tras: number) {
+    const ancla = f.controles[tras]
+    const ids = conContenido(f, [c.id])
+    const grupo = f.controles.filter((o) => ids.has(o.id))
+    f.controles = f.controles.filter((o) => !ids.has(o.id))
+    f.controles.splice(f.controles.indexOf(ancla) + 1, 0, ...grupo)
+  }
+
   eliminarElegidos() {
     const f = this.formulario
     if (!f || !this.seleccion.length) return
-    this.cambiar(() => (f.controles = f.controles.filter((c) => !this.seleccion.includes(c.id))))
+    const ids = conContenido(f, this.seleccion)
+    this.cambiar(() => {
+      f.controles = f.controles.filter((c) => !ids.has(c.id))
+      if (f.menu && ids.has(f.menu)) delete f.menu
+      for (const c of f.controles) if (c.menu && ids.has(c.menu)) delete c.menu
+    })
     this.seleccion = []
   }
 
+  get hayCopiados() {
+    return this.#copiados.length > 0
+  }
   copiar() {
-    if (this.elegidos.length) this.#copiados = $state.snapshot(this.elegidos) as Control[]
+    const f = this.formulario
+    if (!f || !this.seleccion.length) return
+    const ids = conContenido(f, this.seleccion)
+    this.#copiados = $state.snapshot(f.controles.filter((c) => ids.has(c.id))) as Control[]
   }
 
   pegar() {
@@ -299,39 +398,70 @@ class Estado {
     if (!f || !this.#copiados.length) return
     this.cambiar(() => {
       const nuevos: Control[] = []
+      const id = new Map(this.#copiados.map((o) => [o.id, nuevoId()]))
       for (const o of this.#copiados) {
-        const c = { ...structuredClone(o), id: nuevoId(), nombre: nombreLibre(f, o.nombre), x: o.x + 16, y: o.y + 16 }
+        if (['menu', 'barra_herramientas', 'barra_estado'].includes(o.tipo) && f.controles.some((c) => c.tipo === o.tipo)) continue
+        const bandeja = CATALOGO[o.tipo].bandeja
+        const c: Control = { ...structuredClone(o), id: id.get(o.id)!, nombre: nombreLibre(f, o.nombre), x: o.x + (bandeja ? 0 : 16), y: o.y + (bandeja ? 0 : 16) }
+        const padre = o.dentro && (id.get(o.dentro.id) ?? f.controles.find((k) => k.id === o.dentro!.id)?.id)
+        if (padre) c.dentro = { ...o.dentro!, id: padre }
+        else delete c.dentro
+        // El menú contextual y las acciones siguen a la copia o al original, si está en este formulario.
+        if (c.menu && !f.controles.some((k) => k.id === c.menu)) delete c.menu
+        for (const l of [c.clic, c.dobleClic, c.cambio]) for (const a of l ?? []) if ('control' in a) a.control = id.get(a.control) ?? a.control
         f.controles.push(c)
         nuevos.push(c)
       }
       this.#copiados = nuevos.map((c) => structuredClone($state.snapshot(c)) as Control)
-      this.seleccion = nuevos.map((c) => c.id)
+      this.seleccion = nuevos.filter((c) => !nuevos.some((o) => o.id === c.dentro?.id)).map((c) => c.id)
     })
   }
 
-  /** Orden de tabulación, que también decide qué control queda encima. */
-  reordenar(id: string, paso: number) {
-    const lista = this.formulario?.controles
-    const i = lista?.findIndex((c) => c.id === id) ?? -1
-    if (!lista || i < 0 || i + paso < 0 || i + paso >= lista.length) return
+  /** Orden de dibujo, que también es el de tabulación. */
+  apilar(donde: 'frente' | 'fondo') {
+    const f = this.formulario
+    if (!f || !this.elegidos.length) return
     this.cambiar(() => {
-      const [c] = lista.splice(i, 1)
-      lista.splice(i + paso, 0, c)
-    })
-  }
-
-  alinear(como: 'izquierda' | 'arriba' | 'ancho' | 'alto') {
-    const [base, ...otros] = this.elegidos
-    if (!otros.length) return
-    this.cambiar(() => {
-      for (const c of otros) {
-        if (como === 'izquierda') c.x = base.x
-        else if (como === 'arriba') c.y = base.y
-        else c[como] = base[como]
+      for (const c of donde === 'frente' ? this.elegidos : [...this.elegidos].reverse()) {
+        const ids = conContenido(f, [c.id])
+        const grupo = f.controles.filter((o) => ids.has(o.id))
+        const resto = f.controles.filter((o) => !ids.has(o.id))
+        // Nunca detrás de su propio contenedor.
+        const i = donde === 'frente' ? resto.length : resto.findIndex((o) => o.id === c.dentro?.id) + 1
+        resto.splice(i, 0, ...grupo)
+        f.controles = resto
       }
     })
   }
+
+  alinear(como: Alinear) {
+    const f = this.formulario!
+    const l = this.elegidos.filter((c) => !CATALOGO[c.tipo].bandeja)
+    const [b, ...otros] = l
+    if (!otros.length) return
+    this.cambiar(() => {
+      if (como === 'repartir_h' || como === 'repartir_v') {
+        const [k, m] = como === 'repartir_h' ? (['x', 'ancho'] as const) : (['y', 'alto'] as const)
+        const o = [...l].sort((p, q) => p[k] - q[k])
+        const hueco = (o.at(-1)![k] - o[0][k] - o.slice(0, -1).reduce((s, c) => s + c[m], 0)) / (o.length - 1)
+        let n = o[0][k] + o[0][m] + hueco
+        for (const c of o.slice(1, -1)) {
+          encajar(f, c, { [k]: Math.round(n) })
+          n += c[m] + hueco
+        }
+        return
+      }
+      for (const c of otros)
+        encajar(f, c, {
+          izquierda: { x: b.x }, derecha: { x: b.x + b.ancho - c.ancho }, centro_h: { x: Math.round(b.x + (b.ancho - c.ancho) / 2) },
+          arriba: { y: b.y }, abajo: { y: b.y + b.alto - c.alto }, centro_v: { y: Math.round(b.y + (b.alto - c.alto) / 2) },
+          ancho: { ancho: b.ancho }, alto: { alto: b.alto },
+        }[como])
+    })
+  }
 }
+
+export type Alinear = 'izquierda' | 'derecha' | 'arriba' | 'abajo' | 'centro_h' | 'centro_v' | 'ancho' | 'alto' | 'repartir_h' | 'repartir_v'
 
 /** Aparta la contraseña de lo que se guarda en el proyecto. */
 function separar(c: Conexion): { limpia: Conexion; contrasena: string } {

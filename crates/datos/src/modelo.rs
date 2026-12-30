@@ -43,6 +43,7 @@ impl From<sqlx::Error> for Error {
 pub enum Motor {
     Sqlite,
     Postgres,
+    Mariadb,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +51,7 @@ pub enum Motor {
 pub enum Conexion {
     Sqlite { archivo: String },
     Postgres(Servidor),
+    Mariadb(Servidor),
 }
 
 #[derive(Clone, Serialize, Deserialize)]

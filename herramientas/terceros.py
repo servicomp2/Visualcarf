@@ -32,7 +32,7 @@ def main():
         npm.append((nombre, p["version"], str(p["license"]), textos(d)))
     destino = RAIZ / "salida/terceros"
     destino.mkdir(parents=True, exist_ok=True)
-    for programa, paquete, extra in (("ide", "visualcarf", []), ("motor", "vcarf-motor", ["--no-default-features", "--features", "sqlite,postgres"])):
+    for programa, paquete, extra in (("ide", "visualcarf", []), ("motor", "vcarf-motor", ["--no-default-features", "--features", "sqlite,postgres,mariadb"])):
         todos = list(npm)
         for clave in crates(paquete, *extra):
             p = fichas[clave]

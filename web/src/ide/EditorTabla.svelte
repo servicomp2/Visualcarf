@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icono from '../nucleo/Icono.svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { mensajeError } from '../nucleo/api'
   import { notar, preguntar } from '../nucleo/avisos.svelte'
@@ -146,9 +147,9 @@
     </form>
   {:else}
     <header>
-      <h2>{tabla.nombre}</h2>
+      <h2><Icono nombre="tabla" medida={20} /> {tabla.nombre}</h2>
       <button class="btn peligro" onclick={eliminar} disabled={ocupado}>Eliminar tabla</button>
-      <button class="btn principal" onclick={() => ide.generar(tabla!)} disabled={ocupado}>Generar pantallas</button>
+      <button class="btn principal" onclick={() => ide.generar(tabla!)} disabled={ocupado}><Icono nombre="formulario" />Generar pantallas</button>
     </header>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <form onsubmit={agregar}>

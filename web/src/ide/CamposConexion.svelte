@@ -1,25 +1,28 @@
 <script lang="ts">
-  import type { Conexion } from '../nucleo/modelo'
+  import Icono from '../nucleo/Icono.svelte'
+  import { MOTORES, type Conexion } from '../nucleo/modelo'
 
   let { conexion = $bindable() }: { conexion: Conexion } = $props()
   const grupo = $props.id()
 
-  const inicial = (motor: string): Conexion =>
-    motor === 'postgres'
-      ? { motor: 'postgres', servidor: 'localhost', puerto: 5432, base: '', usuario: '', contrasena: '', cifrado: false }
-      : { motor: 'sqlite', archivo: 'datos.db' }
+  type Motor = Conexion['motor']
+  function elegir(motor: Motor) {
+    if (motor === 'sqlite') conexion = { motor, archivo: 'datos.db' }
+    // Entre servidores se conserva lo escrito; el puerto es propio de cada uno.
+    else if (conexion.motor === 'sqlite') conexion = { motor, servidor: 'localhost', puerto: MOTORES[motor].puerto, base: '', usuario: '', contrasena: '', cifrado: false }
+    else conexion = { ...conexion, motor, puerto: conexion.puerto === MOTORES[conexion.motor].puerto ? MOTORES[motor].puerto : conexion.puerto }
+  }
 </script>
 
 <fieldset>
   <legend>Base de datos</legend>
-  <label class="opcion">
-    <input type="radio" name={grupo} checked={conexion.motor === 'sqlite'} onchange={() => (conexion = inicial('sqlite'))} />
-    <span><b>SQLite</b> En un archivo local. No hay que instalar nada.</span>
-  </label>
-  <label class="opcion">
-    <input type="radio" name={grupo} checked={conexion.motor === 'postgres'} onchange={() => (conexion = inicial('postgres'))} />
-    <span><b>PostgreSQL</b> En un servidor, para varios equipos a la vez.</span>
-  </label>
+  {#each Object.entries(MOTORES) as [motor, m] (motor)}
+    <label class="opcion">
+      <input type="radio" name={grupo} value={motor} checked={conexion.motor === motor} onchange={() => elegir(motor as Motor)} />
+      <Icono nombre="base" medida={20} />
+      <span><b>{m.nombre}</b> {m.detalle}</span>
+    </label>
+  {/each}
 </fieldset>
 {#if conexion.motor === 'sqlite'}
   <label>Archivo<input class="campo" bind:value={conexion.archivo} required /></label>
@@ -41,7 +44,7 @@
   legend { padding: 0 0 6px; font-weight: 500; }
   label { display: grid; gap: 4px; font-weight: 500; }
   label input { font-weight: 400; }
-  .opcion { display: flex; gap: 10px; align-items: baseline; font-weight: 400; }
+  .opcion { display: flex; gap: 10px; align-items: center; font-weight: 400; }
   .opcion b { display: block; color: var(--texto); font-weight: 500; }
   .opcion span { color: var(--tenue); }
   .linea { display: flex; align-items: center; gap: 8px; font-weight: 400; }

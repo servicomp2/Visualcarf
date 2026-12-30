@@ -1,5 +1,5 @@
-//! Las mismas pruebas para cada motor. PostgreSQL se prueba si existe VCARF_PRUEBA_PG
-//! con el formato servidor:puerto:base:usuario:contraseña. La base debe estar vacía:
+//! Las mismas pruebas para cada motor. PostgreSQL y MariaDB se prueban si existen
+//! VCARF_PRUEBA_PG y VCARF_PRUEBA_MARIADB, con el formato servidor:puerto:base:usuario:contraseña. La base debe estar vacía:
 //! herramientas/pruebas.sh prepara un servidor temporal.
 
 use serde_json::{Value, json};
@@ -80,6 +80,13 @@ async fn recorrido(b: Base) {
     assert_eq!(cambiado["activo"], json!(false));
     assert_eq!(b.obtener("Clientes", &json!(2)).await.unwrap().unwrap(), cambiado);
     assert!(b.obtener("Clientes", &json!(99)).await.unwrap().is_none());
+    let clave = |f: Option<Fila>| f.map(|f| f["id"].clone());
+    let primero = clave(b.vecino("Clientes", &Value::Null, true).await.unwrap()).unwrap();
+    let ultimo = clave(b.vecino("Clientes", &Value::Null, false).await.unwrap()).unwrap();
+    assert_eq!(primero, json!(1));
+    assert_eq!(clave(b.vecino("Clientes", &json!(2), false).await.unwrap()), Some(primero.clone()));
+    assert!(ultimo.as_i64() > primero.as_i64());
+    assert!(b.vecino("Clientes", &ultimo, true).await.unwrap().is_none());
 
     // Búsqueda, orden y páginas.
     let buscar = |s: &str| Filtro { buscar: s.into(), ..Default::default() };
@@ -138,6 +145,12 @@ async fn recorrido(b: Base) {
     b.renombrar_columna("Clientes", "correo", "email").await.unwrap();
     assert!(b.listar("Clientes", &Filtro::default()).await.unwrap().filas[0].contains_key("email"));
     b.eliminar_columna("Clientes", "email").await.unwrap();
+    let relacion = Columna { referencia: Some("Clientes".into()), ..col("otro", Tipo::Entero) };
+    b.agregar_columna("Ventas", &relacion).await.unwrap();
+    assert_eq!(b.esquema().await.unwrap()[1].columnas[2].referencia.as_deref(), Some("Clientes"));
+    if !matches!(b, Base::Sqlite(_)) {
+        b.eliminar_columna("Ventas", "otro").await.unwrap();
+    }
     assert!(b.eliminar_columna("Clientes", "id").await.is_err());
     let obligatoria = Columna { obligatoria: true, ..col("z", Tipo::Texto) };
     assert!(b.agregar_columna("Clientes", &obligatoria).await.is_err());
@@ -151,6 +164,22 @@ async fn recorrido(b: Base) {
     b.cerrar().await;
 }
 
+fn servidor(variable: &str) -> Option<Servidor> {
+    let Ok(datos) = std::env::var(variable) else {
+        eprintln!("Motor sin probar: falta {variable}");
+        return None;
+    };
+    let p: Vec<&str> = datos.split(':').collect();
+    Some(Servidor {
+        servidor: p[0].into(),
+        puerto: p[1].parse().unwrap(),
+        base: p[2].into(),
+        usuario: p[3].into(),
+        contrasena: p[4].into(),
+        cifrado: false,
+    })
+}
+
 #[tokio::test]
 async fn sqlite() {
     let archivo = std::env::temp_dir().join(format!("vcarf-prueba-{}.db", std::process::id()));
@@ -162,20 +191,16 @@ async fn sqlite() {
 
 #[tokio::test]
 async fn postgres() {
-    let Ok(datos) = std::env::var("VCARF_PRUEBA_PG") else {
-        eprintln!("PostgreSQL sin probar: falta VCARF_PRUEBA_PG");
-        return;
-    };
-    let p: Vec<&str> = datos.split(':').collect();
-    let servidor = Servidor {
-        servidor: p[0].into(),
-        puerto: p[1].parse().unwrap(),
-        base: p[2].into(),
-        usuario: p[3].into(),
-        contrasena: p[4].into(),
-        cifrado: false,
-    };
+    let Some(servidor) = servidor("VCARF_PRUEBA_PG") else { return };
     let mala = Servidor { contrasena: "incorrecta".into(), ..servidor.clone() };
     assert!(Base::conectar(&Conexion::Postgres(mala)).await.is_err());
     recorrido(Base::conectar(&Conexion::Postgres(servidor)).await.unwrap()).await;
+}
+
+#[tokio::test]
+async fn mariadb() {
+    let Some(servidor) = servidor("VCARF_PRUEBA_MARIADB") else { return };
+    let mala = Servidor { contrasena: "incorrecta".into(), ..servidor.clone() };
+    assert!(Base::conectar(&Conexion::Mariadb(mala)).await.is_err());
+    recorrido(Base::conectar(&Conexion::Mariadb(servidor)).await.unwrap()).await;
 }

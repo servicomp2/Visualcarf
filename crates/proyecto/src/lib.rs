@@ -9,6 +9,9 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+#[cfg(feature = "iconos")]
+mod windows;
+
 const MARCA: &[u8; 16] = b"VCARF-PROYECTO-1";
 const PIE: u64 = 24;
 const MAXIMO: u64 = 256 * 1024 * 1024;
@@ -27,6 +30,10 @@ pub fn empaquetar(motor: &Path, proyecto: &Value, destino: &Path) -> io::Result<
     let temporal = destino.with_extension("vcarf-tmp");
     let resultado = (|| {
         std::fs::copy(motor, &temporal)?;
+        #[cfg(feature = "iconos")]
+        if motor.extension().is_some_and(|e| e == "exe") {
+            windows::personalizar(&temporal, proyecto)?;
+        }
         let mut f = File::options().append(true).open(&temporal)?;
         f.write_all(&json)?;
         f.write_all(&(json.len() as u64).to_le_bytes())?;

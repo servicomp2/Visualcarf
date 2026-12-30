@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 compilar() {
   local plataforma=$1 destino=$2 triple=$3 programa=$4 variante salida
-  for variante in sqlite postgres; do
+  for variante in sqlite postgres mariadb; do
     CARGO_TARGET_DIR="target/motor-$plataforma" cargo build -q --release -p vcarf-motor --target "$triple" \
       --no-default-features --features "$variante,custom-protocol" -j "${TAREAS:-4}"
     salida="salida/motores/$destino/$variante"

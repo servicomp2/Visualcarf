@@ -24,6 +24,11 @@ pub async fn datos_obtener(a: State<'_, Abierta>, tabla: String, clave: Value) -
 }
 
 #[tauri::command]
+pub async fn datos_vecino(a: State<'_, Abierta>, tabla: String, clave: Value, siguiente: bool) -> R<Option<Fila>> {
+    a.base().await?.vecino(&tabla, &clave, siguiente).await.map_err(msj)
+}
+
+#[tauri::command]
 pub async fn datos_insertar(a: State<'_, Abierta>, tabla: String, valores: Fila) -> R<Fila> {
     a.base().await?.insertar(&tabla, &valores).await.map_err(msj)
 }

@@ -4,6 +4,7 @@
   import * as echarts from 'echarts/core'
   import { SVGRenderer } from 'echarts/renderers'
   import { datos, mensajeError, mostrar } from './api'
+  import { estilo as estiloDe } from './formato'
   import type { Control, Tabla } from './modelo'
 
   echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, SVGRenderer])
@@ -80,7 +81,7 @@
     o.observe(caja)
     // El tema se aplica como atributo en la raíz: hay que redibujar si cambia.
     const m = new MutationObserver(() => dibujar())
-    m.observe(document.documentElement, { attributes: true, attributeFilter: ['data-modo', 'style'] })
+    m.observe(caja.closest('[data-modo]') ?? document.documentElement, { attributes: true, attributeFilter: ['data-modo', 'style'] })
     return () => {
       o.disconnect()
       m.disconnect()
@@ -93,7 +94,7 @@
     if (!grafico) return
     const estilo = getComputedStyle(caja)
     const color = (n: string) => estilo.getPropertyValue(n).trim()
-    const oscuro = document.documentElement.dataset.modo === 'oscuro'
+    const oscuro = caja.closest<HTMLElement>('[data-modo]')?.dataset.modo === 'oscuro'
     const forma = control.grafico?.forma ?? 'barras'
     const redondo = forma === 'circular' || forma === 'anillo'
     const numero = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
@@ -151,7 +152,7 @@
   })
 </script>
 
-<figure>
+<figure style={estiloDe(control.aspecto, control.cursor)}>
   {#if control.texto}<figcaption>{control.texto}</figcaption>{/if}
   <div class="zona">
     <div class="lienzo" bind:this={caja} style:visibility={listo && !error && puntos.length ? 'visible' : 'hidden'}></div>

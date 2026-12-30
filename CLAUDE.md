@@ -9,12 +9,14 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
 - Al cambiar algo, actualiza `docs/` y `ESTADO.md`.
 
 ## Comandos
-- `herramientas/pruebas.sh`: pruebas de Rust (SQLite y un PostgreSQL temporal), tipos y vitest.
+- `herramientas/pruebas.sh`: pruebas de Rust (SQLite y un PostgreSQL temporal), tipos y vitest. También con un MariaDB temporal.
 - `herramientas/motores.sh [linux|windows]`: compila los motores. **Hace falta tras tocar `motor`, `crates` o
   `web/src/{nucleo,motor}`**; si no, Ejecutar y Generar usan los antiguos.
 - `xvfb-run -a -s "-screen 0 1440x900x24" herramientas/e2e.py [capturas]`: maneja el IDE real y la aplicación generada.
   Antes: `(cd web && npx vite build --mode ide) && cargo build -p visualcarf` y los motores al día. Necesita WebKitWebDriver
-  (`VCARF_WEBDRIVER` si no está en el PATH) y, para PostgreSQL, `VCARF_PRUEBA_PG`.
+  (`VCARF_WEBDRIVER` si no está en el PATH) y, para los servidores, `VCARF_PRUEBA_PG` y
+  `VCARF_PRUEBA_MARIADB` (`herramientas/servidores.sh` los crea). `VCARF_PARTE=ide|servidores` permite hacerlo a la vez.
+- `xvfb-run -a -s "-screen 0 1440x900x24" herramientas/e2e_controles.py [capturas]`: controles, menús y ventanas en el motor.
 
 - `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [capturas] [--codex]`: asistente en el IDE real, con una API
   simulada y MCP. `--codex` hace además una petición de verdad, que gasta de la suscripción.
@@ -36,5 +38,8 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
 - Las operaciones de la IA están en tres sitios que deben coincidir: `ide/src/ia/plan.schema.json`,
   `ide/src/ia/instrucciones.txt` y `web/src/ide/plan.ts`.
 - No llames a Claude Code desde el IDE: Anthropic no permite que otro programa use la suscripción. Ver la arquitectura.
+- Un tipo de control nuevo se añade en `modelo.ts` (tipo, `CATALOGO`, `PIEZAS`), `ControlVista.svelte`, `filas.ts`,
+  `iconos.ts` y el esquema de la IA. `plan.test.ts` avisa si el esquema no coincide.
+- Las pruebas con `actions` van al final: después, WebKitWebDriver no envía bien eñes ni mayúsculas.
 - No uses arrastrar y soltar de HTML5: el IDE usa eventos de puntero.
 - En PostgreSQL, ordena por `"tabla"."columna"`: la columna sola se toma del `CAST` a texto.

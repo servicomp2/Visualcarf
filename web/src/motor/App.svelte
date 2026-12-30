@@ -1,13 +1,14 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core'
+  import { emit, listen } from '@tauri-apps/api/event'
+  import { getCurrentWindow } from '@tauri-apps/api/window'
   import { aplicarTema, datos, mensajeError } from '../nucleo/api'
-  import { preguntar } from '../nucleo/avisos.svelte'
+  import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
   import Dialogo from '../nucleo/Dialogo.svelte'
-  import type { Conexion, Fila, Formulario, Proyecto, Tabla } from '../nucleo/modelo'
+  import { altoBarras, MOTORES, ventanaDe, type Fila, type Formulario, type Proyecto, type Servidor, type Tabla } from '../nucleo/modelo'
   import FormularioVivo from './FormularioVivo.svelte'
 
-  type Servidor = Extract<Conexion, { motor: 'postgres' }>
   interface Abierto {
     n: number
     formulario: Formulario
@@ -28,8 +29,23 @@
   let abiertos = $state<Abierto[]>([])
   let refresco = $state(0)
   let serie = 0
+  /** Esta ventana es la de un formulario abierto desde otro. */
+  let secundaria = $state.raw<{ formulario: string; registro: Fila | null } | null>(null)
+  const ventana = getCurrentWindow()
+
+  listen<string>('datos-cambiados', (e) => {
+    if (e.payload !== ventana.label) refresco++
+  })
+  function avisarCambio() {
+    refresco++
+    emit('datos-cambiados', ventana.label)
+  }
+  ventana.onCloseRequested(async (e) => {
+    if ((cambiosActual || abiertos.some((a) => a.cambios)) && !(await descartar())) e.preventDefault()
+  })
 
   const menu = $derived(proyecto?.formularios.filter((f) => f.enMenu) ?? [])
+  const conNavegacion = $derived(!secundaria && menu.length > 1 && proyecto?.navegacion !== 'ninguna')
 
   async function iniciar() {
     try {
@@ -38,6 +54,8 @@
       proyecto = p
       document.title = p.nombre
       aplicarTema(document.documentElement, p.tema)
+      secundaria = await invoke('ventana_inicial')
+      if (secundaria) return await entrar(!!p.conexion)
       const r = await invoke<{ estado: string; conexion?: Servidor; error?: string }>('app_iniciar')
       if (r.estado === 'pedir') {
         pedir = { ...r.conexion!, contrasena: r.conexion!.contrasena ?? '' }
@@ -52,7 +70,8 @@
 
   async function entrar(conDatos: boolean) {
     if (conDatos) tablas = await datos.esquema()
-    actual = proyecto!.formularios.find((f) => f.id === proyecto!.inicio) ?? menu[0] ?? proyecto!.formularios[0] ?? null
+    const inicio = secundaria?.formulario ?? proyecto!.inicio
+    actual = proyecto!.formularios.find((f) => f.id === inicio) ?? menu[0] ?? proyecto!.formularios[0] ?? null
   }
 
   async function conectar(e: SubmitEvent) {
@@ -63,6 +82,7 @@
       await invoke('app_conectar', { conexion: pedir, recordar })
       await entrar(true)
       pedir = null
+      await ajustar()
     } catch (e) {
       errorConexion = mensajeError(e)
     } finally {
@@ -72,15 +92,22 @@
 
   const descartar = () => preguntar('Hay cambios sin guardar', 'Si continúas, se perderán.', 'Descartar cambios', true)
 
+  // Cada formulario conserva su medida y su tipo de ventana.
+  const ajustar = async () => actual && invoke('ventana_ajustar', { formulario: actual.id })
+
   async function irA(f: Formulario) {
     if (f === actual || (cambiosActual && !(await descartar()))) return
     cambiosActual = false
     actual = f
+    ajustar().catch((e) => notar(mensajeError(e), 'error'))
   }
 
   function abrir(id: string, registro: Fila | null) {
     const formulario = proyecto!.formularios.find((f) => f.id === id)
-    if (formulario) abiertos.push({ n: ++serie, formulario, registro, cambios: false })
+    if (!formulario) return
+    if (ventanaDe(formulario).apertura === 'ventana')
+      invoke('ventana_abrir', { formulario: id, registro: $state.snapshot(registro) }).catch((e) => notar(mensajeError(e), 'error'))
+    else abiertos.push({ n: ++serie, formulario, registro, cambios: false })
   }
 
   const quitar = (n: number) => (abiertos = abiertos.filter((a) => a.n !== n))
@@ -88,8 +115,18 @@
     if (!a.cambios || (await descartar())) quitar(a.n)
   }
 
+  /** «Cerrar este formulario»: con navegación, el formulario principal no tiene nada que cerrar. */
+  function cerrarActual() {
+    if (!conNavegacion) ventana.destroy()
+  }
+
   iniciar()
 </script>
+
+<!-- Recargar la página perdería lo escrito, y el menú del navegador no pinta nada aquí. -->
+<svelte:window
+  onkeydown={(e) => { if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) e.preventDefault() }}
+  oncontextmenu={(e) => { if (!(e.target as Element).closest('input, textarea')) e.preventDefault() }} />
 
 {#if fallo}
   <main class="centro"><div><h1>No se pudo iniciar la aplicación</h1><p>{fallo}</p></div></main>
@@ -97,7 +134,7 @@
   <main class="centro">
     <form onsubmit={conectar}>
       <h1>{proyecto?.nombre}</h1>
-      <p>Datos para conectar con la base de datos.</p>
+      <p>Datos para conectar con {MOTORES[pedir.motor].nombre}.</p>
       <div class="par">
         <label>Servidor<input class="campo" bind:value={pedir.servidor} required /></label>
         <label class="puerto">Puerto<input class="campo" type="number" min="1" max="65535" bind:value={pedir.puerto} required /></label>
@@ -111,8 +148,8 @@
     </form>
   </main>
 {:else if proyecto}
-  <div class={['app', { 'con-menu': menu.length > 1 }]}>
-    {#if menu.length > 1}
+  <div class={['app', { 'con-menu': conNavegacion }]}>
+    {#if conNavegacion}
       <nav aria-label="Menú">
         <strong>{proyecto.nombre}</strong>
         {#each menu as f (f.id)}
@@ -123,17 +160,17 @@
     <main>
       {#if actual}
         {#key actual.id}
-          <FormularioVivo formulario={actual} {tablas} {refresco} alAbrir={abrir} alCerrar={() => {}}
-            alCambiarDatos={() => refresco++} alEditar={(c) => (cambiosActual = c)} />
+          <FormularioVivo formulario={actual} {tablas} {refresco} registro={secundaria?.registro} alAbrir={abrir} alCerrar={cerrarActual}
+            alCambiarDatos={avisarCambio} alEditar={(c) => (cambiosActual = c)} />
         {/key}
       {/if}
     </main>
   </div>
   {#each abiertos as a (a.n)}
     <Dialogo titulo={a.formulario.titulo} ancho="{a.formulario.ancho + 2}px" alCerrar={() => cerrarConCuidado(a)}>
-      <div style:height="{a.formulario.alto}px">
-        <FormularioVivo formulario={a.formulario} registro={a.registro} {tablas} {refresco} alAbrir={abrir}
-          alCerrar={() => quitar(a.n)} alCambiarDatos={() => refresco++} alEditar={(c) => (a.cambios = c)} />
+      <div style:height="{a.formulario.alto + altoBarras(a.formulario)}px">
+        <FormularioVivo dentro formulario={a.formulario} registro={a.registro} {tablas} {refresco} alAbrir={abrir}
+          alCerrar={() => quitar(a.n)} alCambiarDatos={avisarCambio} alEditar={(c) => (a.cambios = c)} />
       </div>
     </Dialogo>
   {/each}
@@ -148,7 +185,7 @@
   nav button { padding: 8px 12px; border: 0; border-radius: var(--radio); background: none; text-align: left; cursor: pointer; }
   nav button:hover { background: var(--fondo); }
   nav button[aria-current] { background: var(--resalte); color: var(--acento); font-weight: 500; }
-  .app main { min-width: 0; min-height: 0; overflow: auto; }
+  .app main { min-width: 0; min-height: 0; }
   .centro { height: 100%; display: grid; place-items: center; padding: 24px; overflow: auto; }
   .centro > * { width: min(400px, 100%); }
   .centro h1 { font-size: 22px; margin-bottom: 4px; }

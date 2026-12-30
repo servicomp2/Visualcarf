@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-for m in linux-x64/{sqlite,postgres}/vcarf-motor windows-x64/{sqlite,postgres}/{vcarf-motor.exe,WebView2Loader.dll}; do
+for m in linux-x64/{sqlite,postgres,mariadb}/vcarf-motor windows-x64/{sqlite,postgres,mariadb}/{vcarf-motor.exe,WebView2Loader.dll}; do
   test -f "salida/motores/$m" || { echo "Falta salida/motores/$m: ejecuta herramientas/motores.sh" >&2; exit 1; }
 done
 # publicar.sh lo hace antes una sola vez, para preparar los dos sistemas a la vez.

@@ -18,6 +18,8 @@ export const datos = {
       resumen: { grupo: g.grupo, periodo: g.periodo, calculo: g.calculo, campo: g.campo, por_valor: g.porValor, limite: g.limite },
     }),
   obtener: (tabla: string, clave: Valor) => invoke<Fila | null>('datos_obtener', { tabla, clave }),
+  /** Registro siguiente o anterior a una clave; sin clave, el primero o el último. */
+  vecino: (tabla: string, clave: Valor, siguiente: boolean) => invoke<Fila | null>('datos_vecino', { tabla, clave, siguiente }),
   insertar: (tabla: string, valores: Fila) => invoke<Fila>('datos_insertar', { tabla, valores }),
   actualizar: (tabla: string, clave: Valor, valores: Fila) => invoke<Fila>('datos_actualizar', { tabla, clave, valores }),
   eliminar: (tabla: string, clave: Valor) => invoke<void>('datos_eliminar', { tabla, clave }),

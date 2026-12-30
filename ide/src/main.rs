@@ -139,6 +139,7 @@ fn acerca_abrir(app: AppHandle, que: String) -> Result<(), String> {
 fn motor(app: &AppHandle, plataforma: &str, proyecto: &Value) -> Result<PathBuf, String> {
     let variante = match proyecto["conexion"]["motor"].as_str() {
         Some("postgres") => "postgres",
+        Some("mariadb") => "mariadb",
         Some("sqlite") | None => "sqlite",
         Some(otro) => return Err(format!("Todavía no hay motor para «{otro}».")),
     };
@@ -178,6 +179,24 @@ fn ejecutar(app: AppHandle, prueba: State<'_, EnPrueba>, ruta: String, proyecto:
         .map_err(|e| format!("No se pudo iniciar la aplicación: {e}"))?;
     *actual = Some(hijo);
     Ok(())
+}
+
+#[tauri::command]
+fn prueba_activa(prueba: State<'_, EnPrueba>) -> bool {
+    let mut actual = prueba.0.lock().unwrap();
+    let viva = actual.as_mut().is_some_and(|h| matches!(h.try_wait(), Ok(None)));
+    if !viva {
+        *actual = None;
+    }
+    viva
+}
+
+#[tauri::command]
+fn prueba_detener(prueba: State<'_, EnPrueba>) {
+    if let Some(mut h) = prueba.0.lock().unwrap().take() {
+        let _ = h.kill();
+        let _ = h.wait();
+    }
 }
 
 /// Genera la aplicación en una subcarpeta de `carpeta` y devuelve dónde quedó y cuánto pesa.
@@ -234,6 +253,8 @@ fn main() {
             conectar,
             desconectar,
             ejecutar,
+            prueba_activa,
+            prueba_detener,
             exportar,
             acerca_abrir,
             actualizar::actualizacion_estado,
@@ -252,6 +273,7 @@ fn main() {
             vcarf_puente::ordenes::datos_listar,
             vcarf_puente::ordenes::datos_resumir,
             vcarf_puente::ordenes::datos_obtener,
+            vcarf_puente::ordenes::datos_vecino,
             vcarf_puente::ordenes::datos_insertar,
             vcarf_puente::ordenes::datos_actualizar,
             vcarf_puente::ordenes::datos_eliminar,

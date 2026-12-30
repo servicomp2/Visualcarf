@@ -11,7 +11,7 @@ const proyecto = (): Proyecto => ({
 const campo = (nombre: string, tipo: 'texto' | 'decimal' | 'fecha' | 'entero' = 'texto', relacion = '') => ({ nombre, tipo, obligatorio: false, relacion })
 const control = (o: object): Operacion => ({
   op: 'agregar_control', formulario: 'frmPanel', tipo: 'boton', nombre: '', x: 24, y: 24, ancho: 120, alto: 32, texto: '', campo: '', tabla: '', estilo: 'normal',
-  estirar: false, abrir: '', acciones: [], grafico: { forma: 'barras', grupo: '', periodo: '', calculo: 'contar', campo: '' }, ...o,
+  estirar: false, abrir: '', acciones: [], formato: 'libre', mascara: '', opciones: [], intervalo: 0, elementos: [], grafico: { forma: 'barras', grupo: '', periodo: '', calculo: 'contar', campo: '' }, ...o,
 }) as Operacion
 const plan: Operacion[] = [
   { op: 'crear_tabla', nombre: 'clientes', campos: [campo('nombre'), campo('id', 'entero')] },
@@ -21,7 +21,7 @@ const plan: Operacion[] = [
   { op: 'generar_pantallas', tabla: 'ventas' },
   { op: 'crear_formulario', nombre: 'frmPanel', titulo: 'Resumen', tabla: '', en_menu: true, ancho: 400, alto: 300 },
   control({ tipo: 'grafico', x: 24, y: 24, ancho: 600, alto: 280, texto: 'Por mes', tabla: 'ventas', grafico: { forma: 'lineas', grupo: 'fecha', periodo: 'mes', calculo: 'sumar', campo: 'total' } }),
-  control({ y: 320, texto: 'Nueva venta', estilo: 'principal', acciones: [{ tipo: 'abrir', formulario: 'frmVentasFicha', texto: '' }] }),
+  control({ y: 320, texto: 'Nueva venta', estilo: 'principal', acciones: [{ tipo: 'abrir', formulario: 'frmVentasFicha', control: '', texto: '' }] }),
   { op: 'cambiar_tema', acento: '#7a3e00', modo: 'oscuro' },
 ]
 
@@ -60,6 +60,28 @@ describe('plan de la IA', () => {
     expect(texto).not.toMatch(/secreto|usuario_x/)
     expect(texto).toContain('frmVentasFicha')
   })
+  it('pone menús, formatos, temporizadores y ventanas', () => {
+    const a = (tipo: 'poner' | 'salir', control = '', texto = '') => ({ tipo, formulario: '', control, texto })
+    const nada = { x: 0, y: 0, ancho: 0, alto: 0 }
+    const p = comprobar(proyecto(), [], [
+      { op: 'crear_formulario', nombre: 'frmA', titulo: 'A', tabla: '', en_menu: true, ancho: 400, alto: 300 },
+      control({ formulario: 'frmA', tipo: 'grupo', nombre: 'grpDatos', x: 8, y: 8, ancho: 300, alto: 200 }),
+      control({ formulario: 'frmA', tipo: 'texto', nombre: 'txtCedula', x: 24, y: 40, formato: 'mascara', mascara: 'L-00' }),
+      control({ formulario: 'frmA', tipo: 'temporizador', nombre: 'tmrHora', ...nada, intervalo: 500, acciones: [a('poner', 'txtCedula', '{hora}')] }),
+      control({ formulario: 'frmA', tipo: 'menu', nombre: 'mnuA', ...nada, elementos: [{ grupo: 'Archivo', texto: 'Salir', icono: 'salir', atajo: 'Ctrl+Q', acciones: [a('salir')] }] }),
+      { op: 'cambiar_aspecto', formulario: 'frmA', control: 'txtCedula', color_texto: '#ff0000', color_fondo: '', tamano: 0, negrita: true, borde: 'doble', cursor: 'help' },
+      { op: 'cambiar_ventana', formulario: 'frmA', titulo: 'Fija', ancho: 420, alto: 300, borde: 'fija', minimizar: true, maximizar: false },
+    ])
+    const f = p.formularios[0]
+    const de = (n: string) => f.controles.find((c) => c.nombre === n)!
+    expect(de('txtCedula')).toMatchObject({ mascara: 'L-00', cursor: 'help', aspecto: { colorTexto: '#ff0000', negrita: true, borde: 'doble' }, dentro: { id: de('grpDatos').id, pagina: 0 } })
+    expect(de('tmrHora')).toMatchObject({ intervalo: 500, clic: [{ tipo: 'poner', control: de('txtCedula').id, valor: '{hora}' }] })
+    expect(de('mnuA').elementos![0]).toMatchObject({ texto: 'Archivo', hijos: [{ texto: 'Salir', atajo: 'Ctrl+Q' }] })
+    expect([f.ventana!.borde, f.ancho, f.titulo]).toEqual(['fija', 420, 'Fija'])
+    expect(revisar(p, [])).toEqual([])
+    expect(JSON.stringify(contexto(p, [], null))).toContain('"control":"txtCedula"')
+  })
+
   it('el esquema coincide con los controles que existen', () => {
     const agregar = esquema.properties.operaciones.items.anyOf.find((o) => o.properties.op.enum[0] === 'agregar_control')!
     expect([...agregar.properties.tipo!.enum].sort()).toEqual(Object.keys(CATALOGO).sort())

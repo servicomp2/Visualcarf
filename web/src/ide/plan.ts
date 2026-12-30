@@ -1,8 +1,12 @@
 // Cambios que propone la IA. Se comprueban enteros sobre una copia antes de tocar nada.
+import { DE_APLICACION } from '../nucleo/iconos'
+import { contenedorEn, encajar, redimensionar } from '../nucleo/geometria'
+import { CURSORES } from './filas'
 import { campoVisible, columnasRejilla, generarPantallas, relacionDe } from '../nucleo/generador'
 import {
   CATALOGO, crearControl, crearFormulario,
-  type Accion, type Columna, type Control, type FormaGrafico, type Formulario, type Proyecto, type Tabla, type Tipo, type TipoControl,
+  colocar, conContenido, nuevoId, ventanaDe,
+  type Accion, type Aspecto, type Columna, type Control, type ElementoMenu, type FormaGrafico, type Formato, type Formulario, type Proyecto, type Tabla, type Tipo, type TipoControl, type Ventana,
 } from '../nucleo/modelo'
 
 interface CampoPlan {
@@ -10,6 +14,13 @@ interface CampoPlan {
   tipo: Tipo
   obligatorio: boolean
   relacion: string
+}
+
+interface AccionPlan {
+  tipo: Accion['tipo']
+  formulario: string
+  control: string
+  texto: string
 }
 
 export type Operacion =
@@ -32,10 +43,18 @@ export type Operacion =
       estilo: NonNullable<Control['estilo']>
       estirar: boolean
       abrir: string
-      acciones: { tipo: Accion['tipo']; formulario: string; texto: string }[]
+      acciones: AccionPlan[]
+      /** Solo cajas de texto; en las demás, «libre». */
+      formato: Formato
+      mascara: string
+      opciones: string[]
+      intervalo: number
+      elementos: { grupo: string; texto: string; icono: string; atajo: string; acciones: AccionPlan[] }[]
       grafico: { forma: FormaGrafico; grupo: string; periodo: '' | 'dia' | 'mes' | 'anio'; calculo: 'contar' | 'sumar' | 'promedio' | 'minimo' | 'maximo'; campo: string }
     }
   | { op: 'cambiar_control'; formulario: string; control: string; x: number; y: number; ancho: number; alto: number; texto: string; visible: boolean }
+  | { op: 'cambiar_aspecto'; formulario: string; control: string; color_texto: string; color_fondo: string; tamano: number; negrita: boolean; borde: '' | NonNullable<Aspecto['borde']>; cursor: string }
+  | { op: 'cambiar_ventana'; formulario: string; titulo: string; ancho: number; alto: number; borde: Ventana['borde']; minimizar: boolean; maximizar: boolean }
   | { op: 'quitar_control'; formulario: string; control: string }
   | { op: 'cambiar_tema'; acento: string; modo: 'claro' | 'oscuro' | 'sistema' }
 
@@ -50,6 +69,8 @@ export function describir(o: Operacion): string {
     case 'crear_formulario': return `Crear el formulario «${o.titulo}»`
     case 'agregar_control': return `Poner en «${o.formulario}»: ${CATALOGO[o.tipo]?.nombre ?? o.tipo}${o.texto ? ` «${o.texto}»` : o.campo ? ` para ${o.campo}` : ''}`
     case 'cambiar_control': return `Ajustar «${o.control}» en «${o.formulario}»`
+    case 'cambiar_aspecto': return `Cambiar el aspecto de «${o.control}» en «${o.formulario}»`
+    case 'cambiar_ventana': return `Cambiar la ventana de «${o.formulario}»`
     case 'quitar_control': return `Quitar «${o.control}» de «${o.formulario}»`
     case 'cambiar_tema': return `Cambiar los colores de la aplicación (${o.acento}, ${o.modo})`
     default: return 'Cambio desconocido'
@@ -101,8 +122,23 @@ function medida(n: number, minimo: number, que: string): number {
   if (!Number.isFinite(n) || n < minimo || n > 5000) throw new Error(`La medida ${que} no es válida (${n}).`)
   return Math.round(n)
 }
+/** Una acción con nombres pasa a una con identificadores. */
+function accion(p: Proyecto, f: Formulario, a: AccionPlan): Accion {
+  switch (a.tipo) {
+    case 'abrir': return { tipo: a.tipo, formulario: formulario(p, a.formulario).id }
+    case 'mensaje': return { tipo: a.tipo, texto: a.texto }
+    case 'poner': case 'sumar': return { tipo: a.tipo, control: control(f, a.control).id, valor: a.texto }
+    case 'mostrar': case 'ocultar': case 'activar': case 'desactivar': return { tipo: a.tipo, control: control(f, a.control).id }
+    default: return { tipo: a.tipo }
+  }
+}
+const color = (c: string) => {
+  if (c && !/^#[0-9a-f]{6}$/i.test(c)) throw new Error(`«${c}» no es un color válido.`)
+  return c || undefined
+}
+
 const caja = (o: { x: number; y: number; ancho: number; alto: number }) => ({
-  x: medida(o.x, 0, 'x'), y: medida(o.y, 0, 'y'), ancho: medida(o.ancho, 16, 'ancho'), alto: medida(o.alto, 16, 'alto'),
+  x: medida(o.x, 0, 'x'), y: medida(o.y, 0, 'y'), ancho: medida(o.ancho, 8, 'ancho'), alto: medida(o.alto, 8, 'alto'),
 })
 function existeCampo(t: Tabla, campo: string): Columna {
   const c = t.columnas.find((c) => c.nombre === campo)
@@ -131,23 +167,29 @@ export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): v
       const ficha = CATALOGO[o.tipo]
       if (!ficha) throw new Error(`No existe el control «${o.tipo}».`)
       if (o.nombre && f.controles.some((c) => igual(c.nombre, o.nombre))) throw new Error(`Ya existe «${o.nombre}» en «${f.nombre}».`)
-      const { x, y, ancho, alto } = caja(o)
+      const { x, y, ancho, alto } = ficha.bandeja ? { x: 0, y: 0, ancho: 0, alto: 0 } : caja(o)
+      if (['menu', 'barra_herramientas', 'barra_estado'].includes(o.tipo) && f.controles.some((c) => c.tipo === o.tipo)) throw new Error(`«${f.nombre}» ya tiene ${ficha.nombre.toLowerCase()}.`)
       const extra: Partial<Control> = { ancho, alto, ...(o.nombre && { nombre: o.nombre }) }
       if (o.estirar) extra.anclas = { izquierda: true, derecha: true, arriba: true, abajo: o.tipo === 'rejilla' || o.tipo === 'grafico' }
-      if (ficha.inicial.texto !== undefined) extra.texto = o.texto || (o.tipo === 'panel' || o.tipo === 'grafico' ? '' : ficha.inicial.texto)
+      if (ficha.inicial.texto !== undefined) extra.texto = o.texto || (['panel', 'grupo', 'grafico'].includes(o.tipo) ? '' : ficha.inicial.texto)
       if (o.tipo === 'etiqueta' || o.tipo === 'boton') {
         const validos = o.tipo === 'boton' ? ['normal', 'principal', 'peligro'] : ['normal', 'titulo', 'secundario']
         extra.estilo = validos.includes(o.estilo) ? o.estilo : 'normal'
       }
+      const conOpciones = ['lista', 'lista_visible', 'opciones'].includes(o.tipo)
+      if (o.tipo === 'texto') Object.assign(extra, { formato: o.formato, ...(o.formato === 'mascara' && { mascara: o.mascara || '000' }) })
+      if (o.tipo === 'pestanas' && o.opciones.length) extra.paginas = o.opciones
+      if (o.tipo === 'temporizador') extra.intervalo = Math.max(10, Math.round(o.intervalo) || 1000)
       if (ficha.dato && o.campo) {
         if (!f.tabla) throw new Error(`«${f.nombre}» no tiene tabla para guardar «${o.campo}».`)
         const c = existeCampo(tabla(tablas, f.tabla), o.campo)
         extra.campo = c.nombre
-        extra.obligatorio = c.obligatoria && !c.automatica && o.tipo !== 'casilla'
-        const relacion = o.tipo === 'lista' ? relacionDe(c, tablas) : undefined
+        extra.obligatorio = c.obligatoria && !c.automatica && !['casilla', 'interruptor'].includes(o.tipo)
+        const relacion = conOpciones ? relacionDe(c, tablas) : undefined
         if (relacion) extra.relacion = relacion
       }
-      if (o.tipo === 'lista' && !extra.relacion && o.tabla) extra.relacion = { tabla: o.tabla, mostrar: campoVisible(tabla(tablas, o.tabla)) }
+      if (conOpciones && !extra.relacion && o.opciones.length) extra.opciones = [...new Set(o.opciones)]
+      else if (conOpciones && !extra.relacion && o.tabla) extra.relacion = { tabla: o.tabla, mostrar: campoVisible(tabla(tablas, o.tabla)) }
       if (o.tipo === 'rejilla') {
         const t = tabla(tablas, o.tabla)
         Object.assign(extra, { tabla: t.nombre, columnas: columnasRejilla(t, tablas), ...(o.abrir && { alAbrir: formulario(p, o.abrir).id }) })
@@ -165,12 +207,25 @@ export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): v
           campo: g.calculo === 'contar' ? null : g.campo, ...(relacion && { relacion }),
         }
       }
-      if (o.tipo === 'boton')
-        extra.clic = o.acciones.map((a): Accion =>
-          a.tipo === 'abrir' ? { tipo: 'abrir', formulario: formulario(p, a.formulario).id } : a.tipo === 'mensaje' ? { tipo: 'mensaje', texto: a.texto } : { tipo: a.tipo })
-      const nuevo = crearControl(f, o.tipo, x, y, extra)
-      if (o.tipo === 'panel') f.controles.unshift(nuevo)
-      else f.controles.push(nuevo)
+      if (['boton', 'enlace', 'imagen', 'temporizador'].includes(o.tipo)) extra.clic = o.acciones.map((a) => accion(p, f, a))
+      if (ficha.inicial.elementos) {
+        const lista: ElementoMenu[] = []
+        for (const e of o.elementos) {
+          if (e.icono && !DE_APLICACION.includes(e.icono)) throw new Error(`No existe el icono «${e.icono}».`)
+          const nuevo: ElementoMenu = { id: nuevoId(), texto: e.texto, ...(e.icono && { icono: e.icono }), ...(e.atajo && { atajo: e.atajo }), activo: true, acciones: e.acciones.map((a) => accion(p, f, a)), hijos: [] }
+          let destino = lista
+          if (e.grupo && o.tipo !== 'barra_herramientas') {
+            let g = lista.find((k) => igual(k.texto, e.grupo))
+            if (!g) lista.push((g = { id: nuevoId(), texto: e.grupo, activo: true, acciones: [], hijos: [] }))
+            destino = g.hijos
+          }
+          destino.push(nuevo)
+        }
+        extra.elementos = lista
+      }
+      const dentro = ficha.bandeja ? undefined : contenedorEn(f, x + ancho / 2, y + alto / 2, new Set(), () => 0)
+      colocar(f, crearControl(f, o.tipo, x, y, { ...extra, ...(dentro && { dentro }) }))
+      if (ficha.bandeja) return
       // Mejor agrandar el formulario que dejar un control fuera.
       f.ancho = Math.max(f.ancho, x + ancho + 24)
       f.alto = Math.max(f.alto, y + alto + 24)
@@ -178,14 +233,33 @@ export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): v
     }
     case 'cambiar_control': {
       const c = control(formulario(p, o.formulario), o.control)
-      Object.assign(c, caja(o), { visible: o.visible })
+      if (!CATALOGO[c.tipo].bandeja) encajar(formulario(p, o.formulario), c, caja(o))
+      c.visible = o.visible
       if (c.texto !== undefined) c.texto = o.texto
+      return
+    }
+    case 'cambiar_aspecto': {
+      const c = control(formulario(p, o.formulario), o.control)
+      const a: Aspecto = { ...c.aspecto, colorTexto: color(o.color_texto), colorFondo: color(o.color_fondo), tamano: o.tamano > 0 ? Math.min(200, Math.max(6, o.tamano)) : undefined, negrita: o.negrita || undefined, borde: o.borde || undefined }
+      for (const k of Object.keys(a) as (keyof Aspecto)[]) if (a[k] === undefined) delete a[k]
+      c.aspecto = a
+      if (o.cursor && !CURSORES.some(([k]) => k === o.cursor)) throw new Error(`No existe el cursor «${o.cursor}».`)
+      if (o.cursor) c.cursor = o.cursor
+      else delete c.cursor
+      return
+    }
+    case 'cambiar_ventana': {
+      const f = formulario(p, o.formulario)
+      f.titulo = o.titulo
+      redimensionar(f, medida(o.ancho, 80, 'ancho'), medida(o.alto, 40, 'alto'))
+      f.ventana = { ...ventanaDe(f), borde: o.borde, minimizar: o.minimizar, maximizar: o.maximizar }
       return
     }
     case 'quitar_control': {
       const f = formulario(p, o.formulario)
       const c = control(f, o.control)
-      f.controles = f.controles.filter((k) => k !== c)
+      const ids = conContenido(f, [c.id])
+      f.controles = f.controles.filter((k) => !ids.has(k.id))
       return
     }
     case 'cambiar_tema':
@@ -223,6 +297,9 @@ export function comprobar(p: Proyecto, tablas: Tabla[], plan: Operacion[]): Proy
 /** Lo que se envía a la IA: estructura, nunca registros ni datos de conexión. */
 export function contexto(p: Proyecto, tablas: Tabla[], abierto: string | null) {
   const nombre = (id: string | undefined) => p.formularios.find((f) => f.id === id)?.nombre ?? ''
+  const deControl = (f: Formulario, id: string) => f.controles.find((c) => c.id === id)?.nombre ?? ''
+  const conNombre = (f: Formulario, a: Accion) => ('formulario' in a ? { ...a, formulario: nombre(a.formulario) } : 'control' in a ? { ...a, control: deControl(f, a.control) } : a)
+  const menu = (f: Formulario, l: ElementoMenu[]): object[] => l.map((e) => ({ texto: e.texto, acciones: e.acciones.map((a) => conNombre(f, a)), ...(e.hijos.length && { elementos: menu(f, e.hijos) }) }))
   return {
     aplicacion: p.nombre,
     tema: p.tema,
@@ -234,10 +311,14 @@ export function contexto(p: Proyecto, tablas: Tabla[], abierto: string | null) {
     })),
     formularios: p.formularios.map((f) => ({
       nombre: f.nombre, titulo: f.titulo, tabla: f.tabla, en_menu: f.enMenu, ancho: f.ancho, alto: f.alto,
+      ventana: { borde: ventanaDe(f).borde, minimizar: ventanaDe(f).minimizar, maximizar: ventanaDe(f).maximizar },
       controles: f.controles.map((c) => ({
         nombre: c.nombre, tipo: c.tipo, x: c.x, y: c.y, ancho: c.ancho, alto: c.alto, visible: c.visible, texto: c.texto, campo: c.campo, tabla: c.tabla,
         abre: c.alAbrir && nombre(c.alAbrir),
-        acciones: c.clic?.map((a) => (a.tipo === 'abrir' ? { tipo: a.tipo, formulario: nombre(a.formulario) } : a)),
+        dentro_de: c.dentro && deControl(f, c.dentro.id),
+        aspecto: c.aspecto, cursor: c.cursor, formato: c.formato === 'libre' ? undefined : c.formato, opciones: c.opciones?.length ? c.opciones : undefined, intervalo: c.intervalo,
+        elementos: c.elementos && menu(f, c.elementos),
+        acciones: c.clic?.map((a) => conNombre(f, a)),
         grafico: c.grafico && { forma: c.grafico.forma, grupo: c.grafico.grupo, periodo: c.grafico.periodo, calculo: c.grafico.calculo, campo: c.grafico.campo },
       })),
     })),

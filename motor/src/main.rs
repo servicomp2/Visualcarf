@@ -5,14 +5,17 @@
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, State};
 use vcarf_datos::{Base, Conexion, Tabla};
 use vcarf_puente::Abierta;
+
+mod ventanas;
 
 struct Aplicacion {
     proyecto: Value,
     /// Carpeta de los archivos de la aplicación (base SQLite, conexión recordada).
     carpeta: PathBuf,
+    webview: PathBuf,
 }
 
 fn cargar() -> Result<(Value, Option<PathBuf>), String> {
@@ -153,14 +156,20 @@ fn main() {
     };
     tauri::Builder::default()
         .manage(Abierta::default())
+        .manage(ventanas::Abiertas::default())
         .invoke_handler(tauri::generate_handler![
             app_proyecto,
             app_iniciar,
             app_conectar,
+            ventanas::ventana_inicial,
+            ventanas::ventana_abrir,
+            ventanas::ventana_ajustar,
+            ventanas::app_salir,
             vcarf_puente::ordenes::datos_esquema,
             vcarf_puente::ordenes::datos_listar,
             vcarf_puente::ordenes::datos_resumir,
             vcarf_puente::ordenes::datos_obtener,
+            vcarf_puente::ordenes::datos_vecino,
             vcarf_puente::ordenes::datos_insertar,
             vcarf_puente::ordenes::datos_actualizar,
             vcarf_puente::ordenes::datos_eliminar,
@@ -176,14 +185,12 @@ fn main() {
             };
             let datos = app.path().data_dir()?.join("visualcarf-apps").join(&id);
             std::fs::create_dir_all(&datos)?;
-            let titulo = proyecto["nombre"].as_str().unwrap_or("VisualCarf").to_string();
-            app.manage(Aplicacion { proyecto, carpeta: carpeta.unwrap_or_else(|| datos.clone()) });
-            WebviewWindowBuilder::new(app, "principal", WebviewUrl::default())
-                .title(titulo)
-                .inner_size(1100.0, 720.0)
-                .min_inner_size(360.0, 400.0)
-                .data_directory(datos.join("webview"))
-                .build()?;
+            app.manage(Aplicacion {
+                proyecto,
+                carpeta: carpeta.unwrap_or_else(|| datos.clone()),
+                webview: datos.join("webview"),
+            });
+            ventanas::principal(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -1,13 +1,16 @@
 # Estado
 
-Actualizado: 2026-12-30. Primera versión: 0.0.1. Repositorio: https://github.com/servicomp2/Visualcarf
+Actualizado: 2026-12-30. Publicada: 0.0.1. Hay cambios sin publicar (`CAMBIOS.md`). Repositorio: https://github.com/servicomp2/Visualcarf
 
 ## Hecho y comprobado en Linux
 - IDE: proyectos, tablas, generación de pantallas, diseñador con arrastrar y soltar, propiedades, acciones de los botones,
   deshacer y rehacer.
-- SQLite y PostgreSQL 18, en el IDE y en las aplicaciones.
+- Interfaz al estilo de Visual Studio, con iconos propios, tema claro y oscuro, y configuración.
+- 32 tipos de control, con aspecto, anclas, contenedores, menús, temporizador y cajas con formato.
+- Ventanas con la medida del formulario, fijas o redimensionables, icono y título. Los `.exe` llevan icono, nombre y versión.
+- SQLite, PostgreSQL 18 y MariaDB, en el IDE y en las aplicaciones.
 - Gráficos dinámicos con Apache ECharts.
-- Generación de aplicaciones para Linux y Windows. Con SQLite pesan 5,9 MB en Linux y 4,8 MB en Windows.
+- Generación de aplicaciones para Linux y Windows. Con SQLite pesan 6,1 MB en Linux y 5 MB en Windows.
 - Asistente de IA: API compatible con OpenAI (con un servidor simulado), MCP y una petición real a Codex. Claude Code leyó un
   proyecto de prueba por MCP.
 - Paquetes: `.deb` para Linux e instalador `.exe` para Windows, que prepara y publica `publicar.sh`.
@@ -15,21 +18,22 @@ Actualizado: 2026-12-30. Primera versión: 0.0.1. Repositorio: https://github.co
   simula el permiso de administrador (`pkexec`).
 - «Acerca de»: versión, autor, licencia, repositorio y licencias de terceros.
 - Marca e icono, hechos con Codex.
-- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_ia.py` y `e2e_actualizar.py` pasan.
+- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_controles.py`, `e2e_ia.py` y `e2e_actualizar.py` pasan.
 
 ## Sin comprobar
 - Nada se ha abierto en un equipo con Windows: ni el IDE ni las aplicaciones generadas. En Wine, el instalador instala y
   actualiza bien y el programa arranca en modo MCP, pero la interfaz no se ha visto.
 - La API de Claude con una clave real, y OpenAI, OpenRouter u Ollama reales.
 - Guardar la clave en el almacén de contraseñas del sistema.
-- El botón Ejecutar, los diálogos de elegir carpeta y archivo, y la instalación del `.deb` no tienen prueba automática.
+- Ventanas sin borde, color y hora en las aplicaciones: se dibujan, pero no tienen prueba de uso.
+- Los diálogos de elegir carpeta y archivo, y la instalación del `.deb` no tienen prueba automática.
 
 ## Falta
 1. Diseñador de reportes con PDF.
 2. Lógica con bloques.
-3. MariaDB, SQL Server, API REST, MongoDB y ODBC.
-4. Más controles: pestañas, calendario, tarjetas y contenedores que ordenan su contenido.
-5. Instaladores e icono propio para las aplicaciones generadas.
+3. SQL Server, API REST, MongoDB y ODBC.
+4. Tarjetas y contenedores que ordenan solos su contenido.
+5. Instaladores para las aplicaciones generadas.
 6. Android con el mismo proyecto.
 
 ## Pendiente de decidir o revisar

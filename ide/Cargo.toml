@@ -25,5 +25,5 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 tempfile = "3.27.0"
 tokio = { version = "1.55.1", features = ["process", "io-util", "time", "macros"] }
 vcarf-datos = { path = "../crates/datos" }
-vcarf-proyecto = { path = "../crates/proyecto" }
+vcarf-proyecto = { path = "../crates/proyecto", features = ["iconos"] }
 vcarf-puente = { path = "../crates/puente" }
