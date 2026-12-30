@@ -1,6 +1,8 @@
 # Cambios
 
 ## Sin publicar
+
+## 0.0.3 (2026-12-30)
 - Informes: se diseñan por secciones arrastrando campos, con grupos, totales, fórmulas, gráficos, filtros, datos que se piden
   al abrir y formato según condiciones. Un asistente los crea a partir de una tabla.
 - Los informes se ven antes de imprimir y se guardan en PDF, Excel, Word, CSV y texto. También desde un botón de la aplicación.
