@@ -1,0 +1,18 @@
+[package]
+name = "vcarf-informes"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "Apache-2.0"
+
+[dev-dependencies]
+
+[dependencies]
+base64 = "0.22"
+miniz_oxide = "0.8"
+pdf-writer = "0.16"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+subsetter = { version = "0.2", default-features = false }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
