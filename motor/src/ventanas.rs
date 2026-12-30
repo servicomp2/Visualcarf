@@ -207,6 +207,49 @@ pub async fn ventana_abrir(
     Ok(())
 }
 
+/// Vista previa de un informe, en su propia ventana. No bloquea la que lo abrió.
+#[tauri::command]
+pub async fn ventana_informe(
+    ventana: WebviewWindow,
+    app: State<'_, Aplicacion>,
+    abiertas: State<'_, Abiertas>,
+    informe: String,
+    condiciones: Value,
+    modo: String,
+) -> Result<(), String> {
+    let manejador = ventana.app_handle().clone();
+    let p = &app.proyecto;
+    let i = p["informes"].as_array().and_then(|l| l.iter().find(|i| i["id"] == informe.as_str())).ok_or("El informe ya no existe.")?;
+    let v = Ventana {
+        titulo: i["titulo"].as_str().unwrap_or("Informe").to_string(),
+        ancho: 980.0,
+        alto: 760.0,
+        minimo: (520.0, 360.0),
+        redimensionable: true,
+        minimizar: true,
+        maximizar: true,
+        maximizada: false,
+        con_borde: true,
+        encima: false,
+        modal: false,
+        icono: imagen(&p["icono"]),
+    }
+    .caber(&manejador);
+    let etiqueta = format!("formulario-{}", abiertas.serie.fetch_add(1, Ordering::Relaxed));
+    let datos = json!({ "informe": informe, "condiciones": condiciones, "modo": modo });
+    abiertas.datos.lock().unwrap().insert(etiqueta.clone(), datos);
+    let nueva = v.crear(&manejador, &etiqueta, None).map_err(|e| {
+        abiertas.datos.lock().unwrap().remove(&etiqueta);
+        format!("No se pudo abrir el informe: {e}")
+    })?;
+    nueva.on_window_event(move |e| {
+        if matches!(e, WindowEvent::Destroyed) {
+            manejador.state::<Abiertas>().datos.lock().unwrap().remove(&etiqueta);
+        }
+    });
+    Ok(())
+}
+
 /// La ventana principal toma la forma del formulario que muestra.
 #[tauri::command]
 pub async fn ventana_ajustar(ventana: WebviewWindow, app: State<'_, Aplicacion>, formulario: String) -> Result<(), String> {

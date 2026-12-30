@@ -5010,6 +5010,7 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tauri-plugin-dialog",
  "tauri-winrt-notification",
  "vcarf-datos",
  "vcarf-proyecto",
@@ -5031,10 +5032,15 @@ dependencies = [
 name = "vcarf-puente"
 version = "0.0.2"
 dependencies = [
+ "gtk",
+ "serde",
  "serde_json",
  "tauri",
+ "tauri-plugin-dialog",
  "tokio",
  "vcarf-datos",
+ "vcarf-informes",
+ "webkit2gtk",
 ]
 
 [[package]]

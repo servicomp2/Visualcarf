@@ -3,12 +3,15 @@ import { EVENTOS_CONTROL, EVENTOS_FORMULARIO, listasDe, ramas, recorrer } from '
 import { DE_APLICACION } from '../nucleo/iconos'
 import { contenedorEn, encajar, redimensionar } from '../nucleo/geometria'
 import { CURSORES, eventosControl } from './filas'
+import { informeDesdeTabla, sumables } from '../nucleo/asistenteInforme'
+import { PAPELES, type Papel } from '../nucleo/reporte'
+import { MODOS } from './informes'
 import { operadoresDeRegla } from './logica'
 import { campoVisible, columnasRejilla, generarPantallas, relacionDe } from '../nucleo/generador'
 import {
   CATALOGO, crearControl, crearFormulario,
   colocar, conContenido, nuevoId, ventanaDe,
-  type Accion, type Aspecto, type Clase, type Columna, type Condiciones, type Control, type ElementoMenu, type Entrada, type FormaGrafico, type Formato, type Formulario, type Operacion as Operacion_, type Operador, type Proyecto, type Tabla, type Tipo, type TipoControl, type Ventana,
+  type Accion, type Aspecto, type Clase, type Columna, type Condiciones, type Control, type ElementoMenu, type Entrada, type FormaGrafico, type Formato, type ModoInforme, type Formulario, type Operacion as Operacion_, type Operador, type Proyecto, type Tabla, type Tipo, type TipoControl, type Ventana,
 } from '../nucleo/modelo'
 
 interface CampoPlan {
@@ -77,6 +80,7 @@ export type Operacion =
   | { op: 'quitar_control'; formulario: string; control: string }
   | { op: 'poner_acciones'; formulario: string; control: string; evento: EventoPlan; acciones: AccionPlan[] }
   | { op: 'cambiar_validacion'; formulario: string; control: string; obligatorio: boolean; aviso_vacio: string; aviso_invalido: string; reglas: { operador: Operador; valor: string; texto: string }[] }
+  | { op: 'crear_informe'; nombre: string; titulo: string; tabla: string; campos: string[]; grupos: { campo: string; periodo: '' | 'dia' | 'mes' | 'anio' }[]; totales: string[]; papel: Papel; horizontal: boolean }
   | { op: 'cambiar_tema'; acento: string; modo: 'claro' | 'oscuro' | 'sistema' }
 
 /** Las que cambian la base de datos y, por tanto, no se pueden deshacer. */
@@ -95,6 +99,7 @@ export function describir(o: Operacion): string {
     case 'quitar_control': return `Quitar «${o.control}» de «${o.formulario}»`
     case 'poner_acciones': return `${o.acciones.length ? 'Definir' : 'Quitar'} lo que pasa en «${o.control || o.formulario}»: ${NOMBRE_EVENTO[o.evento] ?? o.evento}`
     case 'cambiar_validacion': return `Cambiar cómo se comprueba «${o.control}» en «${o.formulario}»`
+    case 'crear_informe': return `Crear el informe «${o.titulo}» de «${o.tabla}» con ${o.campos.join(', ')}${o.grupos.length ? `, agrupado por ${o.grupos.map((g) => g.campo).join(' y ')}` : ''}`
     case 'cambiar_tema': return `Cambiar los colores de la aplicación (${o.acento}, ${o.modo})`
     default: return 'Cambio desconocido'
   }
@@ -188,6 +193,14 @@ function acciones(p: Proyecto, f: Formulario, tablas: Tabla[], plan: AccionPlan[
     const titulo = a.titulo || undefined
     switch (a.tipo) {
       case 'abrir': return { tipo: a.tipo, formulario: formulario(p, a.formulario).id }
+      case 'informe': {
+        const r = p.informes?.find((r) => igual(r.nombre, a.formulario))
+        if (!r) throw new Error(`No existe el informe «${a.formulario}».`)
+        const modo = a.valor || 'ver'
+        if (!MODOS.some(([k]) => k === modo)) throw new Error(`«${modo}» no es una forma de abrir un informe.`)
+        const t = tabla(tablas, r.tabla ?? '')
+        return { tipo: a.tipo, informe: r.id, modo: modo as ModoInforme, filtro: condiciones(a, (n) => existeCampo(t, n).nombre) }
+      }
       case 'mensaje': return { tipo: a.tipo, texto: a.texto, titulo, clase: a.clase ?? 'informacion' }
       case 'notificar': return { tipo: a.tipo, texto: a.texto, clase: a.clase ?? 'informacion' }
       case 'notificar_sistema': return { tipo: a.tipo, texto: a.texto, titulo: a.titulo ?? '' }
@@ -231,8 +244,10 @@ function aplanar(lista: Accion[], dato: (id: string) => string, form: (id: strin
     const c: Record<string, unknown> = { ...a }
     if ('control' in a) c.control = dato(a.control)
     if ('formulario' in a) c.formulario = form(a.formulario)
-    const k = a.tipo === 'por_cada' ? a.filtro : 'condiciones' in a ? a.condiciones : null
-    if (k) Object.assign(c, { filtro: undefined, unir: k.unir, condiciones: k.lista.map((q) => ({ dato: a.tipo === 'por_cada' ? q.control : dato(q.control), operador: q.operador, valor: q.valor })) })
+    if (a.tipo === 'informe') Object.assign(c, { informe: undefined, modo: undefined, formulario: form(a.informe), valor: a.modo })
+    const deCampos = a.tipo === 'por_cada' || a.tipo === 'informe'
+    const k = deCampos ? a.filtro : 'condiciones' in a ? a.condiciones : null
+    if (k) Object.assign(c, { filtro: undefined, unir: k.unir, condiciones: k.lista.map((q) => ({ dato: deCampos ? q.control : dato(q.control), operador: q.operador, valor: q.valor })) })
     if (a.tipo === 'poner' || a.tipo === 'sumar') Object.assign(c, { valor: undefined, texto: a.valor })
     if (a.tipo === 'calcular') Object.assign(c, { a: undefined, b: undefined, texto: a.a, valor: a.b })
     if (a.tipo === 'repetir') Object.assign(c, { veces: undefined, valor: a.veces })
@@ -399,6 +414,21 @@ export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): v
       c.reglas = o.reglas.length ? o.reglas.map((r) => ({ operador: r.operador, valor: r.valor, texto: r.texto })) : undefined
       return
     }
+    case 'crear_informe': {
+      if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(o.nombre)) throw new Error(`«${o.nombre}» no es un nombre de informe válido.`)
+      if (p.informes?.some((i) => igual(i.nombre, o.nombre))) throw new Error(`Ya existe el informe «${o.nombre}».`)
+      if (!PAPELES[o.papel]) throw new Error(`No existe el papel «${o.papel}».`)
+      const t = tabla(tablas, o.tabla)
+      const campos = [...new Set(o.campos)].map((n) => existeCampo(t, n).nombre)
+      if (!campos.length) throw new Error('El informe necesita al menos un campo.')
+      for (const n of o.totales) if (!sumables(t).includes(existeCampo(t, n).nombre)) throw new Error(`«${n}» no se puede sumar.`)
+      const grupos = o.grupos.map((g) => {
+        const c = existeCampo(t, g.campo)
+        return { campo: c.nombre, periodo: c.tipo === 'fecha' || c.tipo === 'fecha_hora' ? g.periodo || null : null }
+      })
+      p.informes = [...(p.informes ?? []), informeDesdeTabla({ nombre: o.nombre, titulo: o.titulo || o.nombre, tabla: t, campos, grupos, totales: o.totales.filter((n) => campos.includes(n)), papel: o.papel, horizontal: o.horizontal, acento: p.tema.acento }, tablas)]
+      return
+    }
     case 'cambiar_tema':
       if (!/^#[0-9a-f]{6}$/i.test(o.acento)) throw new Error(`«${o.acento}» no es un color válido.`)
       p.tema = { acento: o.acento, modo: o.modo }
@@ -433,7 +463,7 @@ export function comprobar(p: Proyecto, tablas: Tabla[], plan: Operacion[]): Proy
 
 /** Lo que se envía a la IA: estructura, nunca registros ni datos de conexión. */
 export function contexto(p: Proyecto, tablas: Tabla[], abierto: string | null) {
-  const nombre = (id: string | undefined) => p.formularios.find((f) => f.id === id)?.nombre ?? ''
+  const nombre = (id: string | undefined) => [...p.formularios, ...(p.informes ?? [])].find((f) => f.id === id)?.nombre ?? ''
   const deControl = (f: Formulario, id: string) => f.controles.find((c) => c.id === id)?.nombre ?? ''
   const lista = (f: Formulario, l: Accion[]) => aplanar(l, (id) => (id.startsWith('@') ? id : deControl(f, id)), nombre)
   /** Lo que pasa en cada evento de un control o del formulario. */
@@ -451,6 +481,7 @@ export function contexto(p: Proyecto, tablas: Tabla[], abierto: string | null) {
       nombre: t.nombre,
       campos: t.columnas.map((c) => ({ nombre: c.nombre, tipo: c.tipo, ...(c.clave && { clave: true }), ...(c.obligatoria && { obligatorio: true }), ...(c.referencia && { relacion: c.referencia }) })),
     })),
+    informes: p.informes?.map((i) => ({ nombre: i.nombre, titulo: i.titulo, tabla: i.tabla, grupos: i.grupos.map((g) => g.campo), se_piden: i.parametros.map((q) => q.nombre) })),
     formularios: p.formularios.map((f) => ({
       nombre: f.nombre, titulo: f.titulo, tabla: f.tabla, en_menu: f.enMenu, ancho: f.ancho, alto: f.alto,
       ventana: { borde: ventanaDe(f).borde, minimizar: ventanaDe(f).minimizar, maximizar: ventanaDe(f).maximizar },

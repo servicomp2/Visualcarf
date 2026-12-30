@@ -1,5 +1,6 @@
 // Genera pantallas y controles a partir de las tablas.
 import { listasDe, recorrer, todosLosElementos } from './acciones'
+import { citasDe, elementosDe, type Informe } from './reporte'
 import {
   aTitulo, crearControl, crearFormulario, nombreLibre,
   type Accion, type Columna, type ColumnaRejilla, type Control, type Formulario, type Proyecto, type Relacion, type Tabla, type TipoControl,
@@ -22,7 +23,7 @@ const pascal = (s: string) =>
 
 /** Campo más útil para identificar un registro: el primer texto o, si no hay, la clave. */
 export function campoVisible(t: Tabla): string {
-  return (t.columnas.find((c) => c.tipo === 'texto' && !c.clave) ?? t.columnas.find((c) => c.clave) ?? t.columnas[0]).nombre
+  return (t.columnas.find((c) => c.tipo === 'texto' && !c.clave) ?? t.columnas.find((c) => c.tipo === 'texto_largo' && !c.clave) ?? t.columnas.find((c) => c.clave) ?? t.columnas[0]).nombre
 }
 
 export function relacionDe(c: Columna, tablas: Tabla[]): Relacion | undefined {
@@ -148,6 +149,7 @@ export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
     ...listasDe(f).flatMap((l) => [...recorrer(l.acciones)].map(({ accion: a }) => (a.tipo === 'por_cada' ? a.tabla : null))),
     ...f.controles.flatMap((c) => [c.tabla, c.relacion?.tabla, c.grafico?.relacion?.tabla, ...(c.columnas ?? []).map((k) => k.relacion?.tabla)]),
   ])
+  for (const i of p.informes ?? []) pendientes.push(i.tabla, ...elementosDe(i).map((e) => e.relacion?.tabla))
   const usadas = new Set<string>()
   while (pendientes.length) {
     const nombre = pendientes.pop()
@@ -157,6 +159,14 @@ export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
     pendientes.push(...t.columnas.map((c) => c.referencia))
   }
   return tablas.filter((t) => usadas.has(t.nombre))
+}
+
+const ESPECIALES = ['pagina', 'paginas', 'fecha', 'hora', 'registro', 'grupo']
+function conocida(i: Informe, t: Tabla, tablas: Tabla[], cita: string): boolean {
+  if (ESPECIALES.includes(cita) || i.parametros.some((q) => q.nombre === cita)) return true
+  const [campo, otro] = cita.split('.')
+  const c = t.columnas.find((k) => k.nombre === campo)
+  return !!c && (!otro || !!tablas.find((q) => q.nombre === c.referencia)?.columnas.some((k) => k.nombre === otro))
 }
 
 const DE_REGISTRO: Accion['tipo'][] = ['guardar', 'nuevo', 'eliminar', 'primero', 'anterior', 'siguiente', 'ultimo']
@@ -184,6 +194,11 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
         const t = tabla(a.tabla)
         if (!t) di(a.tabla ? `la tabla «${a.tabla}» no existe.` : 'elige la tabla que se recorre.')
         else for (const k of a.filtro.lista) if (!t.columnas.some((q) => q.nombre === k.control)) di(`el campo «${k.control}» no existe en «${t.nombre}».`)
+      }
+      if (a.tipo === 'informe') {
+        const i = p.informes?.find((i) => i.id === a.informe)
+        if (!i) di('abre un informe que ya no existe.')
+        else for (const k of a.filtro.lista) if (!tabla(i.tabla)?.columnas.some((q) => q.nombre === k.control)) di(`el campo «${k.control}» no existe en el informe «${i.nombre}».`)
       }
       if (a.tipo === 'pedir' && a.entrada === 'lista' && !a.opciones.length) di('faltan las opciones de la lista que se pide.')
     }
@@ -226,6 +241,25 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
     }
     if (f.menu && !f.controles.some((o) => o.id === f.menu)) avisos.push(`${f.nombre}: su menú contextual ya no existe.`)
     for (const l of listasDe(f)) acciones(f, [f.nombre, l.control?.nombre].filter(Boolean).join('.') + (l.elemento ? ` «${l.elemento.texto}»` : ''), l.acciones, l.evento)
+  }
+  for (const i of p.informes ?? []) {
+    const t = tabla(i.tabla)
+    if (!t) {
+      avisos.push(`${i.nombre}: ${i.tabla ? `la tabla «${i.tabla}» no existe.` : 'elige la tabla del informe.'}`)
+      continue
+    }
+    const hay = (n: string | null | undefined) => t.columnas.some((k) => k.nombre === n)
+    const falta = (n: string) => avisos.push(`${i.nombre}: el campo «${n}» no existe en «${t.nombre}».`)
+    for (const g of i.grupos) if (!hay(g.campo)) falta(g.campo)
+    for (const o of i.orden) if (!hay(o.campo)) falta(o.campo)
+    for (const k of i.filtro.lista) if (!hay(k.control)) falta(k.control)
+    for (const e of elementosDe(i)) {
+      if (e.tipo === 'campo' && !e.campo) avisos.push(`${i.nombre}: a un campo le falta elegir qué muestra.`)
+      else if (e.campo && !hay(e.campo)) falta(e.campo)
+      if (e.tipo === 'total' && e.calculo !== 'contar' && !e.campo) avisos.push(`${i.nombre}: elige el campo de un total.`)
+      if (e.tipo === 'grafico' && !hay(e.grafico?.grupo)) avisos.push(`${i.nombre}: elige el campo por el que se agrupa el gráfico.`)
+    }
+    for (const n of citasDe(i)) if (!conocida(i, t, tablas, n)) avisos.push(`${i.nombre}: «{${n}}» no es un campo ni un parámetro.`)
   }
   if (p.conexion?.motor === 'sqlite')
     for (const t of tablasUsadas(p, tablas)) {

@@ -1,8 +1,9 @@
 <script lang="ts">
   import Icono from '../nucleo/Icono.svelte'
-  import { CATALOGO, type Condicion, type Condiciones, type Operador } from '../nucleo/modelo'
+  import { CATALOGO, type Condicion, type Condiciones, type Operador, type Tipo } from '../nucleo/modelo'
   import CampoValor from './CampoValor.svelte'
   import { ide } from './estado.svelte'
+  import type { Citas } from './informes'
   import { llevaValor, operadoresDe, operadoresDeCampo, operadoresDeSistema, SISTEMA, tablaDe } from './logica'
   import SelectorDato from './SelectorDato.svelte'
 
@@ -12,17 +13,22 @@
     /** Se comparan los campos de esta tabla y no los controles. */
     tabla?: string
     bucles?: string[]
+    /** En los informes: lo que se compara y lo que se puede citar en el valor. */
+    campos?: { nombre: string; tipo: Tipo }[]
+    citas?: Citas
+    anadir?: string
   }
-  let { condiciones: c, alCambiar, tabla, bucles = [] }: Props = $props()
-  const controles = $derived(ide.formulario!.controles.filter((k) => CATALOGO[k.tipo].dato || k.tipo === 'etiqueta'))
-  const campos = $derived(tabla === undefined ? [] : (tablaDe(ide.tablas, tabla)?.columnas ?? []))
+  let { condiciones: c, alCambiar, tabla, bucles = [], campos: propios, citas, anadir: rotulo }: Props = $props()
+  const controles = $derived((ide.formulario?.controles ?? []).filter((k) => CATALOGO[k.tipo].dato || k.tipo === 'etiqueta'))
+  const deTabla = $derived(tabla !== undefined || propios !== undefined)
+  const campos = $derived(propios ?? (tabla === undefined ? [] : (tablaDe(ide.tablas, tabla)?.columnas ?? [])))
 
   function operadores(dato: string): [Operador, string][] {
-    if (tabla !== undefined) return operadoresDeCampo(campos.find((k) => k.nombre === dato)?.tipo)
+    if (deTabla) return operadoresDeCampo(campos.find((k) => k.nombre === dato)?.tipo)
     const n = dato.slice(1)
     if (dato.startsWith('@') && SISTEMA.some(([k]) => k === n)) return operadoresDeSistema(n)
     if (dato.startsWith('@') && n.includes('.')) return operadoresDeCampo(tablaDe(ide.tablas, n.split('.')[0])?.columnas.find((k) => k.nombre === n.split('.')[1])?.tipo)
-    return operadoresDe(ide.formulario!.controles.find((k) => k.id === dato))
+    return operadoresDe(ide.formulario?.controles.find((k) => k.id === dato))
   }
   function en(i: number, v: Partial<Condicion>) {
     const lista = $state.snapshot(c.lista)
@@ -33,7 +39,7 @@
     alCambiar({ ...c, lista })
   }
   function anadir() {
-    const control = tabla !== undefined ? (campos[0]?.nombre ?? '') : (controles[0]?.id ?? '@registro_nuevo')
+    const control = deTabla ? (campos[0]?.nombre ?? '') : (controles[0]?.id ?? '@registro_nuevo')
     alCambiar({ ...c, lista: [...$state.snapshot(c.lista), { control, operador: operadores(control)[0][0], valor: '' }] })
   }
 </script>
@@ -47,7 +53,7 @@
   {#each c.lista as k, i (i)}
     <div class="una">
       <div class="partes">
-        {#if tabla !== undefined}
+        {#if deTabla}
           <select class="campo" aria-label="Campo {i + 1}" value={k.control} onchange={(e) => en(i, { control: e.currentTarget.value })}>
             {#each campos as q (q.nombre)}<option>{q.nombre}</option>{/each}
             {#if !campos.some((q) => q.nombre === k.control)}<option>{k.control}</option>{/if}
@@ -58,12 +64,12 @@
         <select class="campo" aria-label="Comparación {i + 1}" value={k.operador} onchange={(e) => en(i, { operador: e.currentTarget.value as Operador })}>
           {#each operadores(k.control) as [o, t] (o)}<option value={o}>{t}</option>{/each}
         </select>
-        {#if llevaValor(k.operador)}<CampoValor valor={k.valor} {bucles} etiqueta="Valor {i + 1}" placeholder="Valor" alCambiar={(v) => en(i, { valor: v })} />{/if}
+        {#if llevaValor(k.operador)}<CampoValor valor={k.valor} {bucles} {citas} etiqueta="Valor {i + 1}" placeholder="Valor" alCambiar={(v) => en(i, { valor: v })} />{/if}
       </div>
       <button type="button" title="Quitar la condición" aria-label="Quitar condición {i + 1}" onclick={() => alCambiar({ ...c, lista: $state.snapshot(c.lista).filter((_, n) => n !== i) })}><Icono nombre="cerrar" medida={12} /></button>
     </div>
   {/each}
-  <button type="button" class="mas" onclick={anadir}><Icono nombre="mas" medida={12} />{tabla !== undefined ? 'Solo los que cumplan…' : 'Añadir condición'}</button>
+  <button type="button" class="mas" onclick={anadir}><Icono nombre="mas" medida={12} />{rotulo ?? (deTabla ? 'Solo los que cumplan…' : 'Añadir condición')}</button>
 </div>
 
 <style>

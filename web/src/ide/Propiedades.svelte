@@ -7,18 +7,32 @@
   import { ide } from './estado.svelte'
   import { eventosControl, eventosFormulario, filasControl, filasFormulario, type Fila } from './filas'
   import { elegirIcono, elegirImagen } from './imagen'
+  import CampoValor from './CampoValor.svelte'
+  import DatosInforme from './DatosInforme.svelte'
+  import EditorCondiciones from './EditorCondiciones.svelte'
+  import { citas, comparables, filasElemento, filasInforme, filasSeccion, nombreElemento } from './informes'
+  import { nombreSeccion, type Elemento, type Informe, type Seccion } from '../nucleo/reporte'
   import { pref } from './preferencias.svelte'
   import Reglas from './Reglas.svelte'
   import SelectorIcono from './SelectorIcono.svelte'
 
   const p = $derived(ide.proyecto!)
   const f = $derived(ide.formulario!)
-  const varios = $derived(ide.elegidos.length > 1)
+  const inf = $derived(ide.informe)
+  const seccion = $derived(ide.seccion === null ? undefined : inf?.secciones[ide.seccion])
+  const varios = $derived(ide.elegidos.length > 1 || ide.elementos.length > 1)
   /** Lo que se está cambiando: los controles elegidos o el propio formulario. */
-  const objetos = $derived<(Control | Formulario)[]>(ide.elegidos.length ? ide.elegidos : [f])
+  const objetos = $derived<(Control | Formulario | Informe | Seccion | Elemento)[]>(inf ? (ide.elementos.length ? ide.elementos : [seccion ?? inf]) : ide.elegidos.length ? ide.elegidos : [f])
   const primero = $derived(objetos[0] as any)
+  /** Identifica lo que se edita: las secciones no tienen identificador propio. */
+  const clave = $derived<string>(primero.id ?? `${inf?.id}-${ide.seccion}`)
 
   const filas = $derived.by<Fila<any>[]>(() => {
+    if (inf) {
+      if (!ide.elementos.length) return seccion ? filasSeccion(seccion) : filasInforme(inf, ide.tablas)
+      const [base, ...otras] = ide.elementos.map((e) => filasElemento(inf, e, ide.tablas))
+      return otras.length ? base.filter((x) => !['campo', 'relacion', 'x', 'y'].includes(x.id) && x.cat !== 'Condiciones' && otras.every((l) => l.some((y) => y.id === x.id))) : base
+    }
     const eventos = ide.pestanaPropiedades === 'eventos'
     if (!ide.elegidos.length) return eventos ? eventosFormulario() : filasFormulario(p, f, ide.tablas)
     const de = (c: Control) => (eventos ? eventosControl(c) : filasControl(p, f, c, ide.tablas))
@@ -29,7 +43,7 @@
   })
   const grupos = $derived.by(() => {
     if (pref.orden === 'alfabetico') return [['', [...filas].sort((a, b) => a.nombre.localeCompare(b.nombre))]] as [string, Fila<any>[]][]
-    const orden = ['Contenido', 'Ventana', 'Datos', 'Formato', 'Validación', 'Apariencia', 'Comportamiento', 'Diseño', 'Eventos']
+    const orden = ['Contenido', 'Ventana', 'Datos', 'Página', 'Formato', 'Validación', 'Apariencia', 'Condiciones', 'Páginas', 'Comportamiento', 'Diseño', 'Eventos']
     return orden.map((c) => [c, filas.filter((x) => x.cat === c)] as [string, Fila<any>[]]).filter(([, l]) => l.length)
   })
   let cerrados = $state<string[]>([])
@@ -37,14 +51,14 @@
   const descrita = $derived(filas.find((x) => x.id === actual))
 
   function poner(x: Fila<any>, v: unknown) {
-    ide.cambiar(() => objetos.forEach((o) => x.poner(o, v)), `${primero.id}.${x.id}`)
+    ide.cambiar(() => objetos.forEach((o) => x.poner(o, v)), `${clave}.${x.id}`)
   }
   const mezcla = (x: Fila<any>) => varios && objetos.some((o) => JSON.stringify(x.leer(o)) !== JSON.stringify(x.leer(primero)))
 
   let errorNombre = $state('')
   function renombrar(e: Event & { currentTarget: HTMLInputElement }) {
     const n = e.currentTarget.value.trim()
-    const otros: { nombre: string }[] = ide.elegidos.length ? f.controles : p.formularios
+    const otros: { nombre: string }[] = inf ? (p.informes ?? []) : ide.elegidos.length ? f.controles : p.formularios
     errorNombre = !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(n)
       ? 'Usa letras y números, sin espacios.'
       : otros.some((o) => o !== primero && o.nombre.toLowerCase() === n.toLowerCase()) ? 'Ese nombre ya está en uso.' : ''
@@ -56,7 +70,7 @@
       })
   }
   $effect(() => {
-    void primero.id
+    void clave
     errorNombre = ''
   })
 
@@ -80,17 +94,28 @@
 </script>
 
 <div class="propiedades">
+  {#if inf}
+    <select class="campo objeto" aria-label="Objeto" value={ide.elementos.length > 1 ? '*' : (ide.elementos[0]?.id ?? (ide.seccion === null ? '' : `s${ide.seccion}`))}
+      onchange={(e) => { const v = e.currentTarget.value; if (/^s\d+$/.test(v)) ide.elegirSeccion(Number(v.slice(1))); else ide.elegirElementos(v ? [v] : []) }}>
+      <option value="">{inf.nombre}: Informe</option>
+      {#if ide.elementos.length > 1}<option value="*">{ide.elementos.length} elementos</option>{/if}
+      {#each inf.secciones as s, i (i)}<optgroup label={nombreSeccion(inf, s)}><option value="s{i}">{nombreSeccion(inf, s)}</option>{#each s.elementos as e (e.id)}<option value={e.id}>{nombreElemento(e)}</option>{/each}</optgroup>{/each}
+    </select>
+  {:else}
   <select class="campo objeto" aria-label="Objeto" value={ide.elegidos.length === 1 ? ide.elegidos[0].id : varios ? '*' : ''} onchange={(e) => (ide.seleccion = e.currentTarget.value ? [e.currentTarget.value] : [])}>
     <option value="">{f.nombre}: Formulario</option>
     {#if varios}<option value="*">{ide.elegidos.length} controles</option>{/if}
     {#each f.controles as o (o.id)}<option value={o.id}>{rotulo(o)}</option>{/each}
   </select>
+  {/if}
   <div class="barra" role="toolbar">
     <button title="Por categorías" aria-pressed={pref.orden === 'categorias'} onclick={() => (pref.orden = 'categorias')}><Icono nombre="categorias" /></button>
     <button title="Alfabético" aria-pressed={pref.orden === 'alfabetico'} onclick={() => (pref.orden = 'alfabetico')}><Icono nombre="alfabetico" /></button>
+    {#if !inf}
     <i></i>
     <button title="Propiedades" aria-pressed={ide.pestanaPropiedades === 'propiedades'} onclick={() => (ide.pestanaPropiedades = 'propiedades')}><Icono nombre="propiedades" /></button>
     <button title="Eventos" data-eventos aria-pressed={ide.pestanaPropiedades === 'eventos'} onclick={() => (ide.pestanaPropiedades = 'eventos')}><Icono nombre="eventos" /></button>
+    {/if}
   </div>
 
   <div class="filas">
@@ -129,14 +154,14 @@
             {:else if x.tipo === 'color'}
               <span class="color">
                 <input type="color" aria-label="Elegir {x.nombre.toLowerCase()}" class={{ sin: !v }} value={v ?? '#ffffff'} oninput={(e) => poner(x, e.currentTarget.value)} />
-                <input class="campo" {id} value={v ?? ''} placeholder="Del tema" spellcheck="false" onchange={(e) => {
+                <input class="campo" {id} value={v ?? ''} placeholder={x.vacio ?? 'Del tema'} spellcheck="false" onchange={(e) => {
                   const s = e.currentTarget.value.trim()
                   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s)
                   if (!s) poner(x, '')
                   else if (m) poner(x, `#${(m[1].length === 3 ? [...m[1]].map((h) => h + h).join('') : m[1]).toLowerCase()}`)
                   e.currentTarget.value = x.leer(primero) ?? ''
                 }} />
-                {#if v}<button title="Volver al del tema" aria-label="Quitar {x.nombre.toLowerCase()}" onclick={() => poner(x, '')}><Icono nombre="cerrar" medida={12} /></button>{/if}
+                {#if v}<button title={inf ? 'Quitar el color' : 'Volver al del tema'} aria-label="Quitar {x.nombre.toLowerCase()}" onclick={() => poner(x, '')}><Icono nombre="cerrar" medida={12} /></button>{/if}
               </span>
             {:else if x.tipo === 'imagen' || x.tipo === 'icono'}
               <span class="imagen">
@@ -172,12 +197,22 @@
               <Acciones acciones={v} titulo="{(primero as Control).nombre}: {x.nombre.toLowerCase()}" alCambiar={(a) => poner(x, a)} />
             {:else if x.tipo === 'reglas'}
               <Reglas control={primero} reglas={v} alCambiar={(l) => poner(x, l)} />
+            {:else if x.tipo === 'citado'}
+              <div class="amplio"><CampoValor valor={v ?? ''} parrafo={x.parrafo} etiqueta={x.nombre} citas={citas(inf!, ide.tablas)} alCambiar={(t) => poner(x, t)} /></div>
+            {:else if x.tipo === 'condiciones'}
+              <div class="amplio"><EditorCondiciones condiciones={v ?? { unir: 'todas', lista: [] }} campos={comparables(inf!, ide.tablas)} citas={citas(inf!, ide.tablas)} anadir="Añadir condición" alCambiar={(c) => poner(x, c)} /></div>
+            {:else if x.tipo === 'filtro'}
+              <div class="amplio"><EditorCondiciones condiciones={v} tabla={inf!.tabla ?? ''} citas={citas(inf!, ide.tablas, true)} alCambiar={(c) => poner(x, c)} /></div>
+            {:else if x.tipo === 'resaltes'}
+              <DatosInforme que="resaltes" resaltes={v} alCambiar={(l) => poner(x, l)} />
+            {:else if x.tipo === 'grupos' || x.tipo === 'orden' || x.tipo === 'parametros'}
+              <DatosInforme que={x.tipo} />
             {/if}
           </div>
         {/each}
       {/if}
     {:else}
-      <p class="nada">Este control no tiene eventos.</p>
+      <p class="nada">{inf ? 'Los elementos elegidos no comparten propiedades.' : 'Este control no tiene eventos.'}</p>
     {/each}
   </div>
   {#if pref.descripcion}<div class="descripcion">{#if descrita}<b>{descrita.nombre}</b><p>{descrita.ayuda}</p>{/if}</div>{/if}
@@ -208,8 +243,9 @@
   .color input.sin { opacity: 0.4; }
   .color button, .imagen button:not(.btn) { flex: none; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
   .imagen img { width: 22px; height: 22px; margin-left: 5px; object-fit: contain; }
-  .fila.columnas, .fila.acciones, .fila.reglas, .fila.anclas { grid-template-columns: 1fr; }
-  .fila.columnas > label, .fila.acciones > label, .fila.reglas > label, .fila.anclas > label { border-right: 0; }
+  .fila:is(.columnas, .acciones, .reglas, .anclas, .citado, .condiciones, .filtro, .resaltes, .grupos, .orden, .parametros) { grid-template-columns: 1fr; }
+  .fila:is(.columnas, .acciones, .reglas, .anclas, .citado, .condiciones, .filtro, .resaltes, .grupos, .orden, .parametros) > label { border-right: 0; }
+  .amplio { min-width: 0; padding: 2px 8px 8px; }
   .fila.acciones > label { font-weight: 500; }
   .fila.reglas > :global(.reglas) { padding: 4px 8px 8px; }
   .columnas > div { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 8px 0 22px; }

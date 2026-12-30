@@ -3,6 +3,7 @@
   import { CATALOGO } from '../nucleo/modelo'
   import Icono from '../nucleo/Icono.svelte'
   import { ide } from './estado.svelte'
+  import type { Citas } from './informes'
   import { SISTEMA, tablaDe } from './logica'
 
   interface Props {
@@ -12,8 +13,10 @@
     placeholder?: string
     parrafo?: boolean
     bucles?: string[]
+    /** En los informes, lo que se puede insertar en lugar de controles y variables. */
+    citas?: Citas
   }
-  let { valor, etiqueta, alCambiar, placeholder = '', parrafo = false, bucles = [] }: Props = $props()
+  let { valor, etiqueta, alCambiar, placeholder = '', parrafo = false, bucles = [], citas }: Props = $props()
   let caja = $state<HTMLInputElement | HTMLTextAreaElement>()
 
   /** Escribe la cita donde esté el cursor. */
@@ -36,10 +39,14 @@
     <Icono nombre="mas" medida={14} />
     <select aria-label="Insertar un dato en: {etiqueta}" value="" onchange={insertar}>
       <option value="" disabled hidden></option>
+      {#if citas}
+        {#each citas as [g, l] (g)}<optgroup label={g}>{#each l as [k, t] (k)}<option value={k}>{t}</option>{/each}</optgroup>{/each}
+      {:else}
       <optgroup label="Controles">{#each ide.formulario!.controles.filter((c) => CATALOGO[c.tipo].dato || c.tipo === 'etiqueta') as c (c.id)}<option value={c.nombre}>{c.nombre}</option>{/each}</optgroup>
       {#if variablesDe(ide.formulario!).length}<optgroup label="Variables">{#each variablesDe(ide.formulario!) as v (v)}<option value={v}>{v}</option>{/each}</optgroup>{/if}
       {#each bucles as t (t)}<optgroup label="Registro de {t}">{#each tablaDe(ide.tablas, t)?.columnas ?? [] as k (k.nombre)}<option value="{t}.{k.nombre}">{t}.{k.nombre}</option>{/each}</optgroup>{/each}
       <optgroup label="Del programa">{#each SISTEMA as [k, t] (k)}<option value={k}>{t}</option>{/each}</optgroup>
+      {/if}
     </select>
   </span>
 </span>

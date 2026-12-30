@@ -265,6 +265,7 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
   const leer = (n: string) => e.leer(n, ambito)
   const texto = (s: string) => componer(s, leer)
   const numero = (s: string) => aNumero(valorDeTexto(s, leer))
+  const resueltas = (l: Condicion[]) => l.map((k) => ({ ...k, valor: String(valorDeTexto(k.valor, leer) ?? '') }))
   switch (a.tipo) {
     case 'si': return ejecutar(cumple(a.condiciones, e, ambito) ? a.entonces : a.sino, e, ambito)
     case 'repetir': {
@@ -278,11 +279,9 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
       while (cumple(a.condiciones, e, ambito)) if (!(await vuelta(a.acciones, e, { ...ambito, vuelta: await contar() }))) return
       return
     }
+    case 'informe': return e.hacer({ ...a, filtro: { ...a.filtro, lista: resueltas(a.filtro.lista) } })
     case 'por_cada': {
-      const condiciones = a.filtro.lista.map((k) => {
-        const v = valorDeTexto(k.valor, leer)
-        return { ...k, valor: v === null ? '' : String(v) }
-      })
+      const condiciones = resueltas(a.filtro.lista)
       const contar = contador(e)
       for (const fila of await e.filas(a.tabla, condiciones, a.filtro.unir === 'alguna'))
         if (!(await vuelta(a.acciones, e, { ...ambito, vuelta: await contar(), filas: { ...ambito.filas, [a.tabla]: fila } }))) return

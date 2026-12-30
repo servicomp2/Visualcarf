@@ -13,6 +13,9 @@ export interface Fila<T> {
   cat: string
   nombre: string
   tipo: 'texto' | 'parrafo' | 'lineas' | 'numero' | 'si' | 'lista' | 'color' | 'imagen' | 'icono' | 'glifo' | 'anclas' | 'columnas' | 'menu' | 'nombre' | 'acciones' | 'reglas'
+    /** Solo en los informes. */
+    | 'citado' | 'condiciones' | 'resaltes' | 'filtro' | 'grupos' | 'orden' | 'parametros'
+  parrafo?: boolean
   leer: (o: T) => any
   poner: (o: T, v: any) => void
   opciones?: [string, string][]

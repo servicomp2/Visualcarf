@@ -3,6 +3,7 @@
 use tokio::sync::RwLock;
 use vcarf_datos::{Base, Conexion};
 
+pub mod informes;
 pub mod ordenes;
 
 #[derive(Default)]

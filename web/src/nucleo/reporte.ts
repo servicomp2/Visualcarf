@@ -153,6 +153,23 @@ export function quitarGrupo(r: Informe, nivel: number) {
   for (const s of r.secciones) if (s.nivel !== undefined && s.nivel > nivel) s.nivel--
 }
 
+export const elementosDe = (r: Informe): Elemento[] => r.secciones.flatMap((s) => s.elementos)
+/** Todo lo que los textos, fórmulas y condiciones del informe citan entre llaves o por su nombre. */
+export function citasDe(r: Informe): string[] {
+  const citas = new Set<string>()
+  const de = (t: string | undefined) => { for (const m of (t ?? '').matchAll(/\{([^{}]+)\}/g)) citas.add(m[1]) }
+  const si = (k: Condiciones | undefined) => k?.lista.forEach((q) => (citas.add(q.control), de(q.valor)))
+  for (const s of r.secciones) si(s.ocultar)
+  for (const e of elementosDe(r)) {
+    if (e.tipo === 'texto') de(e.texto)
+    if (e.tipo === 'formula') (de(e.a), de(e.b))
+    si(e.ocultar)
+    e.resaltes?.forEach((q) => si(q.condiciones))
+  }
+  for (const k of r.filtro.lista) de(k.valor)
+  return [...citas]
+}
+
 // ---- Datos ----
 
 export interface Fuente {
@@ -499,7 +516,7 @@ function dibujar(s: Seccion, piezas: Pieza[], alcance: Fila[], ancho: number, me
       else if (lineas.length > caben) lineas = [...lineas.slice(0, caben - 1), recortar(lineas.slice(caben - 1).join(' '), p.ancho, mide)]
       if (p.fondo) trazos.push({ que: 'recuadro', x: p.x, y, ancho: p.ancho, alto: altoPieza, fondo: p.fondo, grosor: 0 })
       // Una sola línea queda centrada en su caja, como en el diseñador.
-      const arriba = lineas.length === 1 && !e.crece ? Math.max(0, (p.alto - paso) / 2) : 0
+      const arriba = lineas.length === 1 ? Math.max(0, (p.alto - paso) / 2) : 0
       const numerico = p.clase === 'entero' || p.clase === 'decimal'
       lineas.forEach((texto, i) => {
         if (texto)

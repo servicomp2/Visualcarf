@@ -2,6 +2,11 @@
 @import '@fontsource/ibm-plex-sans/latin-500.css';
 @import '@fontsource/ibm-plex-sans/latin-700.css';
 @import '@fontsource/ibm-plex-sans/latin-ext-400.css';
+@import '@fontsource/ibm-plex-sans/latin-ext-700.css';
+@import '@fontsource/ibm-plex-sans/latin-400-italic.css';
+@import '@fontsource/ibm-plex-sans/latin-700-italic.css';
+@import '@fontsource/ibm-plex-sans/latin-ext-400-italic.css';
+@import '@fontsource/ibm-plex-sans/latin-ext-700-italic.css';
 
 :root, [data-modo='claro'] {
   --fondo: #f4f8f8; --superficie: #ffffff; --borde: #77898b; --linea: #d5dfe0; --texto: #162e33;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { informeDesdeTabla } from './asistenteInforme'
 import type { Fila, Tabla } from './modelo'
-import { agregarGrupo, calcular, crearInforme, darFormato, desplegar, paginar, partir, quitarGrupo, type Elemento, type Fuente, type Informe, type Medir, type Pagina, type TipoSeccion } from './reporte'
+import { agregarGrupo, anchoUtil, calcular, crearInforme, darFormato, desplegar, paginar, partir, quitarGrupo, type Elemento, type Fuente, type Informe, type Medir, type Pagina, type TipoSeccion } from './reporte'
 
 const col = (nombre: string, tipo: Tabla['columnas'][0]['tipo'], referencia: string | null = null) => ({ nombre, tipo, obligatoria: false, clave: nombre === 'id', automatica: false, referencia })
 const ventas: Tabla = { nombre: 'ventas', columnas: [col('id', 'entero'), col('fecha', 'fecha'), col('cliente', 'entero', 'clientes'), col('zona', 'texto'), col('total', 'decimal')] }
@@ -131,5 +132,33 @@ describe('páginas', () => {
     const r = base()
     de(r, 'titulo').elementos.push(el('texto', { texto: 'Ventas' }))
     expect(paginar(desplegar(r, fuente([])), medir).map(textos)).toEqual([['Página 1 de 1', 'Ventas', '0']])
+  })
+})
+
+describe('informe a partir de una tabla', () => {
+  const col = (nombre: string, tipo: string, extra = {}) => ({ nombre, tipo, clave: false, automatica: false, obligatoria: false, unica: false, referencia: null, ...extra }) as never
+  const clientes = { nombre: 'clientes', columnas: [col('id', 'entero', { clave: true, automatica: true }), col('nombre', 'texto')] }
+  const ventas = { nombre: 'ventas', columnas: [col('id', 'entero', { clave: true, automatica: true }), col('fecha', 'fecha'), col('cliente', 'entero', { referencia: 'clientes' }), col('total', 'decimal')] }
+  const encargo = (papel: 'carta' | 'recibo') => ({ nombre: 'infVentas', titulo: 'Ventas', tabla: ventas, campos: ['fecha', 'cliente', 'total'], grupos: [{ campo: 'cliente', periodo: null }], totales: ['total'], papel, horizontal: false, acento: '#005961' })
+  it('alinea títulos y totales con su columna y lee la tabla relacionada', () => {
+    const i = informeDesdeTabla(encargo('carta'), [clientes, ventas])
+    const en = (t: string) => i.secciones.find((s) => s.tipo === t)!.elementos
+    const campo = en('detalle').find((e) => e.campo === 'total')!
+    const titulo = en('encabezado').find((e) => e.texto === 'Total')!
+    const total = en('pie_grupo').find((e) => e.tipo === 'total')!
+    expect([titulo.x, titulo.ancho, titulo.alineacion]).toEqual([campo.x, campo.ancho, 'derecha'])
+    expect([total.x, total.ancho, total.decimales]).toEqual([campo.x, campo.ancho, 2])
+    expect(i.grupos[0].relacion).toEqual({ tabla: 'clientes', mostrar: 'nombre' })
+    expect(en('detalle').some((e) => e.campo === 'cliente')).toBe(false)
+  })
+  it('nada se sale del papel, tampoco en un recibo', () => {
+    for (const papel of ['carta', 'recibo'] as const) {
+      const i = informeDesdeTabla(encargo(papel), [clientes, ventas])
+      for (const s of i.secciones) for (const e of s.elementos) {
+        expect(e.x + e.ancho, `${papel} ${s.tipo} ${e.texto ?? e.campo}`).toBeLessThanOrEqual(anchoUtil(i))
+        expect(e.y + e.alto).toBeLessThanOrEqual(s.alto)
+        expect(e.ancho).toBeGreaterThan(0)
+      }
+    }
   })
 })

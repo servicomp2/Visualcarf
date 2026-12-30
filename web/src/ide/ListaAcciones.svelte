@@ -6,6 +6,7 @@
   import EditorCondiciones from './EditorCondiciones.svelte'
   import { ide } from './estado.svelte'
   import ListaAcciones from './ListaAcciones.svelte'
+  import { MODOS } from './informes'
   import { ACCIONES, CLASES, ENTRADAS, OPERACIONES } from './logica'
   import SelectorDato from './SelectorDato.svelte'
 
@@ -41,6 +42,7 @@
     const control = controles(tipo)[0]?.id ?? ''
     switch (tipo) {
       case 'abrir': return { tipo, formulario: p.formularios.find((o) => o !== f)?.id ?? f.id }
+      case 'informe': return { tipo, informe: p.informes?.[0]?.id ?? '', modo: 'ver', filtro: sin() }
       case 'mensaje': return { tipo, texto: 'Listo', clase: 'informacion' }
       case 'notificar': return { tipo, texto: 'Listo', clase: 'exito' }
       case 'notificar_sistema': return { tipo, titulo: p.nombre, texto: 'Listo' }
@@ -105,6 +107,13 @@
           <select class="campo" aria-label="Formulario" value={a.formulario} onchange={(e) => en(i, { formulario: e.currentTarget.value })}>
             {#each p.formularios as o (o.id)}<option value={o.id}>{o.nombre}</option>{/each}
           </select>
+        {:else if a.tipo === 'informe'}
+          {const inf = $derived(p.informes?.find((q) => q.id === a.informe))}
+          <select class="campo" aria-label="Informe" value={a.informe} onchange={(e) => en(i, { informe: e.currentTarget.value, filtro: sin() })}>
+            {#each p.informes ?? [] as o (o.id)}<option value={o.id}>{o.nombre}</option>{:else}<option value="">No hay informes</option>{/each}
+          </select>
+          <select class="campo corto" aria-label="Qué se hace con el informe" value={a.modo} onchange={(e) => en(i, { modo: e.currentTarget.value })}>{#each MODOS as [k, t] (k)}<option value={k}>{t}</option>{/each}</select>
+          {#if inf?.tabla}<EditorCondiciones condiciones={a.filtro} tabla={inf.tabla} {bucles} alCambiar={(filtro) => en(i, { filtro })} />{/if}
         {:else if a.tipo === 'si' || a.tipo === 'mientras'}
           <EditorCondiciones condiciones={a.condiciones} {bucles} alCambiar={(condiciones) => en(i, { condiciones })} />
         {:else if a.tipo === 'repetir'}

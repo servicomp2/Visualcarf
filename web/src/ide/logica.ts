@@ -8,7 +8,7 @@ export const ACCIONES: [string, [Accion['tipo'], string][]][] = [
   ['Mensajes y datos', [['mensaje', 'Mostrar un mensaje'], ['notificar', 'Mostrar un aviso breve'], ['notificar_sistema', 'Notificación del sistema'], ['pedir', 'Pedir un dato']]],
   ['Errores', [['intentar', 'Intentar… si falla…'], ['marcar_error', 'Marcar un error en'], ['detener', 'Terminar aquí']]],
   ['Controles y variables', [['poner', 'Poner un valor en'], ['sumar', 'Sumar a'], ['calcular', 'Calcular'], ['mostrar', 'Mostrar'], ['ocultar', 'Ocultar'], ['activar', 'Activar'], ['desactivar', 'Desactivar'], ['enfocar', 'Llevar el cursor a']]],
-  ['Ventanas y tiempo', [['abrir', 'Abrir un formulario'], ['cerrar', 'Cerrar este formulario'], ['salir', 'Salir de la aplicación'], ['esperar', 'Esperar']]],
+  ['Ventanas y tiempo', [['abrir', 'Abrir un formulario'], ['informe', 'Abrir o imprimir un informe'], ['cerrar', 'Cerrar este formulario'], ['salir', 'Salir de la aplicación'], ['esperar', 'Esperar']]],
 ]
 export const CLASES: [Clase, string][] = [['informacion', 'Información'], ['exito', 'Correcto'], ['aviso', 'Advertencia'], ['error', 'Error']]
 export const ENTRADAS: [Entrada, string][] = [['texto', 'Texto'], ['parrafo', 'Texto largo'], ['numero', 'Número'], ['fecha', 'Fecha'], ['lista', 'Elegir de una lista'], ['contrasena', 'Contraseña']]

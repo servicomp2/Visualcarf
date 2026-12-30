@@ -294,6 +294,7 @@
                         "ultimo",
                         "refrescar",
                         "abrir",
+                        "informe",
                         "mostrar",
                         "ocultar",
                         "activar",
@@ -579,6 +580,7 @@
                               "ultimo",
                               "refrescar",
                               "abrir",
+                              "informe",
                               "mostrar",
                               "ocultar",
                               "activar",
@@ -1011,6 +1013,7 @@
                         "ultimo",
                         "refrescar",
                         "abrir",
+                        "informe",
                         "mostrar",
                         "ocultar",
                         "activar",
@@ -1254,6 +1257,89 @@
               "aviso_vacio",
               "aviso_invalido",
               "reglas"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "crear_informe"
+                ]
+              },
+              "nombre": {
+                "type": "string"
+              },
+              "titulo": {
+                "type": "string"
+              },
+              "tabla": {
+                "type": "string"
+              },
+              "campos": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "grupos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "campo": {
+                      "type": "string"
+                    },
+                    "periodo": {
+                      "type": "string",
+                      "enum": [
+                        "",
+                        "dia",
+                        "mes",
+                        "anio"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "campo",
+                    "periodo"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "totales": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Campos numéricos que se suman"
+              },
+              "papel": {
+                "type": "string",
+                "enum": [
+                  "a4",
+                  "carta",
+                  "oficio",
+                  "a5",
+                  "recibo"
+                ]
+              },
+              "horizontal": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "op",
+              "nombre",
+              "titulo",
+              "tabla",
+              "campos",
+              "grupos",
+              "totales",
+              "papel",
+              "horizontal"
             ],
             "additionalProperties": false
           },

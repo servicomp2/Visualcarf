@@ -156,6 +156,7 @@ fn main() {
         Err(e) => (Value::Null, None, Some(e)),
     };
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Abierta::default())
         .manage(ventanas::Abiertas::default())
         .invoke_handler(tauri::generate_handler![
@@ -165,6 +166,7 @@ fn main() {
             notificaciones::app_notificar,
             ventanas::ventana_inicial,
             ventanas::ventana_abrir,
+            ventanas::ventana_informe,
             ventanas::ventana_ajustar,
             ventanas::app_salir,
             vcarf_puente::ordenes::datos_esquema,
@@ -175,6 +177,8 @@ fn main() {
             vcarf_puente::ordenes::datos_insertar,
             vcarf_puente::ordenes::datos_actualizar,
             vcarf_puente::ordenes::datos_eliminar,
+            vcarf_puente::informes::informe_guardar,
+            vcarf_puente::informes::informe_imprimir,
         ])
         .setup(move |app| {
             let mut proyecto = proyecto;

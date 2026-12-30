@@ -1,6 +1,8 @@
 // Formato del proyecto. Lo comparten el IDE y el motor de aplicaciones.
 
+import type { FormatoArchivo } from './exportar'
 import medidas from './medidas.json'
+import type { Informe } from './reporte'
 
 export type Tipo = 'texto' | 'texto_largo' | 'entero' | 'decimal' | 'booleano' | 'fecha' | 'fecha_hora' | 'otro'
 export type Valor = string | number | boolean | null
@@ -67,6 +69,8 @@ export type Accion =
   | { tipo: 'sumar'; control: Dato; valor: string }
   | { tipo: 'refrescar' }
   | { tipo: 'abrir'; formulario: string }
+  /** Las condiciones se suman a las del informe; `control` es un campo de su tabla. */
+  | { tipo: 'informe'; informe: string; modo: ModoInforme; filtro: Condiciones }
   | { tipo: 'validar' }
   | { tipo: 'enfocar'; control: string }
   | { tipo: 'marcar_error'; control: string; texto: string }
@@ -88,6 +92,9 @@ export type Accion =
   | { tipo: 'romper' }
   | { tipo: 'continuar' }
   | { tipo: 'detener' }
+
+/** Verlo, imprimirlo o guardarlo directamente en un formato. */
+export type ModoInforme = 'ver' | 'imprimir' | FormatoArchivo
 
 /** Identificador de un control o, si empieza por «@», una variable del formulario. */
 export type Dato = string
@@ -318,6 +325,7 @@ export interface Proyecto {
   /** Lista lateral con los formularios del menú. */
   navegacion?: 'lateral' | 'ninguna'
   formularios: Formulario[]
+  informes?: Informe[]
   /** Copia de las tablas, para crear la base local en cada equipo. */
   esquema?: Tabla[]
 }

@@ -6,7 +6,8 @@
   import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
   import Dialogo from '../nucleo/Dialogo.svelte'
-  import { altoBarras, MOTORES, ventanaDe, type Fila, type Formulario, type Proyecto, type Servidor, type Tabla } from '../nucleo/modelo'
+  import { altoBarras, type Condiciones, type ModoInforme, MOTORES, ventanaDe, type Fila, type Formulario, type Proyecto, type Servidor, type Tabla } from '../nucleo/modelo'
+  import VistaInforme from '../nucleo/VistaInforme.svelte'
   import FormularioVivo from './FormularioVivo.svelte'
 
   interface Abierto {
@@ -30,7 +31,14 @@
   let refresco = $state(0)
   let serie = 0
   /** Esta ventana es la de un formulario abierto desde otro. */
-  let secundaria = $state.raw<{ formulario: string; registro: Fila | null } | null>(null)
+  let secundaria = $state.raw<{ formulario: string; registro: Fila | null; informe?: undefined } | { informe: string; condiciones: Condiciones; modo: ModoInforme } | null>(null)
+  /** Esta ventana es la vista previa de un informe. */
+  const vista = $derived.by(() => {
+    const v = secundaria
+    const informe = v?.informe && proyecto?.informes?.find((i) => i.id === v.informe)
+    return v?.informe && informe ? { ...v, informe } : null
+  })
+  const deFormulario = $derived(secundaria && !secundaria.informe ? secundaria as { formulario: string; registro: Fila | null } : null)
   const ventana = getCurrentWindow()
 
   listen<string>('datos-cambiados', (e) => {
@@ -70,7 +78,8 @@
 
   async function entrar(conDatos: boolean) {
     if (conDatos) tablas = await datos.esquema()
-    const inicio = secundaria?.formulario ?? proyecto!.inicio
+    if (secundaria?.informe) return
+    const inicio = deFormulario?.formulario ?? proyecto!.inicio
     actual = proyecto!.formularios.find((f) => f.id === inicio) ?? menu[0] ?? proyecto!.formularios[0] ?? null
   }
 
@@ -147,6 +156,9 @@
       <button class="btn principal" disabled={conectando}>{conectando ? 'Conectando…' : 'Conectar'}</button>
     </form>
   </main>
+{:else if vista}
+  <!-- Las tablas llegan después que la ventana. -->
+  {#if tablas.length}<VistaInforme informe={vista.informe} {tablas} condiciones={vista.condiciones} modo={vista.modo} acento={proyecto!.tema.acento} alCerrar={() => ventana.destroy()} />{/if}
 {:else if proyecto}
   <div class={['app', { 'con-menu': conNavegacion }]}>
     {#if conNavegacion}
@@ -160,7 +172,7 @@
     <main>
       {#if actual}
         {#key actual.id}
-          <FormularioVivo formulario={actual} {tablas} {refresco} registro={secundaria?.registro} alAbrir={abrir} alCerrar={cerrarActual}
+          <FormularioVivo formulario={actual} {tablas} {refresco} registro={deFormulario?.registro} alAbrir={abrir} alCerrar={cerrarActual}
             alCambiarDatos={avisarCambio} alEditar={(c) => (cambiosActual = c)} />
         {/key}
       {/if}

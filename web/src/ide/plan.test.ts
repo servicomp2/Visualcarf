@@ -56,6 +56,22 @@ describe('plan de la IA', () => {
     ]
     for (const [o, error] of malos) expect(() => comprobar(proyecto(), [], [...plan, o])).toThrow(error)
   })
+  it('crea informes y botones que los abren', () => {
+    const informe = (o: object) => ({ op: 'crear_informe', nombre: 'infVentas', titulo: 'Ventas', tabla: 'ventas', campos: ['cliente', 'fecha', 'total'], grupos: [{ campo: 'fecha', periodo: 'mes' }], totales: ['total'], papel: 'carta', horizontal: false, ...o }) as Operacion
+    const abrir = { tipo: 'informe', formulario: 'infVentas', control: '', texto: '', valor: 'pdf', condiciones: [{ dato: 'total', operador: 'mayor', valor: '0' }] } as AccionPlan
+    const p = comprobar(proyecto(), [], [...plan, informe({}), control({ nombre: 'btnInforme', y: 400, texto: 'Informe', acciones: [abrir] })])
+    const i = p.informes![0]
+    expect(p.formularios[4].controles[2].clic).toEqual([{ tipo: 'informe', informe: i.id, modo: 'pdf', filtro: { unir: 'todas', lista: [{ control: 'total', operador: 'mayor', valor: '0' }] } }])
+    expect(i.grupos).toMatchObject([{ campo: 'fecha', periodo: 'mes' }])
+    const t1 = tablaDe(plan[0] as never, [])
+    t1.columnas.push({ ...t1.columnas[1], nombre: 'correo' })
+    const tablas = [t1, tablaDe(plan[1] as never, [t1])]
+    expect(revisar(p, tablas)).toEqual([])
+    const ctx = JSON.stringify(contexto(p, tablas, null))
+    expect(ctx).toContain('"formulario":"infVentas"')
+    expect(() => comprobar(proyecto(), [], [...plan, informe({ totales: ['cliente'] })])).toThrow(/sumar/)
+    expect(() => comprobar(proyecto(), [], [...plan, informe({ campos: ['nada'] })])).toThrow(/no existe/)
+  })
   it('no envía datos de conexión', () => {
     const texto = JSON.stringify(contexto(comprobar(proyecto(), [], plan), [], 'frmPanel'))
     expect(texto).not.toMatch(/secreto|usuario_x/)

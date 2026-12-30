@@ -284,6 +284,7 @@
         case 'salir': return invoke('app_salir')
         case 'refrescar': return alCambiarDatos()
         case 'abrir': return alAbrir(a.formulario, null)
+        case 'informe': return invoke('ventana_informe', { informe: a.informe, condiciones: a.filtro, modo: a.modo })
         case 'mensaje': await avisar(a.titulo || f.titulo, a.texto, a.clase); return
         case 'notificar': return notar(a.texto, a.clase)
         // Si el escritorio no admite notificaciones, el aviso no se pierde.

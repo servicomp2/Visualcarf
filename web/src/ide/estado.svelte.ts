@@ -8,6 +8,8 @@ import {
   aArchivo, CATALOGO, colocar, conContenido, crearControl, crearFormulario, nombreLibre, nuevoId, PIEZAS,
   type Conexion, type Control, type Formulario, type Proyecto, type Tabla,
 } from '../nucleo/modelo'
+import { anchoUtil, citasDe, elementosDe, ordenarSecciones, type Elemento, type Informe, type Seccion } from '../nucleo/reporte'
+import { aTitulo, nombreInforme, piezaInforme } from './informes'
 import { paso } from './preferencias.svelte'
 import { aplicarAlProyecto, columnaDe, comprobar, tablaDe, type Operacion } from './plan'
 
@@ -16,8 +18,12 @@ export type Arrastre =
   | { que: 'control'; pieza: string }
   | { que: 'tabla'; tabla: string }
   | { que: 'campo'; tabla: string; campo: string }
+  /** En los informes: un elemento, un campo (o uno de su tabla relacionada) y un dato que se cita. */
+  | { que: 'elemento'; pieza: string }
+  | { que: 'dato'; campo: string; relacion?: string }
+  | { que: 'cita'; cita: string }
 
-export type Vista = { que: 'formulario'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | null
+export type Vista = { que: 'formulario'; id: string } | { que: 'informe'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | null
 
 class Estado {
   proyecto = $state<Proyecto | null>(null)
@@ -43,11 +49,23 @@ class Estado {
   #grupo = ''
   #hora = 0
   #copiados: Control[] = []
+  #copiadosInforme: { seccion: string; elemento: Elemento }[] = []
+  /** Sección elegida del informe, si no hay elementos elegidos. */
+  seccion = $state<number | null>(null)
+  /** El informe abierto se ve con sus datos y no en diseño. */
+  previa = $state(false)
+  /** Asistente de informes abierto, con la tabla propuesta. */
+  creandoInforme = $state<{ tabla?: string } | null>(null)
 
   formulario = $derived.by<Formulario | null>(() => {
     const v = this.vista
     return v?.que === 'formulario' ? (this.proyecto?.formularios.find((f) => f.id === v.id) ?? null) : null
   })
+  informe = $derived.by<Informe | null>(() => {
+    const v = this.vista
+    return v?.que === 'informe' ? (this.proyecto?.informes?.find((i) => i.id === v.id) ?? null) : null
+  })
+  elementos = $derived(this.informe ? elementosDe(this.informe).filter((e) => this.seleccion.includes(e.id)) : [])
   elegidos = $derived(this.formulario?.controles.filter((c) => this.seleccion.includes(c.id)) ?? [])
   pagina = (id: string) => this.paginas[id] ?? 0
   sucio = $derived(!!this.proyecto && JSON.stringify(this.proyecto) !== this.#guardado)
@@ -76,13 +94,14 @@ class Estado {
     this.proyecto = JSON.parse(de[de.length - 1])
     this.#grupo = ''
     this.seleccion = []
+    this.seccion = null
     this.#limpiarPestanas()
     return de.slice(0, -1)
   }
   /** Quita las pestañas de lo que ya no existe. */
   #limpiarPestanas() {
     const existe = (v: NonNullable<Vista>) =>
-      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
+      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'informe' ? this.proyecto?.informes?.some((i) => i.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
     this.abiertas = this.abiertas.filter(existe)
     if (this.vista && !existe(this.vista)) this.vista = this.abiertas.at(-1) ?? null
   }
@@ -277,12 +296,14 @@ class Estado {
       else continue
       await this.leerTablas()
     }
-    const antes = new Set(p.formularios.map((f) => f.id))
+    const antes = new Set([...p.formularios, ...(p.informes ?? [])].map((f) => f.id))
     this.cambiar(() => {
       for (const o of plan) aplicarAlProyecto(p, this.tablas, o)
     })
     const nuevo = p.formularios.findLast((f) => !antes.has(f.id) && f.enMenu)
+    const informe = p.informes?.findLast((i) => !antes.has(i.id))
     if (nuevo) this.mostrar({ que: 'formulario', id: nuevo.id })
+    else if (informe) this.mostrar({ que: 'informe', id: informe.id })
   }
 
   mostrar(v: Vista) {
@@ -295,6 +316,8 @@ class Estado {
     }
     this.vista = v
     this.seleccion = []
+    this.seccion = null
+    this.previa = false
   }
 
   cerrarPestana(v: NonNullable<Vista>) {
@@ -302,6 +325,246 @@ class Estado {
     const activa = JSON.stringify(this.vista) === JSON.stringify(v)
     this.abiertas.splice(i, 1)
     if (activa) this.mostrar(this.abiertas[Math.min(i, this.abiertas.length - 1)] ?? null)
+  }
+
+  // ---- Informes ----
+
+  anadirInforme(i: Informe) {
+    const p = this.proyecto!
+    this.cambiar(() => {
+      p.informes = [...(p.informes ?? []), i]
+      this.mostrar({ que: 'informe', id: i.id })
+    })
+  }
+  async eliminarInforme(i: Informe) {
+    const p = this.proyecto!
+    if (!(await preguntar('Eliminar informe', `Se eliminará «${i.nombre}». Puedes deshacerlo.`, 'Eliminar', true))) return
+    this.cambiar(() => {
+      p.informes = p.informes?.filter((o) => o.id !== i.id)
+      this.#limpiarPestanas()
+    })
+  }
+  duplicarInforme(i: Informe) {
+    const copia = structuredClone($state.snapshot(i)) as Informe
+    copia.id = nuevoId()
+    copia.nombre = nombreInforme(this.proyecto!, `${i.nombre}Copia`)
+    for (const e of elementosDe(copia)) e.id = nuevoId()
+    this.anadirInforme(copia)
+  }
+
+  elegirElementos(ids: string[]) {
+    this.seleccion = ids
+    this.seccion = null
+  }
+  elegirSeccion(i: number) {
+    this.seleccion = []
+    this.seccion = i
+  }
+  #seccionDe(id: string): Seccion {
+    return this.informe!.secciones.find((s) => s.elementos.some((e) => e.id === id))!
+  }
+
+  /** Tras arrastrarlos, cada elemento pasa a la sección sobre la que ha quedado. `tope` es dónde empieza cada una. */
+  recolocar(tope: number[]) {
+    const r = this.informe!
+    for (const e of [...this.elementos]) {
+      const de = r.secciones.findIndex((s) => s.elementos.some((q) => q.id === e.id))
+      const y = tope[de] + e.y
+      const centro = y + e.alto / 2
+      let a = tope.findLastIndex((t) => centro >= t)
+      if (a < 0) a = 0
+      const s = r.secciones[a]
+      if (a !== de) {
+        r.secciones[de].elementos = r.secciones[de].elementos.filter((q) => q.id !== e.id)
+        s.elementos.push(e)
+      }
+      const nuevo = s.elementos.find((q) => q.id === e.id)!
+      nuevo.y = Math.max(0, Math.round(y - tope[a]))
+      s.alto = Math.max(s.alto, nuevo.y + nuevo.alto)
+    }
+  }
+
+  soltarEnInforme(d: Arrastre, i: number, x: number, y: number) {
+    const r = this.informe!
+    const s = r.secciones[i]
+    const util = anchoUtil(r)
+    const n = Math.max(1, paso() / 2)
+    const origen = d.que === 'campo' ? d.tabla : ''
+    // Arrastrar una columna desde el explorador del proyecto equivale a tomarla de la lista de campos.
+    if (d.que === 'campo') {
+      if (r.tabla && r.tabla !== d.tabla) {
+        const por = this.tablas.find((t) => t.nombre === r.tabla)?.columnas.find((c) => c.referencia === origen)
+        if (!por) return notar(`«${d.tabla}» no está relacionada con «${r.tabla}», la tabla de este informe.`, 'error')
+        d = { que: 'dato', campo: por.nombre, relacion: d.campo }
+      } else d = { que: 'dato', campo: d.campo }
+    } else if (d.que === 'tabla') return notar('Arrastra los campos uno a uno, o crea un informe nuevo desde esa tabla.', 'informacion')
+    else if (d.que === 'control') return
+    const dato = d
+    const t = this.tablas.find((t) => t.nombre === (r.tabla ?? origen))
+    const col = dato.que === 'dato' ? t?.columnas.find((c) => c.nombre === dato.campo) : undefined
+    let extra: Partial<Elemento> & Pick<Elemento, 'tipo'>
+    let medida = { ancho: 140, alto: 20 }
+    let numerico = false
+    if (dato.que === 'elemento') {
+      const p = piezaInforme(dato.pieza)!
+      extra = structuredClone(p.extra)
+      medida = { ancho: p.ancho, alto: p.alto }
+    } else if (dato.que === 'cita') extra = { tipo: 'texto', texto: `{${dato.cita}}` }
+    else {
+      if (!t || !col) return
+      const relacion = dato.relacion && col.referencia ? { tabla: col.referencia, mostrar: dato.relacion } : undefined
+      const tipo = relacion ? this.tablas.find((o) => o.nombre === relacion.tabla)?.columnas.find((c) => c.nombre === relacion.mostrar)?.tipo : col.tipo
+      numerico = tipo === 'entero' || tipo === 'decimal'
+      extra = { tipo: 'campo', campo: col.nombre, ...(relacion && { relacion }), ...(tipo === 'decimal' && { formato: 'numero', decimales: 2 }), alineacion: numerico ? 'derecha' : 'izquierda' }
+      medida.ancho = tipo === 'texto' ? 180 : tipo === 'texto_largo' ? 240 : 100
+    }
+    this.cambiar(() => {
+      if (t && !r.tabla) r.tabla = t.nombre
+      const e: Elemento = { id: nuevoId(), ...medida, ...extra, x: 0, y: Math.max(0, Math.round(y / n) * n) }
+      e.ancho = Math.min(e.ancho, util)
+      e.x = Math.max(0, Math.min(util - e.ancho, Math.round(x / n) * n))
+      s.elementos.push(e)
+      s.alto = Math.max(s.alto, e.y + e.alto)
+      // Un campo en los detalles lleva su título en el encabezado de página, si hay sitio.
+      const cab = r.secciones.find((q) => q.tipo === 'encabezado')
+      if (dato.que === 'dato' && s.tipo === 'detalle' && cab?.visible) {
+        const libre = !cab.elementos.some((q) => q.tipo !== 'recuadro' && q.tipo !== 'linea' && q.x < e.x + e.ancho && e.x < q.x + q.ancho)
+        const otro = cab.elementos.find((q) => q.tipo === 'texto')
+        const alto = 20
+        if (libre) {
+          cab.elementos.push({
+            id: nuevoId(), tipo: 'texto', x: e.x, y: otro?.y ?? Math.max(0, cab.alto - alto - 4), ancho: e.ancho, alto, texto: aTitulo(dato.relacion ?? col!.nombre), negrita: true,
+            alineacion: numerico ? 'derecha' : 'izquierda', ...(otro?.color && { color: otro.color }), ...(otro?.tamano && { tamano: otro.tamano }),
+          })
+        }
+      }
+      this.elegirElementos([e.id])
+    })
+  }
+
+  get puedeTotalizar() {
+    const e = this.elementos[0]
+    const c = this.tablas.find((t) => t.nombre === this.informe?.tabla)?.columnas.find((c) => c.nombre === e?.campo)
+    return this.elementos.length === 1 && e.tipo === 'campo' && !e.relacion && !c?.referencia && !c?.clave && (c?.tipo === 'entero' || c?.tipo === 'decimal')
+  }
+  /** Suma el campo elegido en cada pie de grupo y en el del informe, debajo de su columna. */
+  totalizar() {
+    if (!this.puedeTotalizar) return
+    const r = this.informe!
+    const e = this.elementos[0]
+    this.cambiar(() => {
+      for (const s of r.secciones) {
+        if ((s.tipo !== 'pie_grupo' && s.tipo !== 'resumen') || s.elementos.some((q) => q.tipo === 'total' && q.campo === e.campo && q.x === e.x)) continue
+        const { id: _, ocultar: __, resaltes: ___, crece: ____, ...igual } = $state.snapshot(e) as Elemento
+        const hermano = s.elementos.find((q) => q.tipo === 'total')
+        const nuevo: Elemento = { ...igual, id: nuevoId(), tipo: 'total', calculo: 'sumar', negrita: true, y: hermano?.y ?? 6 }
+        s.elementos.push(nuevo)
+        s.alto = Math.max(s.alto, nuevo.y + nuevo.alto + 2)
+        s.visible = true
+      }
+    })
+    notar(r.grupos.length ? 'Totales añadidos en los grupos y al final' : 'Total añadido al final')
+  }
+  /** Un grupo nuevo empieza con su nombre en el encabezado. */
+  rotularGrupo(nivel: number) {
+    const r = this.informe!
+    r.secciones.find((s) => s.tipo === 'grupo' && s.nivel === nivel)?.elementos.push({ id: nuevoId(), tipo: 'texto', x: nivel * 12, y: 4, ancho: anchoUtil(r) - nivel * 12, alto: 22, texto: '{grupo}', negrita: true, tamano: 14 })
+    r.secciones = ordenarSecciones(r.secciones)
+  }
+  /** Al cambiar el nombre de un dato que se pide, lo cambia donde se usa. */
+  citarDeOtraForma(antes: string, ahora: string) {
+    const r = this.informe!
+    if (!citasDe(r).includes(antes)) return
+    const texto = (s: string) => s.replaceAll(`{${antes}}`, `{${ahora}}`)
+    const si = (k: { lista: { control: string; valor: string }[] } | undefined) => k?.lista.forEach((q) => {
+      if (q.control === antes) q.control = ahora
+      q.valor = texto(q.valor)
+    })
+    r.filtro.lista.forEach((q) => (q.valor = texto(q.valor)))
+    for (const s of r.secciones) si(s.ocultar)
+    for (const e of elementosDe(r)) {
+      for (const k of ['texto', 'a', 'b'] as const) if (e[k]) e[k] = texto(e[k])
+      si(e.ocultar)
+      e.resaltes?.forEach((q) => si(q.condiciones))
+    }
+  }
+
+  #quitarElementos() {
+    if (!this.elementos.length) return
+    const ids = new Set(this.seleccion)
+    this.cambiar(() => {
+      for (const s of this.informe!.secciones) s.elementos = s.elementos.filter((e) => !ids.has(e.id))
+    })
+    this.seleccion = []
+  }
+  #copiarElementos() {
+    if (!this.elementos.length) return
+    this.#copiadosInforme = this.elementos.map((e) => {
+      const s = this.#seccionDe(e.id)
+      return { seccion: `${s.tipo}${s.nivel ?? ''}`, elemento: $state.snapshot(e) as Elemento }
+    })
+  }
+  #pegarElementos() {
+    const r = this.informe!
+    if (!this.#copiadosInforme.length) return
+    const util = anchoUtil(r)
+    this.cambiar(() => {
+      const elegida = this.seccion === null ? undefined : r.secciones[this.seccion]
+      const nuevos = this.#copiadosInforme.map(({ seccion, elemento }) => {
+        const s = elegida ?? r.secciones.find((s) => `${s.tipo}${s.nivel ?? ''}` === seccion) ?? r.secciones.find((s) => s.tipo === 'detalle')!
+        const e: Elemento = { ...structuredClone(elemento), id: nuevoId(), y: elemento.y + (elegida ? 0 : 8) }
+        e.ancho = Math.min(e.ancho, util)
+        e.x = Math.min(util - e.ancho, elemento.x + (elegida ? 0 : 8))
+        s.elementos.push(e)
+        s.alto = Math.max(s.alto, e.y + e.alto)
+        return e.id
+      })
+      this.elegirElementos(nuevos)
+    })
+  }
+  #apilarElementos(donde: 'frente' | 'fondo') {
+    if (!this.elementos.length) return
+    const ids = new Set(this.seleccion)
+    this.cambiar(() => {
+      for (const s of this.informe!.secciones) {
+        const [si, no] = [s.elementos.filter((e) => ids.has(e.id)), s.elementos.filter((e) => !ids.has(e.id))]
+        if (si.length) s.elementos = donde === 'frente' ? [...no, ...si] : [...si, ...no]
+      }
+    })
+  }
+  /** En horizontal vale entre secciones; en vertical, solo dentro de la misma. */
+  #alinearElementos(como: Alinear) {
+    const [b, ...otros] = this.elementos
+    if (!otros.length) return
+    const enVertical = ['arriba', 'abajo', 'centro_v', 'repartir_v'].includes(como)
+    const mismos = enVertical ? this.elementos.filter((e) => this.#seccionDe(e.id) === this.#seccionDe(b.id)) : this.elementos
+    this.cambiar(() => {
+      if (como === 'repartir_h' || como === 'repartir_v') {
+        const [k, m] = como === 'repartir_h' ? (['x', 'ancho'] as const) : (['y', 'alto'] as const)
+        const o = [...mismos].sort((p, q) => p[k] - q[k])
+        if (o.length < 3) return
+        const hueco = (o.at(-1)![k] - o[0][k] - o.slice(0, -1).reduce((s, c) => s + c[m], 0)) / (o.length - 1)
+        let n = o[0][k] + o[0][m] + hueco
+        for (const c of o.slice(1, -1)) {
+          c[k] = Math.max(0, Math.round(n))
+          n += c[m] + hueco
+        }
+        return
+      }
+      for (const c of mismos) {
+        if (c === b) continue
+        const v = {
+          izquierda: { x: b.x }, derecha: { x: b.x + b.ancho - c.ancho }, centro_h: { x: Math.round(b.x + (b.ancho - c.ancho) / 2) },
+          arriba: { y: b.y }, abajo: { y: b.y + b.alto - c.alto }, centro_v: { y: Math.round(b.y + (b.alto - c.alto) / 2) },
+          ancho: { ancho: b.ancho }, alto: { alto: b.alto },
+        }[como]
+        Object.assign(c, v)
+        c.x = Math.max(0, Math.min(anchoUtil(this.informe!) - c.ancho, c.x))
+        c.y = Math.max(0, c.y)
+        const s = this.#seccionDe(c.id)
+        s.alto = Math.max(s.alto, c.y + c.alto)
+      }
+    })
   }
 
   // ---- Controles ----
@@ -327,6 +590,7 @@ class Estado {
       })
       return
     }
+    if (d.que !== 'tabla' && d.que !== 'campo') return
     const t = this.tablas.find((t) => t.nombre === d.tabla)
     if (!t) return
     if (f.tabla && f.tabla !== t.nombre) {
@@ -373,6 +637,7 @@ class Estado {
   }
 
   eliminarElegidos() {
+    if (this.informe) return this.#quitarElementos()
     const f = this.formulario
     if (!f || !this.seleccion.length) return
     const ids = conContenido(f, this.seleccion)
@@ -385,9 +650,10 @@ class Estado {
   }
 
   get hayCopiados() {
-    return this.#copiados.length > 0
+    return this.informe ? this.#copiadosInforme.length > 0 : this.#copiados.length > 0
   }
   copiar() {
+    if (this.informe) return this.#copiarElementos()
     const f = this.formulario
     if (!f || !this.seleccion.length) return
     const ids = conContenido(f, this.seleccion)
@@ -395,6 +661,7 @@ class Estado {
   }
 
   pegar() {
+    if (this.informe) return this.#pegarElementos()
     const f = this.formulario
     if (!f || !this.#copiados.length) return
     this.cambiar(() => {
@@ -420,6 +687,7 @@ class Estado {
 
   /** Orden de dibujo, que también es el de tabulación. */
   apilar(donde: 'frente' | 'fondo') {
+    if (this.informe) return this.#apilarElementos(donde)
     const f = this.formulario
     if (!f || !this.elegidos.length) return
     this.cambiar(() => {
@@ -436,6 +704,7 @@ class Estado {
   }
 
   alinear(como: Alinear) {
+    if (this.informe) return this.#alinearElementos(como)
     const f = this.formulario!
     const l = this.elegidos.filter((c) => !CATALOGO[c.tipo].bandeja)
     const [b, ...otros] = l

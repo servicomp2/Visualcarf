@@ -4,9 +4,14 @@
   import Avisos from '../nucleo/Avisos.svelte'
   import BarraMenu from '../nucleo/BarraMenu.svelte'
   import { revisar } from '../nucleo/generador'
+  import { anchoUtil } from '../nucleo/reporte'
   import Icono from '../nucleo/Icono.svelte'
   import type { Opcion } from '../nucleo/ListaMenu.svelte'
   import { CATALOGO, MOTORES, PIEZAS } from '../nucleo/modelo'
+  import AsistenteInforme from './AsistenteInforme.svelte'
+  import CamposInforme from './CamposInforme.svelte'
+  import { piezaInforme } from './informes'
+  import LienzoInforme from './LienzoInforme.svelte'
   import AcercaDe from './AcercaDe.svelte'
   import Actualizacion from './Actualizacion.svelte'
   import { actualizar } from './actualizar.svelte'
@@ -25,6 +30,7 @@
   import Propiedades from './Propiedades.svelte'
 
   let lienzo = $state<Lienzo>()
+  let lienzoInforme = $state<LienzoInforme>()
   let dialogo = $state<'generar' | null>(null)
   let configurar = $state<Seccion | null>(null)
   let errores = $state(false)
@@ -34,6 +40,7 @@
 
   const p = $derived(ide.proyecto)
   const vista = $derived(ide.vista)
+  const conPropiedades = $derived(!!ide.formulario || (!!ide.informe && !ide.previa))
   const tabla = $derived(vista?.que === 'tabla' ? (ide.tablas.find((t) => t.nombre === vista.nombre) ?? null) : null)
   const ventana = getCurrentWindow()
   actualizar.iniciar()
@@ -81,7 +88,7 @@
   })
 
   function arrastrar(e: PointerEvent, dato: Arrastre) {
-    if (e.button !== 0 || !ide.formulario) return
+    if (e.button !== 0 || (!ide.formulario && (!ide.informe || ide.previa))) return
     const { clientX, clientY } = e
     const mover = (e: PointerEvent) => {
       if (ide.arrastre || Math.hypot(e.clientX - clientX, e.clientY - clientY) > 4) ide.arrastre = { dato, x: e.clientX, y: e.clientY }
@@ -90,7 +97,7 @@
       removeEventListener('pointermove', mover)
       removeEventListener('pointerup', fin)
       removeEventListener('pointercancel', fin)
-      if (ide.arrastre && e.type === 'pointerup') lienzo?.soltarEn(e.clientX, e.clientY)
+      if (ide.arrastre && e.type === 'pointerup') (ide.informe ? lienzoInforme : lienzo)?.soltarEn(e.clientX, e.clientY)
       ide.arrastre = null
     }
     addEventListener('pointermove', mover)
@@ -100,6 +107,15 @@
 
   /** Doble clic o Intro: lo coloca debajo de lo que ya hay. */
   function colocar(dato: Arrastre) {
+    const r = ide.informe
+    if (r && !ide.previa) {
+      const i = ide.seccion ?? r.secciones.findIndex((s) => s.tipo === 'detalle')
+      const l = r.secciones[i].elementos
+      const x = l.length ? Math.max(...l.map((e) => e.x + e.ancho)) + 8 : 0
+      // Sin sitio a la derecha, en una línea nueva debajo.
+      const cabe = x + 100 <= anchoUtil(r)
+      return ide.soltarEnInforme(dato, i, cabe ? x : 0, cabe ? Math.min(2, ...l.map((e) => e.y)) : Math.max(...l.map((e) => e.y + e.alto)) + 4)
+    }
     const f = ide.formulario
     if (!f) return
     const y = Math.max(0, ...f.controles.filter((c) => !CATALOGO[c.tipo].bandeja).map((c) => c.y + c.alto))
@@ -109,7 +125,7 @@
     while (n < Math.min(f.ancho, f.alto) - 48 && f.controles.some((c) => Math.abs(c.x - n) < 8 && Math.abs(c.y - n) < 8)) n += 16
     ide.soltar(dato, n, n)
   }
-  const rotulo = (d: Arrastre) => (d.que === 'control' ? PIEZAS.flatMap((g) => g.piezas).find((q) => q.id === d.pieza)!.nombre : d.que === 'tabla' ? d.tabla : d.campo)
+  const rotulo = (d: Arrastre) => (d.que === 'control' ? PIEZAS.flatMap((g) => g.piezas).find((q) => q.id === d.pieza)!.nombre : d.que === 'tabla' ? d.tabla : d.que === 'elemento' ? piezaInforme(d.pieza)!.nombre : d.que === 'cita' ? d.cita : d.que === 'dato' ? (d.relacion ?? d.campo) : d.campo)
 
   const ALINEAR: [Alinear, string, string][] = [
     ['izquierda', 'Alinear a la izquierda', 'alinear_izquierda'], ['centro_h', 'Centrar en horizontal', 'centrar_h'], ['derecha', 'Alinear a la derecha', 'alinear_derecha'],
@@ -126,10 +142,13 @@
     marcado?: boolean
   }
   const ordenes = $derived.by<Record<string, Orden>>(() => {
-    const f = !!ide.formulario
-    const uno = ide.elegidos.length > 0
+    const disena = !!ide.informe && !ide.previa
+    const f = !!ide.formulario || disena
+    const n = disena ? ide.elementos.length : ide.elegidos.length
+    const uno = n > 0
     return {
       formulario: { texto: 'Formulario nuevo', icono: 'formulario', atajo: 'Ctrl+N', hacer: () => ide.nuevoFormulario() },
+      informe: { texto: 'Informe nuevo', icono: 'reporte', hacer: () => (ide.creandoInforme = {}) },
       tabla: { texto: 'Tabla nueva', icono: 'tabla', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'tabla_nueva' }) },
       guardar: { texto: 'Guardar', icono: 'guardar', atajo: 'Ctrl+S', activo: ide.sucio, hacer: guardar },
       cerrar: { texto: 'Cerrar proyecto', icono: 'inicio', hacer: () => ide.cerrar() },
@@ -141,7 +160,7 @@
       pegar: { texto: 'Pegar', icono: 'pegar', atajo: 'Ctrl+V', activo: f, hacer: () => ide.pegar() },
       duplicar: { texto: 'Duplicar', atajo: 'Ctrl+D', activo: uno, hacer: () => (ide.copiar(), ide.pegar()) },
       eliminar: { texto: 'Eliminar', icono: 'eliminar', atajo: 'Supr', activo: uno, hacer: () => ide.eliminarElegidos() },
-      todo: { texto: 'Seleccionar todo', atajo: 'Ctrl+A', activo: f, hacer: () => (ide.seleccion = ide.formulario?.controles.map((c) => c.id) ?? []) },
+      todo: { texto: 'Seleccionar todo', atajo: 'Ctrl+A', activo: f, hacer: () => (ide.informe ? ide.elegirElementos(ide.informe.secciones.flatMap((s) => s.elementos.map((e) => e.id))) : (ide.seleccion = ide.formulario?.controles.map((c) => c.id) ?? [])) },
       herramientas: { texto: 'Caja de herramientas', marcado: pref.herramientas, hacer: () => (pref.herramientas = !pref.herramientas) },
       explorador: { texto: 'Explorador del proyecto', marcado: pref.explorador, hacer: () => (pref.explorador = !pref.explorador) },
       propiedades: { texto: 'Propiedades', atajo: 'F4', marcado: pref.propiedades, hacer: () => (pref.propiedades = !pref.propiedades) },
@@ -150,7 +169,7 @@
       cuadricula: { texto: 'Cuadrícula', icono: 'cuadricula', marcado: pref.mostrarCuadricula, hacer: () => (pref.mostrarCuadricula = !pref.mostrarCuadricula) },
       frente: { texto: 'Traer al frente', icono: 'al_frente', activo: uno, hacer: () => ide.apilar('frente') },
       fondo: { texto: 'Enviar al fondo', icono: 'al_fondo', activo: uno, hacer: () => ide.apilar('fondo') },
-      ...Object.fromEntries(ALINEAR.map(([k, texto, icono]) => [`al-${k}`, { texto, icono, activo: ide.elegidos.length > 1, hacer: () => ide.alinear(k) }])),
+      ...Object.fromEntries(ALINEAR.map(([k, texto, icono]) => [`al-${k}`, { texto, icono, activo: n > 1, hacer: () => ide.alinear(k) }])),
       aplicacion: { texto: 'Propiedades de la aplicación', icono: 'propiedades', hacer: () => (configurar = 'aplicacion') },
       conexion: { texto: 'Conexión con la base de datos', icono: 'base', hacer: () => (configurar = 'conexion') },
       ejecutar: { texto: 'Ejecutar', icono: 'ejecutar', atajo: 'F5', activo: !ocupado, hacer: ejecutar },
@@ -162,7 +181,7 @@
     }
   })
   const MENUS: [string, string[]][] = [
-    ['Archivo', ['formulario', 'tabla', '-', 'guardar', 'cerrar', '-', 'salir']],
+    ['Archivo', ['formulario', 'informe', 'tabla', '-', 'guardar', 'cerrar', '-', 'salir']],
     ['Editar', ['deshacer', 'rehacer', '-', 'cortar', 'copiar', 'pegar', 'duplicar', 'eliminar', '-', 'todo']],
     ['Ver', ['herramientas', 'explorador', 'propiedades', 'errores', 'asistente', '-', 'cuadricula']],
     ['Formato', [...ALINEAR.slice(0, 6).map(([k]) => `al-${k}`), '-', 'al-ancho', 'al-alto', '-', 'al-repartir_h', 'al-repartir_v', '-', 'frente', 'fondo']],
@@ -175,24 +194,26 @@
     id: texto, texto, activo: true,
     hijos: l.map((k, i) => (k === '-' ? { id: `s${i}`, texto: '-', activo: true } : { id: k, activo: true, ...ordenes[k] })),
   })))
-  const BARRA = ['formulario', 'tabla', 'guardar', '-', 'cortar', 'copiar', 'pegar', '-', 'deshacer', 'rehacer', '-', '*ejecutar', 'detener', '*generar', '-', ...ALINEAR.map(([k]) => `al-${k}`), '-', 'frente', 'fondo']
+  const BARRA = ['formulario', 'informe', 'tabla', 'guardar', '-', 'cortar', 'copiar', 'pegar', '-', 'deshacer', 'rehacer', '-', '*ejecutar', 'detener', '*generar', '-', ...ALINEAR.map(([k]) => `al-${k}`), '-', 'frente', 'fondo']
 
   const avisosProyecto = $derived(errores && p ? revisar(p, ide.tablas) : [])
   /** «frmClientes.btnNuevo: …» lleva a ese control. */
   function irAlError(t: string) {
     const [, form, control] = /^([^.:\s]+)(?:\.([^:\s]+))?/.exec(t) ?? []
+    const i = p!.informes?.find((i) => i.nombre === form)
+    if (i) return ide.mostrar({ que: 'informe', id: i.id })
     const f = p!.formularios.find((f) => f.nombre === form)
     if (!f) return
     ide.mostrar({ que: 'formulario', id: f.id })
     const c = f.controles.find((c) => c.nombre === control)
     if (c) ide.seleccion = [c.id]
   }
-  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : 'Tabla nueva')
+  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'informe' ? (p!.informes?.find((i) => i.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : 'Tabla nueva')
   const clave = (v: Vista) => JSON.stringify(v)
 
   function tecla(e: KeyboardEvent) {
     if (e.key === 'F5') e.preventDefault()
-    if (!p || dialogo || configurar || acerca || ide.editandoMenu) return
+    if (!p || dialogo || configurar || acerca || ide.editandoMenu || ide.creandoInforme) return
     const hacer = (k: string) => {
       e.preventDefault()
       if (ordenes[k].activo !== false) ordenes[k].hacer()
@@ -251,8 +272,8 @@
     <div class="cuerpo">
       {#if pref.herramientas}
         <aside class="izquierda">
-          {@render panel('Caja de herramientas', () => (pref.herramientas = false))}
-          <div class="contenido"><Herramientas alArrastrar={arrastrar} alColocar={colocar} /></div>
+          {@render panel(ide.informe ? 'Campos' : 'Caja de herramientas', () => (pref.herramientas = false))}
+          <div class="contenido">{#if ide.informe}<CamposInforme alArrastrar={arrastrar} alColocar={colocar} />{:else}<Herramientas alArrastrar={arrastrar} alColocar={colocar} />{/if}</div>
         </aside>
       {/if}
 
@@ -262,7 +283,7 @@
             {#each ide.abiertas as v (clave(v))}
               <div class={['documento', { activo: clave(v) === clave(vista) }]}>
                 <button role="tab" aria-selected={clave(v) === clave(vista)} onclick={() => ide.mostrar(v)} onauxclick={(e) => { if (e.button === 1) ide.cerrarPestana(v) }}>
-                  <Icono nombre={v.que === 'formulario' ? 'formulario' : 'tabla'} medida={14} />{nombreVista(v)}
+                  <Icono nombre={v.que === 'formulario' ? 'formulario' : v.que === 'informe' ? 'reporte' : 'tabla'} medida={14} />{nombreVista(v)}
                 </button>
                 <button class="equis" aria-label="Cerrar {nombreVista(v)}" onclick={() => ide.cerrarPestana(v)}><Icono nombre="cerrar" medida={10} /></button>
               </div>
@@ -272,6 +293,8 @@
         <main>
           {#if ide.formulario}
             {#key ide.formulario.id}<Lienzo bind:this={lienzo} />{/key}
+          {:else if ide.informe}
+            {#key ide.informe.id}<LienzoInforme bind:this={lienzoInforme} />{/key}
           {:else if vista?.que === 'tabla_nueva'}
             <EditorTabla tabla={null} />
           {:else if tabla}
@@ -297,12 +320,12 @@
         {/if}
       </div>
 
-      {#if pref.explorador || (pref.propiedades && ide.formulario)}
+      {#if pref.explorador || (pref.propiedades && conPropiedades)}
         <aside class="derecha">
           {#if pref.explorador}
             <section class="explora">{@render panel('Explorador del proyecto', () => (pref.explorador = false))}<div class="contenido"><Explorador alArrastrar={arrastrar} alColocar={colocar} alConfigurar={(q) => (configurar = q)} /></div></section>
           {/if}
-          {#if pref.propiedades && ide.formulario}
+          {#if pref.propiedades && conPropiedades}
             <section class="props">{@render panel('Propiedades', () => (pref.propiedades = false))}<div class="contenido"><Propiedades /></div></section>
           {/if}
         </aside>
@@ -314,7 +337,10 @@
       <span>{ide.probando ? 'Aplicación en marcha' : ide.sucio ? 'Cambios sin guardar' : 'Listo'}</span>
       <button onclick={() => (configurar = 'conexion')}>{p.conexion ? MOTORES[p.conexion.motor].nombre : 'Sin base de datos'}: {ide.conectado ? 'conectado' : 'sin conexión'}</button>
       <span class="hueco"></span>
-      {#if ide.elegidos.length > 1}<span>{ide.elegidos.length} controles</span>
+      {#if ide.informe}
+        {#if ide.elementos.length === 1}{const e = $derived(ide.elementos[0])}<span>X {e.x}  Y {e.y}</span><span>{e.ancho} × {e.alto}</span>
+        {:else if ide.elementos.length}<span>{ide.elementos.length} elementos</span>{:else}<span>Informe</span>{/if}
+      {:else if ide.elegidos.length > 1}<span>{ide.elegidos.length} controles</span>
       {:else if ide.elegidos.length && !CATALOGO[ide.elegidos[0].tipo].bandeja}
         {const c = $derived(ide.elegidos[0])}<span>X {c.x}  Y {c.y}</span><span>{c.ancho} × {c.alto}</span>
       {:else if ide.formulario}<span>Formulario: {ide.formulario.ancho} × {ide.formulario.alto}</span>{/if}
@@ -322,6 +348,7 @@
   </div>
   {#if ide.arrastre}<div class="fantasma" style="left:{ide.arrastre.x + 12}px;top:{ide.arrastre.y + 12}px">{rotulo(ide.arrastre.dato)}</div>{/if}
 
+  {#if ide.creandoInforme}<AsistenteInforme tabla={ide.creandoInforme.tabla} alCerrar={() => (ide.creandoInforme = null)} />{/if}
   {#if dialogo === 'generar'}<Generar alCerrar={() => (dialogo = null)} />{/if}
   {#if ide.editandoMenu}
     {const c = $derived(ide.formulario?.controles.find((c) => c.id === ide.editandoMenu))}

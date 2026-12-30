@@ -277,6 +277,8 @@ fn main() {
             vcarf_puente::ordenes::datos_insertar,
             vcarf_puente::ordenes::datos_actualizar,
             vcarf_puente::ordenes::datos_eliminar,
+            vcarf_puente::informes::informe_guardar,
+            vcarf_puente::informes::informe_imprimir,
             vcarf_puente::ordenes::tabla_crear,
             vcarf_puente::ordenes::tabla_eliminar,
             vcarf_puente::ordenes::columna_agregar,

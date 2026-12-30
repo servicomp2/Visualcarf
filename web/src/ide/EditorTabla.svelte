@@ -150,6 +150,7 @@
       <h2><Icono nombre="tabla" medida={20} /> {tabla.nombre}</h2>
       <button class="btn peligro" onclick={eliminar} disabled={ocupado}>Eliminar tabla</button>
       <button class="btn principal" onclick={() => ide.generar(tabla!)} disabled={ocupado}><Icono nombre="formulario" />Generar pantallas</button>
+      <button class="btn" onclick={() => (ide.creandoInforme = { tabla: tabla!.nombre })} disabled={ocupado}><Icono nombre="reporte" />Crear informe</button>
     </header>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <form onsubmit={agregar}>

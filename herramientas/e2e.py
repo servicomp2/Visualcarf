@@ -24,7 +24,7 @@ class Navegador:
         env.pop("WAYLAND_DISPLAY", None)
         driver = os.environ.get("VCARF_WEBDRIVER") or shutil.which("WebKitWebDriver")
         assert driver, "Falta WebKitWebDriver"
-        self.proceso = subprocess.Popen([driver, f"--port={self.puerto}"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proceso = subprocess.Popen([driver, f"--port={self.puerto}"], env=env, stdout=subprocess.DEVNULL, stderr=None if os.environ.get("VCARF_VER") else subprocess.DEVNULL)
         self.base = f"http://127.0.0.1:{self.puerto}"
         for _ in range(50):
             try:
