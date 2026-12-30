@@ -3,12 +3,15 @@
 # la recibe sola.
 # Uso: herramientas/publicar.sh parche|menor|mayor|actual   (actual: la versión que ya indica Cargo.toml)
 #   --sin-subir  deja todo listo en salida/publicacion, sin crear la versión en Git ni enviar nada
+#   --preparada  envía lo que dejó --sin-subir, sin compilar otra vez, si el programa no ha cambiado desde entonces
 set -euo pipefail
 cd "$(dirname "$0")/.."
 clave=claves/actualizaciones.key
 export TMPDIR=$PWD/target/tmp # /tmp suele estar en la memoria y los paquetes ocupan mucho
 mkdir -p "$TMPDIR"
 subir=1; [ "${2:-}" = --sin-subir ] && subir=
+preparada=; [ "${2:-}" = --preparada ] && preparada=1
+listo=salida/publicacion
 fallo() { echo "$*" >&2; exit 1; }
 
 [ -f $clave ] || fallo "Falta $clave. Sin esa clave las copias instaladas rechazan la actualización."
@@ -32,6 +35,12 @@ sed -i "0,/^version = .*/s//version = \"$version\"/" Cargo.toml
 sed -i "s/^## Sin publicar$/## Sin publicar\n\n## $version ($(date +%F))/" CAMBIOS.md
 cargo metadata --format-version 1 >/dev/null # pone la versión nueva en Cargo.lock
 
+if [ -n "$preparada" ]; then
+  grep -q "\"version\": \"$version\"" $listo/paquetes/latest.json || fallo "En $listo no está la versión $version."
+  [ "$notas" = "$(cat $listo/notas.md)" ] || fallo "CAMBIOS.md ha cambiado desde que se prepararon los paquetes."
+  cambios=$(git diff --name-only "$(cat $listo/origen)" HEAD -- . ':!*.md' ':!herramientas' ':!.github')
+  [ -z "$cambios" ] || fallo "El programa ha cambiado desde que se prepararon los paquetes: $cambios"
+else
 echo "== VisualCarf $version: motores y pruebas"
 herramientas/motores.sh
 herramientas/terceros.py
@@ -44,15 +53,14 @@ TAREAS=2 herramientas/instaladores.sh windows & y=$!
 wait $x; wait $y
 
 echo "== Firma"
-listo=salida/publicacion
 rm -rf $listo; mkdir -p $listo/paquetes $listo/.github/workflows
 deb=VisualCarf_${version}_amd64.deb; exe=VisualCarf_${version}_x64-setup.exe
 for f in "$deb" "$exe"; do
   cp "salida/$f" $listo/paquetes/
   cargo tauri signer sign -f $clave -p "" --app-version "$version" "$listo/paquetes/$f" >/dev/null
 done
-cp .github/workflows/publicar.yml $listo/.github/workflows/
 printf '%s\n' "$notas" > $listo/notas.md
+git rev-parse HEAD > $listo/origen
 python3 - "$version" $listo "$deb" "$exe" <<'P'
 import datetime, json, sys
 from pathlib import Path
@@ -68,6 +76,8 @@ def ficha(f):
     "pub_date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "platforms": {"linux-x86_64-deb": ficha(deb), "windows-x86_64-nsis": ficha(exe)}}, indent=2, ensure_ascii=False))
 P
+fi
+cp .github/workflows/publicar.yml $listo/.github/workflows/
 ls -l $listo/paquetes
 [ -n "$subir" ] || { echo "Listo en $listo, sin subir."; exit 0; }
 

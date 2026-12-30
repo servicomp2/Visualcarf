@@ -6,6 +6,9 @@ on:
     branches: ['publicacion/v*']
 permissions:
   contents: write
+# De una en una, para que las versiones no se adelanten.
+concurrency:
+  group: publicar
 jobs:
   publicar:
     runs-on: ubuntu-latest
@@ -18,5 +21,8 @@ jobs:
         run: |
           version=${RAMA#publicacion/}
           [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release create "$version" --verify-tag --title "VisualCarf ${version#v}" --notes-file notas.md paquetes/*
+          # Una versión que llega tarde no pasa por delante de otra más nueva.
+          mayor=$( (gh release list --limit 100 --json tagName --jq '.[].tagName'; echo "$version") | sort -V | tail -1)
+          ultima=$([ "$mayor" = "$version" ] && echo true || echo false)
+          gh release create "$version" --latest=$ultima --verify-tag --title "VisualCarf ${version#v}" --notes-file notas.md paquetes/*
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$RAMA"

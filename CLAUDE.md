@@ -27,7 +27,8 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
 - `herramientas/instaladores.sh linux|windows`: después de `motores.sh`.
 - `xvfb-run -a -s "-screen 0 1440x900x24" herramientas/e2e_actualizar.py [capturas]`: actualización completa, de 0.0.1 a 0.0.2.
 - `herramientas/publicar.sh parche|menor|mayor`: publica en GitHub (`servicomp2/Visualcarf`) y llega a todos los instalados.
-  Solo cuando el usuario lo pida. Con `--sin-subir` solo prepara los archivos.
+  Solo cuando el usuario lo pida. Con `--sin-subir` solo prepara los archivos; después, `--preparada` envía esos
+  mismos sin compilar de nuevo.
 
 ## Versiones
 - El número está únicamente en `Cargo.toml` y lo cambia `publicar.sh`.
