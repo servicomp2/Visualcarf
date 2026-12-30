@@ -75,7 +75,8 @@ junto con su número de versión, de modo que ni un archivo alterado ni una vers
 clave privada solo está en el equipo del autor: por eso se compila y firma ahí, y GitHub Actions solo publica
 (`.github/workflows/publicar.yml`). Es distinto del certificado de Windows, que no hay.
 
-**Dos licencias.** AGPL-3.0 para el IDE y Apache 2.0 para lo que acaba dentro de las aplicaciones creadas. El autor, dueño
+**Dos licencias.** PolyForm Shield 1.0.0 para el IDE (uso gratuito, sin venderlo ni hacerle
+competencia) y Apache 2.0 para lo que acaba dentro de las aplicaciones creadas. El autor, dueño
 del código, puede ofrecer además una versión de suscripción; para incluir en ella aportes ajenos necesita el permiso de
 quien los hizo.
 

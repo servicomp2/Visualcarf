@@ -40,5 +40,6 @@ herramientas/publicar.sh parche          # publica la versión siguiente (solo e
 ```
 
 ## Autor y licencia
-Cesar Augusto Rojas Fuenmayor. El IDE es código abierto con licencia AGPL-3.0; lo que va dentro de las aplicaciones que
-creas, con Apache 2.0. Detalle en [LICENCIAS.md](LICENCIAS.md).
+Cesar Augusto Rojas Fuenmayor. VisualCarf es de uso gratuito, también en empresas, con la licencia
+[PolyForm Shield 1.0.0](LICENSE): no se puede vender ni usar para hacerle competencia sin permiso del autor. Las aplicaciones
+que creas son tuyas y puedes venderlas. Detalle en [LICENCIAS.md](LICENCIAS.md).

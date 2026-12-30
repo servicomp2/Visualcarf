@@ -21,7 +21,7 @@
       <dt>Autor</dt><dd>{actualizar.autor}</dd>
       <dt>Licencia</dt>
       <dd>
-        <button class="enlace" onclick={() => abrir('licencia')}>AGPL-3.0, código abierto</button>
+        <button class="enlace" onclick={() => abrir('licencia')}>PolyForm Shield 1.0.0: uso gratuito, sin reventa</button>
         <p>Las aplicaciones que crees son tuyas y puedes venderlas.</p>
       </dd>
       <dt>Repositorio</dt><dd><button class="enlace" onclick={() => abrir('repositorio')}>{actualizar.repositorio.replace('https://', '')}</button></dd>

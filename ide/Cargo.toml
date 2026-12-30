@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 repository.workspace = true
-license = "AGPL-3.0-only"
+license-file = "../LICENSE"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
