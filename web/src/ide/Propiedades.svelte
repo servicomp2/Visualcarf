@@ -2,11 +2,13 @@
   import { relacionDe } from '../nucleo/generador'
   import Icono from '../nucleo/Icono.svelte'
   import { aTitulo, CATALOGO, type Control, type Formulario } from '../nucleo/modelo'
+  import { renombrarEnTextos } from '../nucleo/acciones'
   import Acciones from './Acciones.svelte'
   import { ide } from './estado.svelte'
   import { eventosControl, eventosFormulario, filasControl, filasFormulario, type Fila } from './filas'
   import { elegirIcono, elegirImagen } from './imagen'
   import { pref } from './preferencias.svelte'
+  import Reglas from './Reglas.svelte'
   import SelectorIcono from './SelectorIcono.svelte'
 
   const p = $derived(ide.proyecto!)
@@ -23,11 +25,11 @@
     const [base, ...otras] = ide.elegidos.map(de)
     if (!otras.length) return base
     // Con varios elegidos, solo lo que todos comparten y tiene sentido igualar.
-    return base.filter((x) => !['nombre', 'orden', 'columnas', 'elementos'].includes(x.id) && otras.every((l) => l.some((y) => y.id === x.id)))
+    return base.filter((x) => !['nombre', 'orden', 'columnas', 'elementos', 'reglas'].includes(x.id) && otras.every((l) => l.some((y) => y.id === x.id)))
   })
   const grupos = $derived.by(() => {
     if (pref.orden === 'alfabetico') return [['', [...filas].sort((a, b) => a.nombre.localeCompare(b.nombre))]] as [string, Fila<any>[]][]
-    const orden = ['Contenido', 'Ventana', 'Datos', 'Formato', 'Apariencia', 'Comportamiento', 'Diseño', 'Eventos']
+    const orden = ['Contenido', 'Ventana', 'Datos', 'Formato', 'Validación', 'Apariencia', 'Comportamiento', 'Diseño', 'Eventos']
     return orden.map((c) => [c, filas.filter((x) => x.cat === c)] as [string, Fila<any>[]]).filter(([, l]) => l.length)
   })
   let cerrados = $state<string[]>([])
@@ -46,7 +48,12 @@
     errorNombre = !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(n)
       ? 'Usa letras y números, sin espacios.'
       : otros.some((o) => o !== primero && o.nombre.toLowerCase() === n.toLowerCase()) ? 'Ese nombre ya está en uso.' : ''
-    if (!errorNombre) ide.cambiar(() => (primero.nombre = n))
+    if (!errorNombre)
+      ide.cambiar(() => {
+        // Las acciones citan los controles por su nombre: {txtNombre}.
+        if (ide.elegidos.length) renombrarEnTextos(f, primero.nombre, n)
+        primero.nombre = n
+      })
   }
   $effect(() => {
     void primero.id
@@ -162,7 +169,9 @@
                 {/each}
               </div>
             {:else if x.tipo === 'acciones'}
-              <Acciones acciones={v} alCambiar={(a) => poner(x, a)} />
+              <Acciones acciones={v} titulo="{(primero as Control).nombre}: {x.nombre.toLowerCase()}" alCambiar={(a) => poner(x, a)} />
+            {:else if x.tipo === 'reglas'}
+              <Reglas control={primero} reglas={v} alCambiar={(l) => poner(x, l)} />
             {/if}
           </div>
         {/each}
@@ -199,9 +208,10 @@
   .color input.sin { opacity: 0.4; }
   .color button, .imagen button:not(.btn) { flex: none; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
   .imagen img { width: 22px; height: 22px; margin-left: 5px; object-fit: contain; }
-  .fila.columnas, .fila.acciones, .fila.anclas { grid-template-columns: 1fr; }
-  .fila.columnas > label, .fila.acciones > label, .fila.anclas > label { border-right: 0; }
+  .fila.columnas, .fila.acciones, .fila.reglas, .fila.anclas { grid-template-columns: 1fr; }
+  .fila.columnas > label, .fila.acciones > label, .fila.reglas > label, .fila.anclas > label { border-right: 0; }
   .fila.acciones > label { font-weight: 500; }
+  .fila.reglas > :global(.reglas) { padding: 4px 8px 8px; }
   .columnas > div { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 8px 0 22px; }
   div.anclas:not(.fila) { position: relative; width: 132px; height: 92px; margin: 2px auto 10px; border: 1px solid var(--borde); border-radius: 3px; background: var(--fondo); }
   .centro { position: absolute; inset: 32px 44px; border: 1px solid var(--borde); background: var(--superficie); }

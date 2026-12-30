@@ -18,6 +18,8 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
   `VCARF_PRUEBA_MARIADB` (`herramientas/servidores.sh` los crea). `VCARF_PARTE=ide|servidores` permite hacerlo a la vez.
 - `xvfb-run -a -s "-screen 0 1440x900x24" herramientas/e2e_controles.py [capturas]`: controles, menús y ventanas en el motor.
 
+- `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_logica.py [capturas]`: condiciones, bucles, validación, errores y
+  mensajes. `VCARF_PARTE=app|editor` permite hacer las dos partes a la vez.
 - `xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_ia.py [capturas] [--codex]`: asistente en el IDE real, con una API
   simulada y MCP. `--codex` hace además una petición de verdad, que gasta de la suscripción.
 - `herramientas/instaladores.sh linux|windows`: después de `motores.sh`.
@@ -35,6 +37,7 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
 - `cargo build -p visualcarf` necesita `salida/motores` y `salida/terceros` (`motores.sh` y `terceros.py`).
 - `docs/arquitectura.md` explica las decisiones.
 - Las órdenes de Tauri de una biblioteca van en un módulo, no en la raíz: si no, da error de nombres duplicados.
+- Una acción nueva: los pasos están en `docs/arquitectura.md`, «Lógica visual».
 - Las operaciones de la IA están en tres sitios que deben coincidir: `ide/src/ia/plan.schema.json`,
   `ide/src/ia/instrucciones.txt` y `web/src/ide/plan.ts`.
 - No llames a Claude Code desde el IDE: Anthropic no permite que otro programa use la suscripción. Ver la arquitectura.

@@ -1,6 +1,16 @@
 # Cambios
 
 ## Sin publicar
+- Lógica sin código: condiciones «Si… si no…», bucles (repetir, mientras y por cada registro de una tabla), variables y
+  cálculos. Las acciones se ponen unas dentro de otras, también en una ventana grande.
+- Cada control dice qué pasa si queda vacío, si no es válido, si es válido, al entrar y al salir.
+- Validación con mensajes propios y reglas. El motivo aparece junto al control.
+- Manejo de errores: «Intentar… si falla…» y el evento «Si ocurre un error» del formulario. También «Antes de guardar» y
+  «Después de guardar».
+- Mensajes de información, correcto, advertencia y error; preguntas de sí o no; ventanas que piden un dato; avisos breves y
+  notificaciones del sistema.
+- Al cambiar el nombre de un control se actualizan los textos que lo citan.
+- Los errores de la base de datos se explican sin detalles técnicos.
 
 ## 0.0.2 (2026-12-30)
 - Aspecto nuevo, al estilo de Visual Studio: menús, barra de herramientas con iconos, pestañas y explorador del proyecto.

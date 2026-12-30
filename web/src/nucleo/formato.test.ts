@@ -26,6 +26,10 @@ describe('formatos', () => {
     expect(fallo(caja({ formato: 'mascara', mascara: '00/00' }), '12')).toContain('00/00')
     expect(fallo({ ...caja({ minimo: 5 }), tipo: 'numero' }, '4')).toContain('5')
     expect(fallo(caja({ formato: 'correo' }), null)).toBeNull()
+    expect(fallo(caja({ obligatorio: true, avisoVacio: 'Falta' }), null)).toBe('Falta')
+    expect(fallo(caja({ formato: 'correo', avisoInvalido: 'Mal' }), 'x')).toBe('Mal')
+    const regla = caja({ reglas: [{ operador: 'empieza', valor: 'J', texto: 'Con J' }] })
+    expect([fallo(regla, 'x', () => false), fallo(regla, 'x', () => true), fallo(regla, '', () => false)]).toEqual(['Con J', null, null])
   })
   it('convierte el aspecto y los atajos', () => {
     expect(estilo(undefined)).toBe('')

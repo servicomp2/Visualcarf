@@ -251,24 +251,72 @@ fn seleccion(motor: Motor, t: &Tabla) -> String {
     t.columnas.iter().map(|c| format!("CAST({} AS {texto})", id(&c.nombre))).collect::<Vec<_>>().join(", ")
 }
 
-fn condicion(a: &mut Armador, t: &Tabla, f: &Filtro) -> String {
-    let buscado = f.buscar.trim();
-    if buscado.is_empty() || t.columnas.is_empty() {
-        return String::new();
-    }
-    // «!» en lugar de la barra inversa, que MariaDB interpreta dentro de los textos.
-    let patron = format!("%{}%", buscado.replace('!', "!!").replace('%', "!%").replace('_', "!_"));
+/// Escribe «campo como patrón», sin distinguir mayúsculas. Los comodines del texto se buscan tal cual.
+/// «!» en lugar de la barra inversa, que MariaDB interpreta dentro de los textos.
+fn parecido(a: &mut Armador, c: &Columna, antes: &str, buscado: &str, despues: &str) -> String {
+    let limpio = buscado.replace('!', "!!").replace('%', "!%").replace('_', "!_");
+    let marca = a.texto(format!("{antes}{limpio}{despues}"));
     let operador = if a.motor == Motor::Postgres { "ILIKE" } else { "LIKE" };
-    let texto = texto_en(a.motor);
-    let partes: Vec<_> = t
-        .columnas
-        .iter()
-        .map(|c| {
-            let marca = a.texto(patron.clone());
-            format!("CAST({} AS {texto}) {operador} {marca} ESCAPE '!'", id(&c.nombre))
-        })
-        .collect();
-    format!(" WHERE ({})", partes.join(" OR "))
+    format!("CAST({} AS {}) {operador} {marca} ESCAPE '!'", id(&c.nombre), texto_en(a.motor))
+}
+
+fn condicion(a: &mut Armador, t: &Tabla, f: &Filtro) -> Resultado<String> {
+    let mut partes = vec![];
+    let buscado = f.buscar.trim();
+    if !buscado.is_empty() && !t.columnas.is_empty() {
+        let en: Vec<_> = t.columnas.iter().map(|c| parecido(a, c, "%", buscado, "%")).collect();
+        partes.push(format!("({})", en.join(" OR ")));
+    }
+    if !f.condiciones.is_empty() {
+        let todas = f.condiciones.iter().map(|c| comparar(a, t, c)).collect::<Resultado<Vec<_>>>()?;
+        partes.push(format!("({})", todas.join(if f.alguna { " OR " } else { " AND " })));
+    }
+    Ok(if partes.is_empty() { String::new() } else { format!(" WHERE {}", partes.join(" AND ")) })
+}
+
+fn comparar(a: &mut Armador, t: &Tabla, k: &Condicion) -> Resultado<String> {
+    let c = t.columna(&k.campo)?;
+    let campo = propio(t, &c.nombre);
+    let es_texto = matches!(c.tipo, Tipo::Texto | Tipo::TextoLargo | Tipo::Otro);
+    let sin_valor = k.valor.trim().is_empty();
+    let vacio = if es_texto { format!("({campo} IS NULL OR CAST({campo} AS {}) = '')", texto_en(a.motor)) } else { format!("{campo} IS NULL") };
+    let marcado = Value::Bool(true);
+    Ok(match k.operador {
+        Operador::Vacio => vacio,
+        Operador::NoVacio => format!("NOT {vacio}"),
+        Operador::Igual if sin_valor => vacio,
+        Operador::Distinto if sin_valor => format!("NOT {vacio}"),
+        Operador::Marcado | Operador::NoMarcado => {
+            if c.tipo != Tipo::Booleano {
+                return Err(Error::Invalido(format!("«{}» no es un campo de sí o no.", c.nombre)));
+            }
+            let marca = a.poner(c, &marcado)?;
+            if k.operador == Operador::Marcado {
+                format!("{campo} = {marca}")
+            } else {
+                format!("({campo} IS NULL OR {campo} <> {marca})")
+            }
+        }
+        Operador::Contiene => parecido(a, c, "%", &k.valor, "%"),
+        Operador::NoContiene => format!("({campo} IS NULL OR NOT ({}))", parecido(a, c, "%", &k.valor, "%")),
+        Operador::Empieza => parecido(a, c, "", &k.valor, "%"),
+        Operador::Termina => parecido(a, c, "%", &k.valor, ""),
+        Operador::Igual if es_texto => parecido(a, c, "", &k.valor, ""),
+        Operador::Distinto if es_texto => format!("({campo} IS NULL OR NOT ({}))", parecido(a, c, "", &k.valor, "")),
+        Operador::Distinto => format!("({campo} IS NULL OR {campo} <> {})", a.poner(c, &Value::String(k.valor.clone()))?),
+        // Un dato vacío no es mayor ni menor que otro.
+        _ if sin_valor => "1 = 0".into(),
+        _ => {
+            let signo = match k.operador {
+                Operador::Mayor => ">",
+                Operador::MayorIgual => ">=",
+                Operador::Menor => "<",
+                Operador::MenorIgual => "<=",
+                _ => "=",
+            };
+            format!("{campo} {signo} {}", a.poner(c, &Value::String(k.valor.clone()))?)
+        }
+    })
 }
 
 pub fn contar_todo(t: &Tabla) -> Consulta {
@@ -277,13 +325,13 @@ pub fn contar_todo(t: &Tabla) -> Consulta {
 
 pub fn contar(motor: Motor, t: &Tabla, f: &Filtro) -> Resultado<Consulta> {
     let mut a = Armador::new(motor);
-    let donde = condicion(&mut a, t, f);
+    let donde = condicion(&mut a, t, f)?;
     Ok(a.fin(format!("SELECT COUNT(*) FROM {}{donde}", id(&t.nombre))))
 }
 
 pub fn listar(motor: Motor, t: &Tabla, f: &Filtro) -> Resultado<Consulta> {
     let mut a = Armador::new(motor);
-    let donde = condicion(&mut a, t, f);
+    let donde = condicion(&mut a, t, f)?;
     let mut orden = vec![];
     if let Some(o) = &f.orden {
         let sentido = if f.descendente { "DESC" } else { "ASC" };

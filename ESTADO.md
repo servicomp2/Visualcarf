@@ -1,6 +1,7 @@
 # Estado
 
-Actualizado: 2026-12-30. Publicada: 0.0.1. Hay cambios sin publicar (`CAMBIOS.md`). Repositorio: https://github.com/servicomp2/Visualcarf
+Actualizado: 2026-12-30. Publicada: 0.0.1. La 0.0.2 está enviada (etiqueta `v0.0.2`), en la
+cola de GitHub Actions por una incidencia suya. Hay cambios posteriores sin publicar (`CAMBIOS.md`). Repositorio: https://github.com/servicomp2/Visualcarf
 
 ## Hecho y comprobado en Linux
 - IDE: proyectos, tablas, generación de pantallas, diseñador con arrastrar y soltar, propiedades, acciones de los botones,
@@ -8,6 +9,8 @@ Actualizado: 2026-12-30. Publicada: 0.0.1. Hay cambios sin publicar (`CAMBIOS.md
 - Interfaz al estilo de Visual Studio, con iconos propios, tema claro y oscuro, y configuración.
 - 32 tipos de control, con aspecto, anclas, contenedores, menús, temporizador y cajas con formato.
 - Ventanas con la medida del formulario, fijas o redimensionables, icono y título. Los `.exe` llevan icono, nombre y versión.
+- Lógica visual: condiciones, bucles, variables, cálculos, validación con reglas, manejo de errores, mensajes, preguntas,
+  petición de datos y avisos. Se edita con bloques anidados y también la propone la IA.
 - SQLite, PostgreSQL 18 y MariaDB, en el IDE y en las aplicaciones.
 - Gráficos dinámicos con Apache ECharts.
 - Generación de aplicaciones para Linux y Windows. Con SQLite pesan 6,1 MB en Linux y 5 MB en Windows.
@@ -18,19 +21,20 @@ Actualizado: 2026-12-30. Publicada: 0.0.1. Hay cambios sin publicar (`CAMBIOS.md
   simula el permiso de administrador (`pkexec`).
 - «Acerca de»: versión, autor, licencia, repositorio y licencias de terceros.
 - Marca e icono, hechos con Codex.
-- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_controles.py`, `e2e_ia.py` y `e2e_actualizar.py` pasan.
+- Pruebas: `pruebas.sh`, `e2e.py`, `e2e_controles.py`, `e2e_logica.py`, `e2e_ia.py` y `e2e_actualizar.py` pasan.
 
 ## Sin comprobar
 - Nada se ha abierto en un equipo con Windows: ni el IDE ni las aplicaciones generadas. En Wine, el instalador instala y
   actualiza bien y el programa arranca en modo MCP, pero la interfaz no se ha visto.
 - La API de Claude con una clave real, y OpenAI, OpenRouter u Ollama reales.
 - Guardar la clave en el almacén de contraseñas del sistema.
+- Notificaciones del sistema: en Linux, solo con un escritorio simulado; en Windows, sin probar.
 - Ventanas sin borde, color y hora en las aplicaciones: se dibujan, pero no tienen prueba de uso.
 - Los diálogos de elegir carpeta y archivo, y la instalación del `.deb` no tienen prueba automática.
 
 ## Falta
 1. Diseñador de reportes con PDF.
-2. Lógica con bloques.
+2. Acciones que creen o cambien registros de otras tablas, y variables compartidas entre formularios.
 3. SQL Server, API REST, MongoDB y ODBC.
 4. Tarjetas y contenedores que ordenan solos su contenido.
 5. Instaladores para las aplicaciones generadas.

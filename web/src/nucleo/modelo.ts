@@ -50,9 +50,9 @@ export type TipoControl =
   | 'temporizador' | 'menu' | 'menu_contextual' | 'barra_herramientas' | 'barra_estado'
 
 export type Accion =
-  | { tipo: 'guardar' }
+  | { tipo: 'guardar'; callado?: boolean }
   | { tipo: 'nuevo' }
-  | { tipo: 'eliminar' }
+  | { tipo: 'eliminar'; callado?: boolean }
   | { tipo: 'cerrar' }
   | { tipo: 'salir' }
   | { tipo: 'primero' }
@@ -63,11 +63,56 @@ export type Accion =
   | { tipo: 'ocultar'; control: string }
   | { tipo: 'activar'; control: string }
   | { tipo: 'desactivar'; control: string }
-  | { tipo: 'poner'; control: string; valor: string }
-  | { tipo: 'sumar'; control: string; valor: string }
+  | { tipo: 'poner'; control: Dato; valor: string }
+  | { tipo: 'sumar'; control: Dato; valor: string }
   | { tipo: 'refrescar' }
   | { tipo: 'abrir'; formulario: string }
-  | { tipo: 'mensaje'; texto: string }
+  | { tipo: 'validar' }
+  | { tipo: 'enfocar'; control: string }
+  | { tipo: 'marcar_error'; control: string; texto: string }
+  | { tipo: 'calcular'; control: Dato; a: string; operacion: Operacion; b: string }
+  // Mensajes y ventanas que esperan una respuesta
+  | { tipo: 'mensaje'; texto: string; titulo?: string; clase?: Clase }
+  | { tipo: 'notificar'; texto: string; clase: Clase }
+  | { tipo: 'notificar_sistema'; titulo: string; texto: string }
+  | { tipo: 'preguntar'; texto: string; titulo?: string; clase?: Clase; si: string; no: string; entonces: Accion[]; sino: Accion[] }
+  | { tipo: 'pedir'; texto: string; titulo?: string; entrada: Entrada; opciones: string[]; inicial: string; obligatorio: boolean; control: Dato; cancelar: Accion[] }
+  // Condiciones, bucles y errores
+  | { tipo: 'si'; condiciones: Condiciones; entonces: Accion[]; sino: Accion[] }
+  | { tipo: 'repetir'; veces: string; acciones: Accion[] }
+  | { tipo: 'mientras'; condiciones: Condiciones; acciones: Accion[] }
+  /** En `filtro`, `control` es el nombre de un campo de la tabla. */
+  | { tipo: 'por_cada'; tabla: string; filtro: Condiciones; acciones: Accion[] }
+  | { tipo: 'intentar'; acciones: Accion[]; error: Accion[] }
+  | { tipo: 'esperar'; ms: number }
+  | { tipo: 'romper' }
+  | { tipo: 'continuar' }
+  | { tipo: 'detener' }
+
+/** Identificador de un control o, si empieza por «@», una variable del formulario. */
+export type Dato = string
+export type Clase = 'informacion' | 'exito' | 'aviso' | 'error'
+export type Operacion = '+' | '-' | '*' | '/' | '%'
+export type Entrada = 'texto' | 'parrafo' | 'numero' | 'fecha' | 'contrasena' | 'lista'
+export type Operador =
+  | 'vacio' | 'no_vacio' | 'valido' | 'no_valido' | 'marcado' | 'no_marcado'
+  | 'igual' | 'distinto' | 'mayor' | 'mayor_igual' | 'menor' | 'menor_igual' | 'contiene' | 'no_contiene' | 'empieza' | 'termina'
+
+export interface Condicion {
+  control: Dato
+  operador: Operador
+  valor: string
+}
+export interface Condiciones {
+  unir: 'todas' | 'alguna'
+  lista: Condicion[]
+}
+/** Lo que debe cumplir el dato de un control y lo que se dice si no lo cumple. */
+export interface Regla {
+  operador: Operador
+  valor: string
+  texto: string
+}
 
 export interface Relacion {
   tabla: string
@@ -156,6 +201,10 @@ export interface Control {
   /** Campo de la tabla del formulario. */
   campo?: string
   obligatorio?: boolean
+  /** Mensajes propios para cuando está vacío o no tiene un valor admitido. */
+  avisoVacio?: string
+  avisoInvalido?: string
+  reglas?: Regla[]
   ayuda?: string
   estilo?: 'normal' | 'titulo' | 'secundario' | 'principal' | 'peligro'
   aspecto?: Aspecto
@@ -204,6 +253,12 @@ export interface Control {
   clic?: Accion[]
   dobleClic?: Accion[]
   cambio?: Accion[]
+  entrar?: Accion[]
+  salir?: Accion[]
+  /** Al salir del control, según cómo haya quedado su dato. */
+  siVacio?: Accion[]
+  siInvalido?: Accion[]
+  siValido?: Accion[]
 }
 
 export interface Ventana {
@@ -242,6 +297,10 @@ export interface Formulario {
   colorFondo?: string
   menu?: string
   alAbrirse?: Accion[]
+  antesGuardar?: Accion[]
+  alGuardar?: Accion[]
+  /** Fallos que ninguna acción «Intentar» haya atendido. */
+  alError?: Accion[]
 }
 
 export const ventanaDe = (f: Formulario): Ventana => ({ ...VENTANA, ...f.ventana })

@@ -23,3 +23,12 @@ tauri = { version = "2", default-features = false, features = ["wry", "compressi
 vcarf-datos = { path = "../crates/datos", default-features = false }
 vcarf-proyecto = { path = "../crates/proyecto" }
 vcarf-puente = { path = "../crates/puente", default-features = false }
+
+# Las notificaciones usan lo que ya trae cada sistema: D-Bus con GLib, que la ventana ya
+# necesita en Linux, y los avisos de Windows.
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.9"
+windows-registry = "0.101"

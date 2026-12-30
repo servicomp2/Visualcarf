@@ -275,6 +275,7 @@
               },
               "acciones": {
                 "type": "array",
+                "description": "Lo que pasa al pulsar o en cada tick",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -282,6 +283,7 @@
                       "type": "string",
                       "enum": [
                         "guardar",
+                        "validar",
                         "nuevo",
                         "eliminar",
                         "cerrar",
@@ -290,15 +292,33 @@
                         "anterior",
                         "siguiente",
                         "ultimo",
+                        "refrescar",
+                        "abrir",
                         "mostrar",
                         "ocultar",
                         "activar",
                         "desactivar",
+                        "enfocar",
+                        "marcar_error",
                         "poner",
                         "sumar",
-                        "refrescar",
-                        "abrir",
-                        "mensaje"
+                        "calcular",
+                        "mensaje",
+                        "notificar",
+                        "notificar_sistema",
+                        "pedir",
+                        "esperar",
+                        "si",
+                        "preguntar",
+                        "repetir",
+                        "mientras",
+                        "por_cada",
+                        "intentar",
+                        "sino",
+                        "fin",
+                        "romper",
+                        "continuar",
+                        "detener"
                       ]
                     },
                     "formulario": {
@@ -307,18 +327,131 @@
                     },
                     "control": {
                       "type": "string",
-                      "description": "Control sobre el que actúa, o vacío"
+                      "description": "Control o @variable sobre el que actúa, o vacío"
                     },
                     "texto": {
                       "type": "string",
-                      "description": "Mensaje, o valor de poner y sumar; si no, vacío"
+                      "description": "Mensaje, pregunta, valor de poner y sumar, o primer valor de calcular; si no, vacío"
+                    },
+                    "valor": {
+                      "type": "string",
+                      "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar o valor inicial de pedir; si no, vacío"
+                    },
+                    "titulo": {
+                      "type": "string",
+                      "description": "Título de mensajes, preguntas y notificaciones, o vacío"
+                    },
+                    "clase": {
+                      "type": "string",
+                      "description": "Aspecto del mensaje",
+                      "enum": [
+                        "informacion",
+                        "exito",
+                        "aviso",
+                        "error"
+                      ]
+                    },
+                    "operacion": {
+                      "type": "string",
+                      "description": "Solo calcular; % es el tanto por ciento",
+                      "enum": [
+                        "+",
+                        "-",
+                        "*",
+                        "/",
+                        "%"
+                      ]
+                    },
+                    "entrada": {
+                      "type": "string",
+                      "description": "Solo pedir",
+                      "enum": [
+                        "texto",
+                        "parrafo",
+                        "numero",
+                        "fecha",
+                        "contrasena",
+                        "lista"
+                      ]
+                    },
+                    "tabla": {
+                      "type": "string",
+                      "description": "Tabla que recorre por_cada, o vacío"
+                    },
+                    "unir": {
+                      "type": "string",
+                      "description": "Cuántas condiciones deben cumplirse",
+                      "enum": [
+                        "todas",
+                        "alguna"
+                      ]
+                    },
+                    "condiciones": {
+                      "type": "array",
+                      "description": "Solo si, mientras y por_cada",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "dato": {
+                            "type": "string",
+                            "description": "Control o @variable; en por_cada, campo de la tabla"
+                          },
+                          "operador": {
+                            "type": "string",
+                            "enum": [
+                              "vacio",
+                              "no_vacio",
+                              "valido",
+                              "no_valido",
+                              "marcado",
+                              "no_marcado",
+                              "igual",
+                              "distinto",
+                              "mayor",
+                              "mayor_igual",
+                              "menor",
+                              "menor_igual",
+                              "contiene",
+                              "no_contiene",
+                              "empieza",
+                              "termina"
+                            ]
+                          },
+                          "valor": {
+                            "type": "string",
+                            "description": "Con qué se compara, o vacío"
+                          }
+                        },
+                        "required": [
+                          "dato",
+                          "operador",
+                          "valor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "opciones": {
+                      "type": "array",
+                      "description": "Solo pedir una lista",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
                     "tipo",
                     "formulario",
                     "control",
-                    "texto"
+                    "texto",
+                    "valor",
+                    "titulo",
+                    "clase",
+                    "operacion",
+                    "entrada",
+                    "tabla",
+                    "unir",
+                    "condiciones",
+                    "opciones"
                   ],
                   "additionalProperties": false
                 }
@@ -427,6 +560,7 @@
                     },
                     "acciones": {
                       "type": "array",
+                      "description": "Lo que pasa al elegirlo",
                       "items": {
                         "type": "object",
                         "properties": {
@@ -434,6 +568,7 @@
                             "type": "string",
                             "enum": [
                               "guardar",
+                              "validar",
                               "nuevo",
                               "eliminar",
                               "cerrar",
@@ -442,15 +577,33 @@
                               "anterior",
                               "siguiente",
                               "ultimo",
+                              "refrescar",
+                              "abrir",
                               "mostrar",
                               "ocultar",
                               "activar",
                               "desactivar",
+                              "enfocar",
+                              "marcar_error",
                               "poner",
                               "sumar",
-                              "refrescar",
-                              "abrir",
-                              "mensaje"
+                              "calcular",
+                              "mensaje",
+                              "notificar",
+                              "notificar_sistema",
+                              "pedir",
+                              "esperar",
+                              "si",
+                              "preguntar",
+                              "repetir",
+                              "mientras",
+                              "por_cada",
+                              "intentar",
+                              "sino",
+                              "fin",
+                              "romper",
+                              "continuar",
+                              "detener"
                             ]
                           },
                           "formulario": {
@@ -459,18 +612,131 @@
                           },
                           "control": {
                             "type": "string",
-                            "description": "Control sobre el que actúa, o vacío"
+                            "description": "Control o @variable sobre el que actúa, o vacío"
                           },
                           "texto": {
                             "type": "string",
-                            "description": "Mensaje, o valor de poner y sumar; si no, vacío"
+                            "description": "Mensaje, pregunta, valor de poner y sumar, o primer valor de calcular; si no, vacío"
+                          },
+                          "valor": {
+                            "type": "string",
+                            "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar o valor inicial de pedir; si no, vacío"
+                          },
+                          "titulo": {
+                            "type": "string",
+                            "description": "Título de mensajes, preguntas y notificaciones, o vacío"
+                          },
+                          "clase": {
+                            "type": "string",
+                            "description": "Aspecto del mensaje",
+                            "enum": [
+                              "informacion",
+                              "exito",
+                              "aviso",
+                              "error"
+                            ]
+                          },
+                          "operacion": {
+                            "type": "string",
+                            "description": "Solo calcular; % es el tanto por ciento",
+                            "enum": [
+                              "+",
+                              "-",
+                              "*",
+                              "/",
+                              "%"
+                            ]
+                          },
+                          "entrada": {
+                            "type": "string",
+                            "description": "Solo pedir",
+                            "enum": [
+                              "texto",
+                              "parrafo",
+                              "numero",
+                              "fecha",
+                              "contrasena",
+                              "lista"
+                            ]
+                          },
+                          "tabla": {
+                            "type": "string",
+                            "description": "Tabla que recorre por_cada, o vacío"
+                          },
+                          "unir": {
+                            "type": "string",
+                            "description": "Cuántas condiciones deben cumplirse",
+                            "enum": [
+                              "todas",
+                              "alguna"
+                            ]
+                          },
+                          "condiciones": {
+                            "type": "array",
+                            "description": "Solo si, mientras y por_cada",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "dato": {
+                                  "type": "string",
+                                  "description": "Control o @variable; en por_cada, campo de la tabla"
+                                },
+                                "operador": {
+                                  "type": "string",
+                                  "enum": [
+                                    "vacio",
+                                    "no_vacio",
+                                    "valido",
+                                    "no_valido",
+                                    "marcado",
+                                    "no_marcado",
+                                    "igual",
+                                    "distinto",
+                                    "mayor",
+                                    "mayor_igual",
+                                    "menor",
+                                    "menor_igual",
+                                    "contiene",
+                                    "no_contiene",
+                                    "empieza",
+                                    "termina"
+                                  ]
+                                },
+                                "valor": {
+                                  "type": "string",
+                                  "description": "Con qué se compara, o vacío"
+                                }
+                              },
+                              "required": [
+                                "dato",
+                                "operador",
+                                "valor"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "opciones": {
+                            "type": "array",
+                            "description": "Solo pedir una lista",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
                           "tipo",
                           "formulario",
                           "control",
-                          "texto"
+                          "texto",
+                          "valor",
+                          "titulo",
+                          "clase",
+                          "operacion",
+                          "entrada",
+                          "tabla",
+                          "unir",
+                          "condiciones",
+                          "opciones"
                         ],
                         "additionalProperties": false
                       }
@@ -688,6 +954,306 @@
               "op",
               "formulario",
               "control"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "poner_acciones"
+                ]
+              },
+              "formulario": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string",
+                "description": "Vacío para los eventos del propio formulario"
+              },
+              "evento": {
+                "type": "string",
+                "enum": [
+                  "clic",
+                  "dobleClic",
+                  "cambio",
+                  "entrar",
+                  "salir",
+                  "siVacio",
+                  "siInvalido",
+                  "siValido",
+                  "alAbrirse",
+                  "antesGuardar",
+                  "alGuardar",
+                  "alError"
+                ]
+              },
+              "acciones": {
+                "type": "array",
+                "description": "Sustituyen a las que hubiera",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tipo": {
+                      "type": "string",
+                      "enum": [
+                        "guardar",
+                        "validar",
+                        "nuevo",
+                        "eliminar",
+                        "cerrar",
+                        "salir",
+                        "primero",
+                        "anterior",
+                        "siguiente",
+                        "ultimo",
+                        "refrescar",
+                        "abrir",
+                        "mostrar",
+                        "ocultar",
+                        "activar",
+                        "desactivar",
+                        "enfocar",
+                        "marcar_error",
+                        "poner",
+                        "sumar",
+                        "calcular",
+                        "mensaje",
+                        "notificar",
+                        "notificar_sistema",
+                        "pedir",
+                        "esperar",
+                        "si",
+                        "preguntar",
+                        "repetir",
+                        "mientras",
+                        "por_cada",
+                        "intentar",
+                        "sino",
+                        "fin",
+                        "romper",
+                        "continuar",
+                        "detener"
+                      ]
+                    },
+                    "formulario": {
+                      "type": "string",
+                      "description": "Formulario que se abre, o vacío"
+                    },
+                    "control": {
+                      "type": "string",
+                      "description": "Control o @variable sobre el que actúa, o vacío"
+                    },
+                    "texto": {
+                      "type": "string",
+                      "description": "Mensaje, pregunta, valor de poner y sumar, o primer valor de calcular; si no, vacío"
+                    },
+                    "valor": {
+                      "type": "string",
+                      "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar o valor inicial de pedir; si no, vacío"
+                    },
+                    "titulo": {
+                      "type": "string",
+                      "description": "Título de mensajes, preguntas y notificaciones, o vacío"
+                    },
+                    "clase": {
+                      "type": "string",
+                      "description": "Aspecto del mensaje",
+                      "enum": [
+                        "informacion",
+                        "exito",
+                        "aviso",
+                        "error"
+                      ]
+                    },
+                    "operacion": {
+                      "type": "string",
+                      "description": "Solo calcular; % es el tanto por ciento",
+                      "enum": [
+                        "+",
+                        "-",
+                        "*",
+                        "/",
+                        "%"
+                      ]
+                    },
+                    "entrada": {
+                      "type": "string",
+                      "description": "Solo pedir",
+                      "enum": [
+                        "texto",
+                        "parrafo",
+                        "numero",
+                        "fecha",
+                        "contrasena",
+                        "lista"
+                      ]
+                    },
+                    "tabla": {
+                      "type": "string",
+                      "description": "Tabla que recorre por_cada, o vacío"
+                    },
+                    "unir": {
+                      "type": "string",
+                      "description": "Cuántas condiciones deben cumplirse",
+                      "enum": [
+                        "todas",
+                        "alguna"
+                      ]
+                    },
+                    "condiciones": {
+                      "type": "array",
+                      "description": "Solo si, mientras y por_cada",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "dato": {
+                            "type": "string",
+                            "description": "Control o @variable; en por_cada, campo de la tabla"
+                          },
+                          "operador": {
+                            "type": "string",
+                            "enum": [
+                              "vacio",
+                              "no_vacio",
+                              "valido",
+                              "no_valido",
+                              "marcado",
+                              "no_marcado",
+                              "igual",
+                              "distinto",
+                              "mayor",
+                              "mayor_igual",
+                              "menor",
+                              "menor_igual",
+                              "contiene",
+                              "no_contiene",
+                              "empieza",
+                              "termina"
+                            ]
+                          },
+                          "valor": {
+                            "type": "string",
+                            "description": "Con qué se compara, o vacío"
+                          }
+                        },
+                        "required": [
+                          "dato",
+                          "operador",
+                          "valor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "opciones": {
+                      "type": "array",
+                      "description": "Solo pedir una lista",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "tipo",
+                    "formulario",
+                    "control",
+                    "texto",
+                    "valor",
+                    "titulo",
+                    "clase",
+                    "operacion",
+                    "entrada",
+                    "tabla",
+                    "unir",
+                    "condiciones",
+                    "opciones"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "op",
+              "formulario",
+              "control",
+              "evento",
+              "acciones"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "cambiar_validacion"
+                ]
+              },
+              "formulario": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              },
+              "obligatorio": {
+                "type": "boolean"
+              },
+              "aviso_vacio": {
+                "type": "string",
+                "description": "Mensaje propio, o vacío"
+              },
+              "aviso_invalido": {
+                "type": "string",
+                "description": "Mensaje propio, o vacío"
+              },
+              "reglas": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "operador": {
+                      "type": "string",
+                      "enum": [
+                        "igual",
+                        "distinto",
+                        "mayor",
+                        "mayor_igual",
+                        "menor",
+                        "menor_igual",
+                        "contiene",
+                        "no_contiene",
+                        "empieza",
+                        "termina"
+                      ]
+                    },
+                    "valor": {
+                      "type": "string"
+                    },
+                    "texto": {
+                      "type": "string",
+                      "description": "Mensaje si no se cumple"
+                    }
+                  },
+                  "required": [
+                    "operador",
+                    "valor",
+                    "texto"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "op",
+              "formulario",
+              "control",
+              "obligatorio",
+              "aviso_vacio",
+              "aviso_invalido",
+              "reglas"
             ],
             "additionalProperties": false
           },

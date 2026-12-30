@@ -9,6 +9,7 @@ use tauri::{Manager, State};
 use vcarf_datos::{Base, Conexion, Tabla};
 use vcarf_puente::Abierta;
 
+mod notificaciones;
 mod ventanas;
 
 struct Aplicacion {
@@ -161,6 +162,7 @@ fn main() {
             app_proyecto,
             app_iniciar,
             app_conectar,
+            notificaciones::app_notificar,
             ventanas::ventana_inicial,
             ventanas::ventana_abrir,
             ventanas::ventana_ajustar,

@@ -7,6 +7,9 @@ export interface Filtro {
   descendente?: boolean
   limite?: number
   desplazamiento?: number
+  condiciones?: { campo: string; operador: string; valor: string }[]
+  /** Basta con que se cumpla una de las condiciones. */
+  alguna?: boolean
 }
 
 export const datos = {

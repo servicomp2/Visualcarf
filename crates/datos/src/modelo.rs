@@ -16,11 +16,11 @@ impl std::fmt::Display for Error {
         match self {
             Error::Invalido(m) => f.write_str(m),
             Error::Sql(sqlx::Error::Database(e)) => match e.kind() {
-                ErrorKind::UniqueViolation => write!(f, "Ya existe un registro con ese valor. ({e})"),
+                ErrorKind::UniqueViolation => f.write_str("Ya existe un registro con ese valor."),
                 ErrorKind::ForeignKeyViolation => {
-                    write!(f, "El registro está relacionado con otro que falta o que aún lo usa. ({e})")
+                    f.write_str("El registro está relacionado con otro que falta o que aún lo usa.")
                 }
-                ErrorKind::NotNullViolation => write!(f, "Falta un dato obligatorio. ({e})"),
+                ErrorKind::NotNullViolation => f.write_str("Falta un dato obligatorio."),
                 _ => write!(f, "La base de datos rechazó la operación: {e}"),
             },
             Error::Sql(sqlx::Error::PoolTimedOut) => {
@@ -35,6 +35,10 @@ impl std::error::Error for Error {}
 
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
+        // Quien usa la aplicación lee un mensaje sencillo; el detalle queda para quien la depura.
+        if let sqlx::Error::Database(d) = &e {
+            eprintln!("Base de datos: {d}");
+        }
         Error::Sql(e)
     }
 }
@@ -144,6 +148,36 @@ pub struct Filtro {
     /// 0 equivale a 100.
     pub limite: u32,
     pub desplazamiento: u32,
+    pub condiciones: Vec<Condicion>,
+    /// Basta con que se cumpla una de las condiciones.
+    pub alguna: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Condicion {
+    pub campo: String,
+    pub operador: Operador,
+    #[serde(default)]
+    pub valor: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Operador {
+    Vacio,
+    NoVacio,
+    Marcado,
+    NoMarcado,
+    Igual,
+    Distinto,
+    Mayor,
+    MayorIgual,
+    Menor,
+    MenorIgual,
+    Contiene,
+    NoContiene,
+    Empieza,
+    Termina,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -1,17 +1,18 @@
 // Filas del panel de propiedades y de eventos. Cada una sabe leer y cambiar su dato, de modo
 // que la misma sirve para un control o para varios elegidos a la vez.
+import { EVENTOS_CONTROL, EVENTOS_FORMULARIO } from '../nucleo/acciones'
 import { campoVisible, columnasRejilla, relacionDe } from '../nucleo/generador'
 import { encajar, redimensionar } from '../nucleo/geometria'
 import {
   CATALOGO, ventanaDe,
-  type Accion, type Aspecto, type Control, type Formulario, type Grafico, type Proyecto, type Tabla, type TipoControl, type Ventana,
+  type Accion, type Aspecto, type Control, type Formulario, type Grafico, type Proyecto, type Regla, type Tabla, type TipoControl, type Ventana,
 } from '../nucleo/modelo'
 
 export interface Fila<T> {
   id: string
   cat: string
   nombre: string
-  tipo: 'texto' | 'parrafo' | 'lineas' | 'numero' | 'si' | 'lista' | 'color' | 'imagen' | 'icono' | 'glifo' | 'anclas' | 'columnas' | 'menu' | 'nombre' | 'acciones'
+  tipo: 'texto' | 'parrafo' | 'lineas' | 'numero' | 'si' | 'lista' | 'color' | 'imagen' | 'icono' | 'glifo' | 'anclas' | 'columnas' | 'menu' | 'nombre' | 'acciones' | 'reglas'
   leer: (o: T) => any
   poner: (o: T, v: any) => void
   opciones?: [string, string][]
@@ -82,7 +83,12 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
     fila('Datos', 'campo', 'Campo', 'lista', tabla ? `Campo de «${tabla.nombre}» en el que se guarda.` : 'Para guardar este dato, elige la tabla en las propiedades del formulario.', {
       opciones: [['', 'Ninguno'], ...lista(tabla?.columnas.map((k) => k.nombre) ?? [])], poner: (o, v) => (o.campo = nada(v)),
     })
-    if (!es('casilla', 'interruptor', 'progreso', 'deslizador', 'color')) fila('Datos', 'obligatorio', 'Obligatorio', 'si', 'No se puede guardar si está vacío.')
+    if (puedeFaltar(c)) {
+      fila('Validación', 'obligatorio', 'Obligatorio', 'si', 'No se puede guardar si está vacío.')
+      if (c.obligatorio) fila('Validación', 'avisoVacio', 'Mensaje si está vacío', 'texto', 'Vacío: «Este dato es obligatorio.»', { poner: (o, v) => (o.avisoVacio = nada(v)) })
+      fila('Validación', 'avisoInvalido', 'Mensaje si no es válido', 'texto', 'Vacío: el programa explica qué falta.', { poner: (o, v) => (o.avisoInvalido = nada(v)) })
+      fila('Validación', 'reglas', 'Reglas', 'reglas', 'Lo que debe cumplir el dato. Se revisan al salir del control y al guardar, si no está vacío.', { leer: (o) => o.reglas ?? [], poner: (o, v: Regla[]) => (o.reglas = v.length ? v : undefined) })
+    }
     if (es('casilla', 'interruptor'))
       fila('Datos', 'inicial', 'Valor inicial', 'lista', 'Al empezar un registro.', { opciones: [['', 'Sin marcar'], ['true', 'Marcado']], poner: (o, v) => (o.inicial = nada(v)) })
     else
@@ -213,14 +219,26 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
   return r
 }
 
+/** Las casillas y los valores que se arrastran siempre tienen un dato. */
+const puedeFaltar = (c: Control) => CATALOGO[c.tipo].dato && !['casilla', 'interruptor', 'progreso', 'deslizador', 'color'].includes(c.tipo)
+
 export function eventosControl(c: Control): Fila<Control>[] {
   const r: Fila<Control>[] = []
-  const evento = (id: 'clic' | 'dobleClic' | 'cambio', nombre: string, ayuda: string) =>
+  const evento = (id: (typeof EVENTOS_CONTROL)[number], nombre: string, ayuda: string) =>
     r.push({ cat: 'Eventos', id, nombre, tipo: 'acciones', ayuda, leer: (o) => o[id] ?? [], poner: (o, v: Accion[]) => (o[id] = v) })
   const dato = CATALOGO[c.tipo].dato
   if (c.tipo === 'temporizador') evento('clic', 'En cada tick', 'Al cumplirse el intervalo. Se repite mientras el temporizador esté en marcha.')
   else if (['boton', 'enlace', 'etiqueta', 'imagen', 'figura'].includes(c.tipo)) evento('clic', 'Al pulsar', 'Al hacer clic en el control.')
   if (dato && c.tipo !== 'progreso') evento('cambio', 'Al cambiar', 'Cuando cambia el valor.')
+  if (puedeFaltar(c)) {
+    evento('siVacio', 'Si queda vacío', 'Al salir del control sin haber puesto un dato.')
+    evento('siInvalido', 'Si no es válido', 'Al salir del control con un dato que no cumple su formato, sus límites o sus reglas.')
+    evento('siValido', 'Si es válido', 'Al salir del control con un dato correcto.')
+  }
+  if ((dato && c.tipo !== 'progreso') || c.tipo === 'boton') {
+    evento('entrar', 'Al entrar', 'Cuando el cursor llega al control.')
+    evento('salir', 'Al salir', 'Cuando el cursor deja el control.')
+  }
   if (['etiqueta', 'imagen', 'figura', 'lista_visible', 'panel'].includes(c.tipo)) evento('dobleClic', 'Al hacer doble clic', 'Con dos clics seguidos.')
   return r
 }
@@ -265,6 +283,11 @@ export function filasFormulario(p: Proyecto, f: Formulario, tablas: Tabla[]): Fi
   return r
 }
 
-export const eventosFormulario = (): Fila<Formulario>[] => [
-  { cat: 'Eventos', id: 'alAbrirse', nombre: 'Al abrirse', tipo: 'acciones', ayuda: 'Una vez, cuando aparece el formulario.', leer: (o) => o.alAbrirse ?? [], poner: (o, v) => (o.alAbrirse = v) },
-]
+const DEL_FORMULARIO: Record<(typeof EVENTOS_FORMULARIO)[number], [string, string]> = {
+  alAbrirse: ['Al abrirse', 'Una vez, cuando aparece el formulario.'],
+  antesGuardar: ['Antes de guardar', 'Antes de comprobar los datos. Con «Terminar aquí», no se guarda.'],
+  alGuardar: ['Después de guardar', 'Cuando el registro ya está guardado.'],
+  alError: ['Si ocurre un error', 'Cuando algo falla y ninguna acción «Intentar» lo atiende. {error} es lo que pasó. Sin acciones, se muestra un aviso.'],
+}
+export const eventosFormulario = (): Fila<Formulario>[] =>
+  EVENTOS_FORMULARIO.map((id) => ({ cat: 'Eventos', id, nombre: DEL_FORMULARIO[id][0], tipo: 'acciones', ayuda: DEL_FORMULARIO[id][1], leer: (o) => o[id] ?? [], poner: (o, v) => (o[id] = v) }))

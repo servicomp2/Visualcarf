@@ -82,6 +82,18 @@ quien los hizo.
 **Android.** El motor es Tauri 2, que admite Android con el mismo código. Falta otra forma de entregar el proyecto (como
 recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los formularios a pantallas estrechas.
 
+### Lógica visual
+- `web/src/nucleo/acciones.ts` recorre, edita y ejecuta las acciones sin depender de la interfaz; `FormularioVivo.svelte` le da un
+  `Entorno` para leer, escribir y preguntar. No se genera ni se evalúa código: el proyecto solo lleva datos.
+- Una acción nueva se añade en `modelo.ts`, `acciones.ts` (y en `RAMAS` si contiene otras), `logica.ts`,
+  `ListaAcciones.svelte` y los tres sitios de la IA. `plan.test.ts` avisa si el editor y el esquema no coinciden.
+- `Fallo` es un error que se puede atender con «Intentar»; `Corte` interrumpe sin ser un error (cancelar, salir de un bucle).
+- «Por cada registro» filtra en la base de datos (`Filtro.condiciones`) y lee todos los registros antes de empezar.
+- La IA escribe las acciones en una lista plana con «sino» y «fin»: los esquemas con recursión no se admiten en todas las API.
+- Al salir de un control se espera a que termine la pulsación: si no, un mensaje se comería el clic en otro botón.
+- Notificaciones del sistema sin dependencias pesadas: D-Bus con GLib en Linux y WinRT en Windows, donde la aplicación se
+  registra en `HKCU\Software\Classes\AppUserModelId`.
+
 ## Formato `.vcarf`
 JSON con `formato: 1`. Los tipos están en `web/src/nucleo/modelo.ts`. `esquema` es una copia de las tablas usadas, que el
 motor crea la primera vez si la base es SQLite.

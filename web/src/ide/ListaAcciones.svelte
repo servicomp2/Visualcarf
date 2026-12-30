@@ -1,0 +1,184 @@
+<script lang="ts">
+  import { listaEn, ramas, type Ruta } from '../nucleo/acciones'
+  import Icono from '../nucleo/Icono.svelte'
+  import { CATALOGO, type Accion, type Condiciones, type Control } from '../nucleo/modelo'
+  import CampoValor from './CampoValor.svelte'
+  import EditorCondiciones from './EditorCondiciones.svelte'
+  import { ide } from './estado.svelte'
+  import ListaAcciones from './ListaAcciones.svelte'
+  import { ACCIONES, CLASES, ENTRADAS, OPERACIONES } from './logica'
+  import SelectorDato from './SelectorDato.svelte'
+
+  interface Props {
+    lista: Accion[]
+    ruta: Ruta
+    /** Números de las acciones que la contienen: «2.1.». */
+    prefijo?: string
+    bucles?: string[]
+    /** Hace un cambio sobre una copia de la lista entera. */
+    editar: (cambio: (raiz: Accion[]) => void) => void
+    alMover: (ruta: Ruta, d: 1 | -1) => void
+  }
+  let { lista, ruta, prefijo = '', bucles = [], editar, alMover }: Props = $props()
+  const p = $derived(ide.proyecto!)
+  const f = $derived(ide.formulario!)
+
+  function controles(tipo: Accion['tipo']): Control[] {
+    return f.controles.filter((c) => {
+      const ficha = CATALOGO[c.tipo]
+      if (tipo === 'poner') return ficha.dato || c.texto !== undefined || c.tipo === 'pestanas'
+      if (tipo === 'pedir') return ficha.dato || c.texto !== undefined
+      if (tipo === 'sumar' || tipo === 'calcular') return ['numero', 'progreso', 'deslizador', 'texto', 'etiqueta'].includes(c.tipo)
+      if (tipo === 'mostrar' || tipo === 'ocultar') return !['temporizador', 'menu_contextual'].includes(c.tipo)
+      if (tipo === 'marcar_error') return ficha.dato
+      if (tipo === 'enfocar') return (ficha.dato && c.tipo !== 'progreso') || c.tipo === 'boton'
+      return ficha.dato || ['boton', 'enlace', 'temporizador', 'navegador', 'menu', 'menu_contextual', 'barra_herramientas', 'pestanas'].includes(c.tipo)
+    })
+  }
+  const CON_VARIABLES: Accion['tipo'][] = ['poner', 'sumar', 'calcular', 'pedir']
+  const sin = (): Condiciones => ({ unir: 'todas', lista: [] })
+  function nueva(tipo: Accion['tipo']): Accion {
+    const control = controles(tipo)[0]?.id ?? ''
+    switch (tipo) {
+      case 'abrir': return { tipo, formulario: p.formularios.find((o) => o !== f)?.id ?? f.id }
+      case 'mensaje': return { tipo, texto: 'Listo', clase: 'informacion' }
+      case 'notificar': return { tipo, texto: 'Listo', clase: 'exito' }
+      case 'notificar_sistema': return { tipo, titulo: p.nombre, texto: 'Listo' }
+      case 'preguntar': return { tipo, texto: '¿Quieres continuar?', si: 'Sí', no: 'No', entonces: [], sino: [] }
+      case 'pedir': return { tipo, texto: 'Escribe el dato', entrada: 'texto', opciones: [], inicial: '', obligatorio: true, control, cancelar: [] }
+      case 'poner': return { tipo, control, valor: '' }
+      case 'sumar': return { tipo, control, valor: '1' }
+      case 'calcular': return { tipo, control, a: '', operacion: '*', b: '' }
+      case 'marcar_error': return { tipo, control, texto: 'Revisa este dato.' }
+      case 'mostrar': case 'ocultar': case 'activar': case 'desactivar': case 'enfocar': return { tipo, control }
+      case 'si': return { tipo, condiciones: sin(), entonces: [], sino: [] }
+      case 'repetir': return { tipo, veces: '3', acciones: [] }
+      case 'mientras': return { tipo, condiciones: sin(), acciones: [] }
+      case 'por_cada': return { tipo, tabla: ide.tablas[0]?.nombre ?? '', filtro: sin(), acciones: [] }
+      case 'intentar': return { tipo, acciones: [], error: [{ tipo: 'mensaje', texto: '{error}', clase: 'error' }] }
+      case 'esperar': return { tipo, ms: 1000 }
+      default: return { tipo }
+    }
+  }
+  const aqui = (cambio: (l: Accion[]) => void) => editar((raiz) => cambio(listaEn(raiz, ruta)))
+  // Cada tipo tiene sus propios datos: quien llama solo cambia los del suyo.
+  const en = (i: number, v: Record<string, unknown>) => aqui((l) => (l[i] = { ...l[i], ...v } as Accion))
+  /** Al cambiar de tipo se conserva lo que sirva, sobre todo las acciones de dentro. */
+  function cambiarTipo(i: number, tipo: Accion['tipo']) {
+    aqui((l) => {
+      const antes = l[i] as unknown as Record<string, unknown>
+      const a = nueva(tipo) as unknown as Record<string, unknown>
+      for (const k of ['condiciones', 'texto', 'titulo', 'entonces', 'sino', 'acciones']) if (k in a && antes[k] !== undefined) a[k] = antes[k]
+      const dentro = ramas(l[i])[0]?.lista
+      const primera = ramas(a as unknown as Accion)[0]
+      if (dentro?.length && primera && !(primera.clave in antes)) a[primera.clave] = dentro
+      l[i] = a as unknown as Accion
+    })
+  }
+  const sencillas = ['guardar', 'eliminar']
+</script>
+
+<div class="lista">
+  {#each lista as a, i (i)}
+    {const n = $derived(`${prefijo}${i + 1}`)}
+    {const cuerpo = $derived(ramas(a))}
+    {const interior = $derived(a.tipo === 'por_cada' && a.tabla ? [...bucles.filter((t) => t !== a.tabla), a.tabla] : bucles)}
+    <div class={['accion', { bloque: cuerpo.length }]} data-accion={n}>
+      <div class="cabeza">
+        <span class="n">{n}</span>
+        <select class="campo" aria-label="Acción {n}" value={a.tipo} onchange={(e) => cambiarTipo(i, e.currentTarget.value as Accion['tipo'])}>
+          {#each ACCIONES as [g, l] (g)}
+            <optgroup label={g}>{#each l as [k, t] (k)}<option value={k}>{t}</option>{/each}</optgroup>
+          {/each}
+        </select>
+        <button type="button" title="Subir. Entra y sale de los bloques" aria-label="Subir acción {n}" disabled={!ruta.length && i === 0} onclick={() => alMover([...ruta, i], -1)}><Icono nombre="arriba" medida={14} /></button>
+        <button type="button" title="Bajar. Entra y sale de los bloques" aria-label="Bajar acción {n}" disabled={!ruta.length && i === lista.length - 1} onclick={() => alMover([...ruta, i], 1)}><Icono nombre="abajo" medida={14} /></button>
+        <button type="button" title="Duplicar" aria-label="Duplicar acción {n}" onclick={() => aqui((l) => l.splice(i + 1, 0, structuredClone(l[i])))}><Icono nombre="copiar" medida={14} /></button>
+        <button type="button" title="Quitar" aria-label="Quitar acción {n}" onclick={() => aqui((l) => l.splice(i, 1))}><Icono nombre="eliminar" medida={14} /></button>
+      </div>
+      <div class="datos">
+        {#if a.tipo === 'calcular'}
+          <CampoValor valor={a.a} {bucles} etiqueta="Primer valor" placeholder="Primer valor" alCambiar={(v) => en(i, { a: v })} />
+          <select class="campo corto" aria-label="Operación" value={a.operacion} onchange={(e) => en(i, { operacion: e.currentTarget.value })}>{#each OPERACIONES as [k, t] (k)}<option value={k}>{t}</option>{/each}</select>
+          <CampoValor valor={a.b} {bucles} etiqueta="Segundo valor" placeholder="Segundo valor" alCambiar={(v) => en(i, { b: v })} />
+        {:else if a.tipo === 'abrir'}
+          <select class="campo" aria-label="Formulario" value={a.formulario} onchange={(e) => en(i, { formulario: e.currentTarget.value })}>
+            {#each p.formularios as o (o.id)}<option value={o.id}>{o.nombre}</option>{/each}
+          </select>
+        {:else if a.tipo === 'si' || a.tipo === 'mientras'}
+          <EditorCondiciones condiciones={a.condiciones} {bucles} alCambiar={(condiciones) => en(i, { condiciones })} />
+        {:else if a.tipo === 'repetir'}
+          <label class="linea">Veces<CampoValor valor={a.veces} {bucles} etiqueta="Veces" alCambiar={(veces) => en(i, { veces })} /></label>
+        {:else if a.tipo === 'por_cada'}
+          <select class="campo" aria-label="Tabla que se recorre" value={a.tabla} onchange={(e) => en(i, { tabla: e.currentTarget.value, filtro: sin() })}>
+            {#each ide.tablas as t (t.nombre)}<option>{t.nombre}</option>{:else}<option value="">No hay tablas</option>{/each}
+            {#if a.tabla && !ide.tablas.some((t) => t.nombre === a.tabla)}<option>{a.tabla}</option>{/if}
+          </select>
+          <EditorCondiciones condiciones={a.filtro} tabla={a.tabla} {bucles} alCambiar={(filtro) => en(i, { filtro })} />
+        {:else if a.tipo === 'esperar'}
+          <label class="linea">Milisegundos<input class="campo" aria-label="Milisegundos" type="number" min="1" max="3600000" value={a.ms} onchange={(e) => en(i, { ms: Math.min(3_600_000, Math.max(1, Math.round(Number(e.currentTarget.value)) || 1000)) })} /></label>
+        {:else if sencillas.includes(a.tipo)}
+          <label class="linea marca"><input type="checkbox" checked={!(a as { callado?: boolean }).callado} onchange={(e) => en(i, { callado: !e.currentTarget.checked || undefined })} />{a.tipo === 'guardar' ? 'Avisar al terminar' : 'Pedir confirmación y avisar'}</label>
+        {/if}
+
+        {#if a.tipo === 'mensaje' || a.tipo === 'notificar'}
+          <select class="campo corto" aria-label="Clase" value={a.clase ?? 'informacion'} onchange={(e) => en(i, { clase: e.currentTarget.value })}>{#each CLASES as [k, t] (k)}<option value={k}>{t}</option>{/each}</select>
+        {/if}
+        {#if 'texto' in a && a.tipo !== 'notificar' && a.tipo !== 'marcar_error'}
+          <CampoValor valor={a.titulo ?? ''} {bucles} etiqueta="Título" placeholder="Título: {f.titulo}" alCambiar={(titulo) => en(i, { titulo })} />
+        {/if}
+        {#if 'control' in a}
+          {#if a.tipo === 'calcular' || a.tipo === 'pedir'}<span class="rotulo">Guardar en</span>{/if}
+          <SelectorDato valor={a.control} controles={controles(a.tipo)} variables={CON_VARIABLES.includes(a.tipo)} etiqueta="Control" alCambiar={(control) => en(i, { control })} />
+        {/if}
+        {#if 'valor' in a}<CampoValor valor={a.valor} {bucles} etiqueta="Valor" placeholder="Valor" alCambiar={(valor) => en(i, { valor })} />{/if}
+        {#if 'texto' in a}<CampoValor parrafo valor={a.texto} {bucles} etiqueta={a.tipo === 'preguntar' ? 'Pregunta' : 'Mensaje'} placeholder="Texto" alCambiar={(texto) => en(i, { texto })} />{/if}
+        {#if a.tipo === 'preguntar'}
+          <label class="linea">Aceptar<input class="campo" aria-label="Botón de aceptar" value={a.si} oninput={(e) => en(i, { si: e.currentTarget.value })} /></label>
+          <label class="linea">Rechazar<input class="campo" aria-label="Botón de rechazar" value={a.no} oninput={(e) => en(i, { no: e.currentTarget.value })} /></label>
+        {:else if a.tipo === 'pedir'}
+          <select class="campo corto" aria-label="Qué se pide" value={a.entrada} onchange={(e) => en(i, { entrada: e.currentTarget.value })}>{#each ENTRADAS as [k, t] (k)}<option value={k}>{t}</option>{/each}</select>
+          {#if a.entrada === 'lista'}
+            <textarea class="campo" rows="3" aria-label="Opciones" placeholder="Opciones, una por línea" value={a.opciones.join('\n')} onchange={(e) => en(i, { opciones: [...new Set(e.currentTarget.value.split('\n').map((s) => s.trim()).filter(Boolean))] })}></textarea>
+          {/if}
+          <CampoValor valor={a.inicial} {bucles} etiqueta="Valor inicial" placeholder="Valor inicial" alCambiar={(inicial) => en(i, { inicial })} />
+          <label class="linea marca"><input type="checkbox" checked={a.obligatorio} onchange={(e) => en(i, { obligatorio: e.currentTarget.checked })} />Obligatorio</label>
+        {/if}
+      </div>
+      {#each cuerpo as r (r.clave)}
+        <div class="rama" data-rama={r.clave}>
+          <span class="titulo">{r.titulo}</span>
+          <ListaAcciones lista={r.lista} ruta={[...ruta, i, r.clave]} prefijo="{n}{cuerpo.length > 1 ? 'ab'[cuerpo.indexOf(r)] : ''}." bucles={interior} {editar} {alMover} />
+        </div>
+      {/each}
+    </div>
+  {/each}
+  <button type="button" class={ruta.length ? 'mas' : 'btn'} onclick={() => aqui((l) => l.push(nueva(!ruta.length && f.tabla ? 'guardar' : 'mensaje')))}><Icono nombre="mas" medida={ruta.length ? 12 : 16} />Añadir acción</button>
+</div>
+
+<style>
+  .lista { display: grid; gap: 8px; min-width: 0; }
+  .accion { display: grid; gap: 4px; min-width: 0; }
+  .bloque { padding: 6px; border: 1px solid var(--linea); border-left: 3px solid var(--acento); border-radius: 4px; background: color-mix(in srgb, var(--acento) 4%, transparent); }
+  .cabeza { display: flex; align-items: center; gap: 1px; }
+  .n { flex: none; min-width: 16px; padding-right: 3px; color: var(--tenue); font-size: 12px; }
+  .cabeza select { flex: 1; min-width: 0; }
+  .cabeza button { flex: none; display: grid; place-items: center; width: 21px; height: 26px; padding: 0; border: 0; border-radius: 3px; background: none; cursor: pointer; }
+  .cabeza button:hover:not(:disabled) { background: var(--resalte); }
+  .cabeza button:disabled { opacity: 0.35; }
+  /* En el panel estrecho cada dato ocupa su línea; en la ventana grande caben varios. */
+  .datos { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 16px; min-width: 0; }
+  .datos:empty { display: none; }
+  .datos > :global(*) { flex: 1 1 200px; min-width: 0; }
+  .datos > .corto { flex: 1 1 110px; }
+  .datos > :global(.condiciones) { flex-basis: 100%; }
+  .lista :global(.campo) { min-height: 26px; padding: 2px 6px; font-size: 13px; }
+  .linea { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+  .linea > :global(.valor), .linea > .campo { flex: 1; min-width: 0; }
+  .rotulo { flex: 0 0 auto !important; font-size: 12.5px; }
+  .rama { display: grid; gap: 4px; margin-left: 8px; min-width: 0; }
+  .titulo { color: var(--acento); font-size: 12px; font-weight: 600; }
+  .btn { min-height: 28px; font-size: 13px; }
+  .mas { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 3px 5px; border: 0; border-radius: 3px; background: none; color: var(--acento); font-size: 12.5px; cursor: pointer; }
+  .mas:hover { background: var(--resalte); }
+</style>

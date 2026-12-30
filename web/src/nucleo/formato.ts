@@ -1,5 +1,5 @@
 // Formato de las cajas de texto y comprobación de los valores.
-import type { Aspecto, Control, Valor } from './modelo'
+import type { Aspecto, Control, Regla, Valor } from './modelo'
 
 const TOKEN: Record<string, RegExp> = { '0': /\d/, L: /\p{L}/u, A: /[\p{L}\d]/u }
 
@@ -43,10 +43,17 @@ export function limpiar(c: Control, texto: string): string {
   return c.largo ? s.slice(0, c.largo) : s
 }
 
-/** Motivo por el que un valor no se puede guardar, o `null` si está bien. */
-export function fallo(c: Control, v: Valor): string | null {
-  const s = v === null ? '' : String(v)
-  if (!s.trim()) return c.obligatorio ? 'Completa los campos marcados.' : null
+/** Motivo por el que un valor no se puede guardar, o `null` si está bien. Un dato vacío solo incumple si es obligatorio. */
+export function fallo(c: Control, v: Valor, cumple: (r: Regla) => boolean = () => true): string | null {
+  if (v === null || !String(v).trim()) return c.obligatorio ? c.avisoVacio || 'Este dato es obligatorio.' : null
+  const malo = deFormato(c, v)
+  if (malo) return c.avisoInvalido || malo
+  const regla = c.reglas?.find((r) => !cumple(r))
+  return regla ? regla.texto || c.avisoInvalido || 'El valor no es válido.' : null
+}
+
+function deFormato(c: Control, v: Valor): string | null {
+  const s = String(v)
   if (c.tipo === 'texto') {
     if (c.formato === 'correo' && !/^[^@\s]+@[^@\s]+\.[^@\s.]+$/.test(s)) return 'El correo no es válido.'
     if (c.formato === 'mascara' && c.mascara && s.length !== c.mascara.length) return `Falta completar el dato: ${c.mascara}`

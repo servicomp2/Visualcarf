@@ -112,6 +112,8 @@ export const ICONOS: Record<string, string> = {
   descargar: '<path class="l" d="M8 1.500v8.500M4.500 6.800L8 10l3.500-3.200"/><path d="M1.500 11v3.500h13V11"/>',
   camion: '<path class="f" d="M1 4h8.500v7H1z"/><path class="g" d="M9.500 6.500h3L15 9v2H9.500z"/><circle class="b" cx="4" cy="12" r="1.600"/><circle class="b" cx="11.800" cy="12" r="1.600"/>',
 }
+/** Icono de cada clase de mensaje. */
+export const ICONO_CLASE = { informacion: 'informacion', exito: 'correcto', aviso: 'aviso', error: 'error', pregunta: 'ayuda' } as const
 export const DE_APLICACION = [
   'nuevo', 'abrir', 'guardar', 'editar', 'papelera', 'eliminar', 'buscar', 'filtro', 'actualizar', 'imprimir', 'reporte', 'grafico', 'tabla', 'fecha', 'hora', 'persona', 'personas',
   'carrito', 'dinero', 'caja', 'camion', 'correo', 'telefono', 'inicio', 'ajustes', 'candado', 'estrella', 'descargar', 'copiar', 'pegar', 'cortar', 'deshacer', 'rehacer', 'mas', 'correcto',

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { cambiarControles, listasDeControl } from '../nucleo/acciones'
 import { datos, mensajeError } from '../nucleo/api'
 import { avisar, notar, preguntar } from '../nucleo/avisos.svelte'
 import { agregarCampo, agregarCampos, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
@@ -408,7 +409,7 @@ class Estado {
         else delete c.dentro
         // El menú contextual y las acciones siguen a la copia o al original, si está en este formulario.
         if (c.menu && !f.controles.some((k) => k.id === c.menu)) delete c.menu
-        for (const l of [c.clic, c.dobleClic, c.cambio]) for (const a of l ?? []) if ('control' in a) a.control = id.get(a.control) ?? a.control
+        for (const l of listasDeControl(c)) cambiarControles(l.acciones, (a) => id.get(a) ?? a)
         f.controles.push(c)
         nuevos.push(c)
       }

@@ -97,6 +97,33 @@ async fn recorrido(b: Base) {
     assert_eq!((pagina.total, pagina.filas.len()), (2, 1));
     assert_eq!(pagina.filas[0]["id"], json!(2));
 
+    // Condiciones sobre los campos: clientes 1 (Ana) y 2, con saldo y sin saldo.
+    let con = async |v: Value, alguna: bool| -> Vec<Value> {
+        let f = Filtro { condiciones: serde_json::from_value(v).unwrap(), alguna, ..Default::default() };
+        b.listar("Clientes", &f).await.unwrap().filas.iter().map(|f| f["id"].clone()).collect()
+    };
+    let k = |campo: &str, operador: &str, valor: &str| json!({"campo": campo, "operador": operador, "valor": valor});
+    for (campo, operador, valor) in [
+        ("saldo", "mayor", "1000"), ("saldo", "igual", "1234.56"), ("alta", "menor_igual", "2024-02-29"), ("año", "mayor_igual", "1990"),
+        ("nombre", "empieza", "a"), ("nombre", "contiene", "N"), ("nombre", "no_vacio", ""),
+    ] {
+        let si = con(json!([k(campo, operador, valor)]), false).await;
+        assert!(si.contains(&json!(1)), "{campo} {operador} {valor}: {si:?}");
+    }
+    for (operador, contrario) in [("igual", "distinto"), ("contiene", "no_contiene"), ("vacio", "no_vacio")] {
+        for (campo, valor) in [("nombre", "ana"), ("nombre", "50%"), ("nombre", "_"), ("nombre", "")] {
+            let (x, y) = (con(json!([k(campo, operador, valor)]), false).await, con(json!([k(campo, contrario, valor)]), false).await);
+            assert_eq!(x.len() + y.len(), 2, "{operador} y {contrario} se reparten los registros: {campo} «{valor}»");
+        }
+    }
+    assert_eq!(con(json!([k("id", "igual", "1"), k("id", "igual", "2")]), false).await.len(), 0);
+    assert_eq!(con(json!([k("id", "igual", "1"), k("id", "igual", "2")]), true).await.len(), 2);
+    assert_eq!(con(json!([k("saldo", "mayor", "")]), false).await.len(), 0);
+    for malo in [k("saldo", "mayor", "x"), k("nada", "vacio", ""), k("nombre", "marcado", "")] {
+        let f = Filtro { condiciones: serde_json::from_value(json!([malo])).unwrap(), ..Default::default() };
+        assert!(b.listar("Clientes", &f).await.is_err());
+    }
+
     // Resúmenes para gráficos.
     for (mes, saldo, anio) in [("2024-03-05", 10, 2000), ("2024-03-20", 5, 10), ("2024-01-01", 100, 9)] {
         let f = json!({"nombre": "g", "alta": mes, "saldo": saldo, "año": anio});

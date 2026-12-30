@@ -1,7 +1,8 @@
 // Genera pantallas y controles a partir de las tablas.
+import { listasDe, recorrer, todosLosElementos } from './acciones'
 import {
   aTitulo, crearControl, crearFormulario, nombreLibre,
-  type Accion, type Columna, type ColumnaRejilla, type Control, type ElementoMenu, type Formulario, type Proyecto, type Relacion, type Tabla, type TipoControl,
+  type Accion, type Columna, type ColumnaRejilla, type Control, type Formulario, type Proyecto, type Relacion, type Tabla, type TipoControl,
 } from './modelo'
 
 const POR_TIPO: Record<Columna['tipo'], TipoControl> = {
@@ -144,6 +145,7 @@ export function generarPantallas(p: Proyecto, t: Tabla, tablas: Tabla[]): Formul
 export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
   const pendientes = p.formularios.flatMap((f) => [
     f.tabla,
+    ...listasDe(f).flatMap((l) => [...recorrer(l.acciones)].map(({ accion: a }) => (a.tipo === 'por_cada' ? a.tabla : null))),
     ...f.controles.flatMap((c) => [c.tabla, c.relacion?.tabla, c.grafico?.relacion?.tabla, ...(c.columnas ?? []).map((k) => k.relacion?.tabla)]),
   ])
   const usadas = new Set<string>()
@@ -159,18 +161,31 @@ export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
 
 const DE_REGISTRO: Accion['tipo'][] = ['guardar', 'nuevo', 'eliminar', 'primero', 'anterior', 'siguiente', 'ultimo']
 
-export const todosLosElementos = (lista: ElementoMenu[] = []): ElementoMenu[] => lista.flatMap((e) => [e, ...todosLosElementos(e.hijos)])
-
 /** Problemas que harían fallar la aplicación en otro equipo. */
 export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
   const avisos: string[] = []
   const tabla = (n: string | null | undefined) => tablas.find((t) => t.nombre === n)
   const existe = (id: string) => p.formularios.some((f) => f.id === id)
-  const acciones = (f: Formulario, donde: string, lista: Accion[]) => {
-    for (const a of lista) {
-      if (a.tipo === 'abrir' && !existe(a.formulario)) avisos.push(`${donde}: abre un formulario que ya no existe.`)
-      if ('control' in a && !f.controles.some((c) => c.id === a.control)) avisos.push(`${donde}: una acción usa un control que ya no existe.`)
-      if (DE_REGISTRO.includes(a.tipo) && !f.tabla) avisos.push(`${donde}: la acción necesita que el formulario tenga una tabla.`)
+  const acciones = (f: Formulario, donde: string, lista: Accion[], evento: string) => {
+    const hay = (id: string) => (id.startsWith('@') ? id.length > 1 : f.controles.some((c) => c.id === id))
+    for (const { accion: a, bucles } of recorrer(lista)) {
+      const di = (que: string) => avisos.push(`${donde}: ${que}`)
+      if (a.tipo === 'abrir' && !existe(a.formulario)) di('abre un formulario que ya no existe.')
+      if ('control' in a && !hay(a.control)) di(a.control && a.control !== '@' ? 'una acción usa un control que ya no existe.' : 'a una acción le falta el control o la variable.')
+      if (DE_REGISTRO.includes(a.tipo) && !f.tabla) di('la acción necesita que el formulario tenga una tabla.')
+      if (a.tipo === 'guardar' && evento === 'antesGuardar') di('«Guardar el registro» no puede ir dentro de «Antes de guardar».')
+      if ((a.tipo === 'romper' || a.tipo === 'continuar') && !bucles) di('«Salir del bucle» y «Pasar a la siguiente vuelta» solo sirven dentro de un bucle.')
+      if (a.tipo === 'si' || a.tipo === 'mientras') {
+        if (!a.condiciones.lista.length) di('falta la condición de una acción.')
+        // Los campos de un registro se leen como «@tabla.campo».
+        if (a.condiciones.lista.some((k) => !hay(k.control))) di('una condición usa un control que ya no existe.')
+      }
+      if (a.tipo === 'por_cada') {
+        const t = tabla(a.tabla)
+        if (!t) di(a.tabla ? `la tabla «${a.tabla}» no existe.` : 'elige la tabla que se recorre.')
+        else for (const k of a.filtro.lista) if (!t.columnas.some((q) => q.nombre === k.control)) di(`el campo «${k.control}» no existe en «${t.nombre}».`)
+      }
+      if (a.tipo === 'pedir' && a.entrada === 'lista' && !a.opciones.length) di('faltan las opciones de la lista que se pide.')
     }
   }
   if (!p.formularios.length) avisos.push('El proyecto no tiene formularios.')
@@ -202,17 +217,15 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
       if (c.alAbrir && !existe(c.alAbrir)) avisos.push(`${donde}: abre un formulario que ya no existe.`)
       if (c.tipo === 'navegador' && !f.tabla) avisos.push(`${donde}: necesita que el formulario tenga una tabla.`)
       if (c.menu && !f.controles.some((o) => o.id === c.menu)) avisos.push(`${donde}: su menú contextual ya no existe.`)
-      acciones(f, donde, [...(c.clic ?? []), ...(c.dobleClic ?? []), ...(c.cambio ?? [])])
       const atajos = new Set<string>()
       for (const e of todosLosElementos(c.elementos)) {
-        acciones(f, `${donde} «${e.texto}»`, e.acciones)
         const atajo = e.atajo?.toLowerCase().replaceAll(' ', '')
         if (atajo && atajos.has(atajo)) avisos.push(`${donde}: el atajo ${e.atajo} está repetido.`)
         if (atajo) atajos.add(atajo)
       }
     }
     if (f.menu && !f.controles.some((o) => o.id === f.menu)) avisos.push(`${f.nombre}: su menú contextual ya no existe.`)
-    acciones(f, f.nombre, f.alAbrirse ?? [])
+    for (const l of listasDe(f)) acciones(f, [f.nombre, l.control?.nombre].filter(Boolean).join('.') + (l.elemento ? ` «${l.elemento.texto}»` : ''), l.acciones, l.evento)
   }
   if (p.conexion?.motor === 'sqlite')
     for (const t of tablasUsadas(p, tablas)) {

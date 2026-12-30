@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import esquema from '../../../ide/src/ia/plan.schema.json'
 import { revisar } from '../nucleo/generador'
 import { CATALOGO, type Proyecto } from '../nucleo/modelo'
-import { comprobar, contexto, describir, tablaDe, type Operacion } from './plan'
+import { ACCIONES } from './logica'
+import { comprobar, contexto, describir, tablaDe, type AccionPlan, type Operacion } from './plan'
 
 const proyecto = (): Proyecto => ({
   formato: 1, id: 'p', nombre: 'P', version: '1', tema: { acento: '#005961', modo: 'claro' },
@@ -82,9 +83,46 @@ describe('plan de la IA', () => {
     expect(JSON.stringify(contexto(p, [], null))).toContain('"control":"txtCedula"')
   })
 
+  it('pone condiciones, bucles y validación, y los lee igual', () => {
+    const a = (tipo: string, extra: object = {}) => ({ tipo, formulario: '', control: '', texto: '', ...extra }) as AccionPlan
+    const acciones = [
+      a('por_cada', { tabla: 'ventas', unir: 'todas', condiciones: [{ dato: 'total', operador: 'mayor', valor: '10' }] }),
+      a('si', { unir: 'alguna', condiciones: [{ dato: '@ventas.total', operador: 'mayor', valor: '100' }, { dato: 'txtMax', operador: 'vacio', valor: '' }] }),
+      a('calcular', { control: '@suma', texto: '{suma}', operacion: '+', valor: '{ventas.total}' }),
+      a('sino'), a('romper'), a('fin'), a('fin'),
+      a('intentar'), a('preguntar', { texto: '¿Seguir?' }), a('mensaje', { texto: '{suma}', clase: 'exito' }), a('fin'), a('sino'), a('notificar', { texto: '{error}', clase: 'error' }), a('fin'),
+    ]
+    const base = [plan[0], plan[1], { op: 'crear_formulario', nombre: 'frmPanel', titulo: 'R', tabla: '', en_menu: true, ancho: 400, alto: 300 }, control({ tipo: 'texto', nombre: 'txtMax' }), control({ nombre: 'btnSumar', y: 80 })] as Operacion[]
+    const poner = (l: AccionPlan[], evento = 'clic', c = 'btnSumar') => ({ op: 'poner_acciones', formulario: 'frmPanel', control: c, evento, acciones: l }) as Operacion
+    const p = comprobar(proyecto(), [], [...base, poner(acciones), poner([a('detener')], 'antesGuardar', ''),
+      { op: 'cambiar_validacion', formulario: 'frmPanel', control: 'txtMax', obligatorio: true, aviso_vacio: 'Falta', aviso_invalido: '', reglas: [{ operador: 'empieza', valor: 'A', texto: 'Con A' }] }])
+    const f = p.formularios[0]
+    const [max, boton] = f.controles
+    expect(boton.clic).toMatchObject([
+      { tipo: 'por_cada', tabla: 'ventas', filtro: { lista: [{ control: 'total' }] }, acciones: [{ tipo: 'si', condiciones: { unir: 'alguna', lista: [{ control: '@ventas.total' }, { control: max.id }] }, entonces: [{ tipo: 'calcular', a: '{suma}', b: '{ventas.total}' }], sino: [{ tipo: 'romper' }] }] },
+      { tipo: 'intentar', acciones: [{ tipo: 'preguntar', entonces: [{ tipo: 'mensaje' }], sino: [] }], error: [{ tipo: 'notificar', texto: '{error}' }] },
+    ])
+    expect(max).toMatchObject({ obligatorio: true, avisoVacio: 'Falta', reglas: [{ operador: 'empieza' }] })
+    // La IA recibe lo que hay con la misma forma en la que lo escribe.
+    const leido = contexto(p, [], null).formularios[0]
+    expect(leido.eventos).toEqual({ antesGuardar: [{ tipo: 'detener' }] })
+    const otra = comprobar(proyecto(), [], [...base, poner(JSON.parse(JSON.stringify(leido.controles[1].eventos.clic)))])
+    expect(contexto(otra, [], null).formularios[0].controles[1].eventos).toEqual(leido.controles[1].eventos)
+
+    for (const [malas, motivo] of [
+      [[a('si')], 'fin'], [[a('fin')], 'sin su bloque'], [[a('repetir', { valor: '2' }), a('sino'), a('fin')], 'no admite'], [[a('romper')], 'bucle'],
+      [[a('poner', { control: 'txtNada' })], 'txtNada'], [[a('por_cada', { tabla: 'ventas', condiciones: [{ dato: 'zz', operador: 'vacio', valor: '' }] }), a('fin')], 'zz'],
+    ] as [AccionPlan[], string][])
+      expect(() => comprobar(proyecto(), [], [...base, poner(malas)])).toThrow(motivo)
+    expect(() => comprobar(proyecto(), [], [...base, poner([], 'siVacio')])).toThrow('siVacio')
+  })
+
   it('el esquema coincide con los controles que existen', () => {
     const agregar = esquema.properties.operaciones.items.anyOf.find((o) => o.properties.op.enum[0] === 'agregar_control')!
     expect([...agregar.properties.tipo!.enum].sort()).toEqual(Object.keys(CATALOGO).sort())
     expect(Object.keys(control({})).sort()).toEqual([...agregar.required].sort())
+    // Toda acción del editor se puede pedir a la IA.
+    const tipos = agregar.properties.acciones!.items.properties.tipo.enum
+    expect([...tipos].sort()).toEqual([...ACCIONES.flatMap(([, l]) => l.map(([k]) => k)), 'sino', 'fin'].sort())
   })
 })

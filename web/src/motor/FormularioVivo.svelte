@@ -1,16 +1,16 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core'
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { claveDe, datos, mensajeError, mostrar } from '../nucleo/api'
-  import { avisar, notar, preguntar } from '../nucleo/avisos.svelte'
+  import { Corte, ejecutar, Fallo, fechaDeHoy, probar, todosLosElementos, valorDeTexto, type Ambito, type Entorno, type Lectura } from '../nucleo/acciones'
+  import { avisar, dialogo, notar, preguntar } from '../nucleo/avisos.svelte'
   import BarraHerramientas from '../nucleo/BarraHerramientas.svelte'
   import BarraMenu from '../nucleo/BarraMenu.svelte'
   import ControlVista from '../nucleo/ControlVista.svelte'
   import { esAtajo, fallo } from '../nucleo/formato'
-  import { todosLosElementos } from '../nucleo/generador'
   import { posicion } from '../nucleo/geometria'
   import MenuContextual from '../nucleo/MenuContextual.svelte'
-  import { CATALOGO, seVe, ventanaDe, type Accion, type Control, type ElementoMenu, type Fila, type Formulario, type Tabla, type Valor } from '../nucleo/modelo'
+  import { CATALOGO, seVe, ventanaDe, type Accion, type Columna, type Control, type ElementoMenu, type Fila, type Formulario, type Regla, type Tabla, type Valor } from '../nucleo/modelo'
 
   interface Props {
     formulario: Formulario
@@ -36,11 +36,16 @@
   /** Lo que las acciones han cambiado de cada control. */
   let cambios = $state<Record<string, Partial<Pick<Control, 'visible' | 'activo' | 'texto'>>>>({})
   let paginas = $state<Record<string, number>>({})
-  let faltan = $state<string[]>([])
+  /** Lo que le falta al dato de cada control para poder guardarlo. */
+  let errores = $state<Record<string, string>>({})
+  /** Valor de las variables que crean las acciones. */
+  const variables: Record<string, Valor> = {}
   let editado = false
   let contextual = $state<{ control: Control; x: number; y: number } | null>(null)
   let contenedor: HTMLElement
   const ocupados = new Set<string>()
+  let abierto = true
+  let guardando = false
 
   const vivos = $derived(f.controles.map((c) => (cambios[c.id] ? { ...c, ...cambios[c.id] } : c)))
   const vivo = (id: string | undefined) => vivos.find((c) => c.id === id)
@@ -52,9 +57,11 @@
   function ahora() {
     const d = new Date()
     const n = (v: number) => String(v).padStart(2, '0')
-    return { fecha: `${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())}`, hora: `${n(d.getHours())}:${n(d.getMinutes())}`, segundos: n(d.getSeconds()) }
+    return { fecha: fechaDeHoy(d), hora: `${n(d.getHours())}:${n(d.getMinutes())}`, segundos: n(d.getSeconds()) }
   }
   function convertir(c: Control, v: string): Valor {
+    if (v && (c.tipo === 'fecha' || c.tipo === 'calendario')) v = v.slice(0, 10)
+    if (v && c.tipo === 'fecha_hora' && /^\d{4}-\d\d-\d\d$/.test(v)) v += 'T00:00'
     if (c.tipo === 'casilla' || c.tipo === 'interruptor') return ['true', 'sí', 'si', '1'].includes(v.trim().toLowerCase())
     if (v === '') return null
     if (['hoy', 'ahora'].includes(v.toLowerCase())) {
@@ -78,12 +85,14 @@
     alEditar?.(si)
   }
   const esperas: Record<string, ReturnType<typeof setTimeout>> = {}
+  const tocados = new Set<string>()
   function cambiar(c: Control, v: Valor) {
     if (c.campo) {
       valores[c.campo] = v
       marcar(true)
     } else locales[c.id] = v
-    faltan = faltan.filter((id) => id !== c.id)
+    delete errores[c.id]
+    tocados.add(c.id)
     if (!c.cambio?.length) return
     // Al escribir no se actúa en cada tecla, sino al hacer una pausa.
     clearTimeout(esperas[c.id])
@@ -96,19 +105,43 @@
     for (let k: Control | undefined = c; k?.dentro; k = f.controles.find((o) => o.id === k!.dentro!.id)) paginas[k.dentro.id] = k.dentro.pagina
   }
 
-  async function guardar(): Promise<boolean> {
-    if (!tabla) return false
+  /** Motivo por el que no vale el dato de un control, contando sus reglas. */
+  function motivo(c: Control, ambito: Ambito = {}): string | null {
+    const cumple = (r: Regla) => probar(r.operador, valorDe(c), valorDeTexto(r.valor, (n) => leer(n, ambito)))
+    return CATALOGO[c.tipo].dato ? fallo(c, valorDe(c), cumple) : null
+  }
+  /** Revisa todos los controles que se ven, marca los que fallan y lleva al primero. */
+  async function validar() {
     const revisados = vivos.filter((c) => CATALOGO[c.tipo].dato && seVe(f, c, (id) => dentroDe(c, id), (k) => vivo(k.id)!.visible))
-    const malos = revisados.map((c) => [c, fallo(c, valorDe(c))] as const).filter(([, m]) => m)
-    faltan = malos.map(([c]) => c.id)
-    if (malos.length) {
-      const [c, motivo] = malos[0]
-      descubrir(c)
-      await Promise.resolve()
-      contenedor.querySelector<HTMLElement>(`[data-control="${c.id}"] :is(input, select, textarea, button)`)?.focus()
-      notar(motivo!, 'error')
-      return false
+    const malos = revisados.map((c) => [c, motivo(c)] as const).filter(([, m]) => m)
+    errores = Object.fromEntries(malos.map(([c, m]) => [c.id, m!]))
+    if (!malos.length) return
+    await enfocar(malos[0][0])
+    throw new Fallo(malos.length === 1 ? malos[0][1]! : `Hay ${malos.length} datos por corregir. ${malos[0][1]}`)
+  }
+  async function enfocar(c: Control) {
+    descubrir(c)
+    await tick()
+    contenedor?.querySelector<HTMLElement>(`[data-control="${c.id}"] :is(input, select, textarea, button):not(:disabled)`)?.focus()
+  }
+
+  async function guardar(callado = false) {
+    if (!tabla) throw new Fallo('Este formulario no tiene una tabla en la que guardar.')
+    // Dos pulsaciones seguidas crearían dos registros.
+    if (guardando) throw new Corte('detener')
+    guardando = true
+    try {
+      await ejecutar(f.antesGuardar ?? [], entorno)
+      await validar()
+      await escribir()
+    } finally {
+      guardando = false
     }
+    if (!callado) notar('Guardado')
+    await ejecutar(f.alGuardar ?? [], entorno)
+  }
+  async function escribir() {
+    if (!tabla) return
     const nuevos: Fila = {}
     for (const c of f.controles) {
       if (!CATALOGO[c.tipo].dato || !c.campo) continue
@@ -123,8 +156,6 @@
     valores = { ...original }
     marcar(false)
     alCambiarDatos()
-    notar('Guardado')
-    return true
   }
   /** Página del contenedor en la que está el control, para no descartarlo por estar en otra pestaña. */
   function dentroDe(c: Control, contenedor: string): number {
@@ -132,99 +163,189 @@
     return 0
   }
 
-  async function eliminar(): Promise<boolean> {
-    if (!tabla || !clave) return false
-    if (!original) {
-      notar('Este registro todavía no se ha guardado.', 'error')
-      return false
-    }
-    if (!(await preguntar('Eliminar registro', 'El registro se borrará de forma definitiva.', 'Eliminar', true))) return false
+  async function eliminar(callado = false) {
+    if (!tabla || !clave) throw new Fallo('Este formulario no tiene registros que eliminar.')
+    if (!original) throw new Fallo('Este registro todavía no se ha guardado.')
+    if (!callado && !(await preguntar('Eliminar registro', 'El registro se borrará de forma definitiva.', 'Eliminar', true))) throw new Corte('detener')
     await datos.eliminar(tabla.nombre, original[clave])
     limpiar()
     alCambiarDatos()
-    notar('Registro eliminado')
-    return true
+    if (!callado) notar('Registro eliminado')
   }
 
   function limpiar() {
     original = null
     valores = vacio()
-    faltan = []
+    errores = {}
+    tocados.clear()
     marcar(false)
   }
 
-  const descartar = async () => !editado || preguntar('Hay cambios sin guardar', 'Si continúas, se perderán.', 'Descartar cambios', true)
+  async function descartar() {
+    if (editado && !(await preguntar('Hay cambios sin guardar', 'Si continúas, se perderán.', 'Descartar cambios', true))) throw new Corte('detener')
+  }
 
-  async function navegar(a: 'primero' | 'anterior' | 'siguiente' | 'ultimo'): Promise<boolean> {
-    if (!tabla || !clave || !(await descartar())) return false
+  async function navegar(a: 'primero' | 'anterior' | 'siguiente' | 'ultimo') {
+    if (!tabla || !clave) throw new Fallo('Este formulario no tiene registros que recorrer.')
+    await descartar()
     const desde = a === 'primero' || a === 'ultimo' || !original ? null : original[clave]
     const fila = await datos.vecino(tabla.nombre, desde, desde === null ? a !== 'ultimo' && a !== 'anterior' : a === 'siguiente')
-    if (!fila) {
-      notar(desde === null ? 'Todavía no hay registros.' : 'No hay más registros.', 'error')
-      return false
-    }
+    if (!fila) throw new Fallo(desde === null ? 'Todavía no hay registros.' : 'No hay más registros.')
     original = fila
     valores = { ...fila }
-    faltan = []
+    errores = {}
+    tocados.clear()
     marcar(false)
-    return true
   }
 
-  /** Sustituye {fecha}, {hora} y {nombreDeUnControl} por su valor. */
-  function componer(texto: string): string {
-    return texto.replace(/\{([\p{L}\p{N}_]+)\}/gu, (todo, n: string) => {
-      const { fecha, hora, segundos } = ahora()
-      if (n === 'hora') return `${hora}:${segundos}`
-      if (n === 'fecha') return mostrar(fecha, 'fecha')
-      const c = vivos.find((c) => c.nombre.toLowerCase() === n.toLowerCase())
-      if (!c) return todo
-      return CATALOGO[c.tipo].dato ? mostrar(valorDe(c), tabla?.columnas.find((k) => k.nombre === c.campo)?.tipo) : (c.texto ?? '')
-    })
+  // ---- Lo que las acciones leen y escriben ----
+
+  const lectura = (valor: Valor, tipo?: Columna['tipo']): Lectura => ({ valor, visible: mostrar(valor, tipo) })
+  const DE_FECHA: Partial<Record<Control['tipo'], Columna['tipo']>> = { fecha: 'fecha', calendario: 'fecha', fecha_hora: 'fecha_hora', casilla: 'booleano', interruptor: 'booleano' }
+  function deControl(c: Control): Lectura {
+    if (CATALOGO[c.tipo].dato) return lectura(valorDe(c), tabla?.columnas.find((k) => k.nombre === c.campo)?.tipo ?? DE_FECHA[c.tipo])
+    if (c.tipo === 'pestanas') return lectura(String(pagina(c.id) + 1))
+    return lectura(c.texto ?? '')
+  }
+  function leer(nombre: string, ambito: Ambito): Lectura | undefined {
+    const [t, campo] = nombre.split('.')
+    if (campo) {
+      const fila = ambito.filas?.[t]
+      const col = tablas.find((o) => o.nombre === t)?.columnas.find((k) => k.nombre === campo)
+      return fila && col ? lectura(fila[campo] ?? null, col.tipo) : undefined
+    }
+    const { fecha, hora, segundos } = ahora()
+    switch (nombre) {
+      case 'hora': return lectura(`${hora}:${segundos}`)
+      case 'fecha': return lectura(fecha, 'fecha')
+      case 'error': return lectura(ambito.error ?? '')
+      case 'vuelta': return lectura(String(ambito.vuelta ?? 0))
+      case 'registro_nuevo': return lectura(!original, 'booleano')
+      case 'hay_cambios': return lectura(editado, 'booleano')
+    }
+    const c = vivos.find((c) => c.nombre.toLowerCase() === nombre.toLowerCase())
+    if (c) return deControl(c)
+    return nombre in variables ? lectura(variables[nombre]) : undefined
   }
 
-  function poner(c: Control, texto: string) {
-    if (CATALOGO[c.tipo].dato) cambiar(c, convertir(c, texto))
-    else if (c.tipo === 'pestanas') paginas[c.id] = Math.min((c.paginas?.length ?? 1) - 1, Math.max(0, (Math.round(Number(texto)) || 1) - 1))
+  /** Controles que guardan el dato en sí; los demás enseñan un texto. */
+  const EXACTOS: Control['tipo'][] = ['numero', 'casilla', 'interruptor', 'fecha', 'hora', 'fecha_hora', 'calendario', 'deslizador', 'progreso', 'color', 'lista', 'lista_visible', 'opciones']
+  function poner(dato: string, l: Lectura) {
+    if (dato.startsWith('@')) return void (variables[dato.slice(1)] = l.valor)
+    const c = vivo(dato)
+    if (!c) throw new Fallo('Una acción usa un control que ya no existe.')
+    const texto = EXACTOS.includes(c.tipo) ? (l.valor === null ? '' : String(l.valor)) : l.visible
+    if (CATALOGO[c.tipo].dato) cambiar(c, convertir(c, c.tipo === 'numero' ? texto.replace(',', '.') : texto))
+    else if (c.tipo === 'pestanas') paginas[c.id] = Math.min((c.paginas?.length ?? 1) - 1, Math.max(0, (Math.round(Number(l.valor)) || 1) - 1))
     else cambios[c.id] = { ...cambios[c.id], texto }
   }
 
-  async function una(a: Accion): Promise<boolean> {
-    if ('control' in a) {
-      const c = vivo(a.control)
-      if (!c) return false
-      if (a.tipo === 'poner') poner(c, componer(a.valor))
-      else if (a.tipo === 'sumar') {
-        const actual = Number(CATALOGO[c.tipo].dato ? valorDe(c) : c.texto) || 0
-        // Se redondea para que 0,1 + 0,2 no deje decimales sobrantes.
-        poner(c, String(Number((actual + (Number(componer(a.valor).replace(',', '.')) || 0)).toFixed(6))))
-      } else if (a.tipo === 'mostrar' || a.tipo === 'ocultar') cambios[c.id] = { ...cambios[c.id], visible: a.tipo === 'mostrar' }
-      else cambios[c.id] = { ...cambios[c.id], activo: a.tipo === 'activar' }
-      return true
-    }
-    switch (a.tipo) {
-      case 'guardar': return guardar()
-      case 'eliminar': return eliminar()
-      case 'nuevo': if (!(await descartar())) return false; limpiar(); return true
-      case 'primero': case 'anterior': case 'siguiente': case 'ultimo': return navegar(a.tipo)
-      case 'cerrar': alCerrar(); return true
-      case 'salir': await invoke('app_salir'); return true
-      case 'refrescar': alCambiarDatos(); return true
-      case 'abrir': alAbrir(a.formulario, null); return true
-      case 'mensaje': await avisar(f.titulo, componer(a.texto)); return true
+  const entorno: Entorno = {
+    leer, poner,
+    vive: () => abierto,
+    valor(dato, ambito) {
+      if (dato.startsWith('@')) return leer(dato.slice(1), ambito)?.valor ?? null
+      const c = vivo(dato)
+      return c ? deControl(c).valor : null
+    },
+    motivo: (id) => {
+      const c = vivo(id)
+      return c ? motivo(c) : null
+    },
+    async filas(t, condiciones, alguna) {
+      // Se leen todas antes de empezar: lo que se haga con una no cambia cuáles son las demás.
+      const r: Fila[] = []
+      const lista = condiciones.map((k) => ({ campo: k.control, operador: k.operador, valor: ['hoy', 'ahora'].includes(k.valor.toLowerCase()) ? ahora().fecha : k.valor }))
+      for (;;) {
+        const p = await datos.listar(t, { condiciones: lista, alguna, limite: 1000, desplazamiento: r.length })
+        r.push(...p.filas)
+        if (!p.filas.length || r.length >= p.total) return r
+      }
+    },
+    preguntar: async (p) => (await dialogo({ titulo: p.titulo || f.titulo, texto: p.texto, clase: p.clase ?? 'pregunta', aceptar: p.si, cancelar: p.no })) !== null,
+    pedir: (p) => dialogo({ titulo: p.titulo || f.titulo, texto: p.texto, aceptar: 'Aceptar', cancelar: 'Cancelar', entrada: { tipo: p.entrada, opciones: p.opciones, inicial: p.inicial, obligatorio: p.obligatorio } }),
+    async hacer(a) {
+      if ('control' in a) {
+        const c = vivo(a.control)
+        if (!c) throw new Fallo('Una acción usa un control que ya no existe.')
+        if (a.tipo === 'enfocar') await enfocar(c)
+        else if (a.tipo === 'marcar_error') errores[c.id] = a.texto || 'El valor no es válido.'
+        else if (a.tipo === 'mostrar' || a.tipo === 'ocultar') cambios[c.id] = { ...cambios[c.id], visible: a.tipo === 'mostrar' }
+        else cambios[c.id] = { ...cambios[c.id], activo: a.tipo === 'activar' }
+        return
+      }
+      switch (a.tipo) {
+        case 'guardar': return guardar(a.callado)
+        case 'eliminar': return eliminar(a.callado)
+        case 'nuevo': await descartar(); return limpiar()
+        case 'primero': case 'anterior': case 'siguiente': case 'ultimo': return navegar(a.tipo)
+        case 'validar': return validar()
+        case 'cerrar': return alCerrar()
+        case 'salir': return invoke('app_salir')
+        case 'refrescar': return alCambiarDatos()
+        case 'abrir': return alAbrir(a.formulario, null)
+        case 'mensaje': await avisar(a.titulo || f.titulo, a.texto, a.clase); return
+        case 'notificar': return notar(a.texto, a.clase)
+        // Si el escritorio no admite notificaciones, el aviso no se pierde.
+        case 'notificar_sistema': return invoke<void>('app_notificar', { titulo: a.titulo, texto: a.texto }).catch(() => notar(a.titulo ? `${a.titulo}: ${a.texto}` : a.texto, 'informacion'))
+      }
+    },
+  }
+
+  /** Un error que ninguna acción «Intentar» atendió: lo que diga el formulario o, si no dice nada, un aviso. */
+  async function atender(e: unknown) {
+    const error = mensajeError(e)
+    if (!f.alError?.length || !abierto) return notar(error, 'error')
+    try {
+      await ejecutar(f.alError, entorno, { error })
+    } catch (otro) {
+      if (!(otro instanceof Corte)) notar(mensajeError(otro), 'error')
     }
   }
 
-  /** En orden; si una no se completa, las siguientes no se ejecutan. Cada origen espera a terminar antes de repetirse. */
-  async function hacer(acciones: Accion[] | undefined, origen = 'pulsar') {
+  /** Cada origen espera a terminar antes de repetirse. */
+  async function hacer(acciones: Accion[] | undefined, origen: string) {
     if (!acciones?.length || ocupados.has(origen)) return
     ocupados.add(origen)
     try {
-      for (const a of acciones) if (!(await una(a))) break
+      await ejecutar(acciones, entorno)
     } catch (e) {
-      notar(mensajeError(e), 'error')
+      if (!(e instanceof Corte)) await atender(e)
     } finally {
       ocupados.delete(origen)
     }
+  }
+
+  // ---- Entrar y salir de un control ----
+
+  let pulsando = false
+  /** Si se sale pulsando en otro sitio, primero se atiende esa pulsación: puede ser la que cierra. */
+  const suelto = () => new Promise<void>((ok) => {
+    if (!pulsando) return void setTimeout(ok, 0)
+    window.addEventListener('pointerup', () => setTimeout(ok, 30), { once: true })
+  })
+  const fuera = (e: FocusEvent) => !(e.currentTarget as Element).contains(e.relatedTarget as Node | null)
+  function entrar(e: FocusEvent, c: Control) {
+    if (fuera(e)) hacer(c.entrar, `entrar-${c.id}`)
+  }
+  async function salir(e: FocusEvent, id: string) {
+    // Al cambiar de ventana no se sale del control.
+    if (!fuera(e) || !document.hasFocus()) return
+    await suelto()
+    // Lo que se escribió cambia por su cuenta antes de comprobarlo.
+    await tick()
+    const c = vivo(id)
+    if (!abierto || !c) return
+    if (CATALOGO[c.tipo].dato) {
+      const malo = motivo(c)
+      const vacio = probar('vacio', valorDe(c), null)
+      if (tocados.has(id)) {
+        if (malo) errores[id] = malo
+        else delete errores[id]
+      }
+      await hacer(vacio ? c.siVacio : malo ? c.siInvalido : c.siValido, `estado-${id}`)
+    }
+    await hacer(c.salir, `salir-${id}`)
   }
 
   // Como texto, para no reiniciar los relojes cuando cambia otra cosa.
@@ -238,7 +359,10 @@
   })
   onMount(() => {
     hacer(f.alAbrirse, 'abrir')
-    return () => Object.values(esperas).forEach(clearTimeout)
+    return () => {
+      abierto = false
+      Object.values(esperas).forEach(clearTimeout)
+    }
   })
 
   function tecla(e: KeyboardEvent) {
@@ -249,7 +373,7 @@
       if (!o) continue
       e.preventDefault()
       e.stopPropagation()
-      return void hacer(o.acciones)
+      return void hacer(o.acciones, o.id)
     }
   }
   function menu(e: MouseEvent, id: string | undefined) {
@@ -259,10 +383,10 @@
     e.stopPropagation()
     contextual = { control: c, x: e.clientX, y: e.clientY }
   }
-  const elegir = (o: unknown) => hacer((o as ElementoMenu).acciones)
+  const elegir = (o: unknown) => hacer((o as ElementoMenu).acciones, (o as ElementoMenu).id)
 </script>
 
-<svelte:window onkeydown={dentro ? undefined : tecla} />
+<svelte:window onkeydown={dentro ? undefined : tecla} onpointerdowncapture={() => (pulsando = true)} onpointerupcapture={() => (pulsando = false)} onpointercancelcapture={() => (pulsando = false)} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="vivo" onkeydown={dentro ? tecla : undefined} bind:this={contenedor} style:--fondo-formulario={f.colorFondo}>
@@ -274,19 +398,21 @@
       {#each vivos as c (c.id)}
         {#if !CATALOGO[c.tipo].bandeja && seVe(f, c, pagina, (k) => vivo(k.id)!.visible)}
           <div class="control" data-control={c.id} data-nombre={c.nombre} style={posicion(c, f)} title={c.sugerencia} style:cursor={c.cursor}
-            oncontextmenu={(e) => menu(e, c.menu)} ondblclick={() => hacer(c.dobleClic)}>
+            oncontextmenu={(e) => menu(e, c.menu)} ondblclick={() => hacer(c.dobleClic, `doble-${c.id}`)}
+            onfocusin={(e) => entrar(e, c)} onfocusout={(e) => salir(e, c.id)}>
             <ControlVista
               control={c} {tablas} {refresco}
               valor={valorDe(c)}
               decimal={tabla?.columnas.find((k) => k.nombre === c.campo)?.tipo !== 'entero'}
-              invalido={faltan.includes(c.id)}
+              invalido={!!errores[c.id]}
               pagina={pagina(c.id)}
               alPagina={(n) => (paginas[c.id] = n)}
               alCambiar={(v) => cambiar(c, v)}
-              alPulsar={() => c.activo && hacer(c.clic)}
-              alNavegar={(a) => hacer([a])}
+              alPulsar={() => c.activo && hacer(c.clic, c.id)}
+              alNavegar={(a) => hacer([a], c.id)}
               alAbrir={c.alAbrir ? (fila) => alAbrir(c.alAbrir!, fila) : undefined}
             />
+            {#if errores[c.id]}<span class="motivo" role="alert">{errores[c.id]}</span>{/if}
           </div>
         {/if}
       {/each}
@@ -305,5 +431,12 @@
   .desplaza { flex: 1; min-height: 0; overflow: auto; }
   .lienzo { position: relative; width: 100%; height: 100%; }
   .control { position: absolute; }
+  .motivo {
+    display: none; position: absolute; top: calc(100% + 3px); left: 0; z-index: 20; width: max-content; max-width: max(100%, 240px); padding: 3px 8px;
+    border-radius: 4px; background: var(--error); color: var(--superficie); font-size: 12.5px; pointer-events: none;
+  }
+  /* Solo el que enseña un motivo: un contenedor levantado taparía lo que lleva dentro. */
+  .control:has(> .motivo):is(:focus-within, :hover) { z-index: 20; }
+  .control:is(:focus-within, :hover) > .motivo { display: block; }
   .estado { flex: none; height: 26px; padding: 3px 10px; overflow: hidden; border-top: 1px solid var(--linea); background: var(--superficie); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 </style>

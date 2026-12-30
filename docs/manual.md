@@ -66,13 +66,49 @@ aplicación usa la medida del diseño; los menús, las barras y la lista lateral
 El nombre, la versión, el icono y el tema de la aplicación están en **Proyecto > Propiedades de la aplicación**.
 
 ## 5. Decidir qué hace cada cosa
-Haz doble clic en un control, o pulsa el rayo de **Propiedades**, para ver sus eventos y añadir acciones: guardar,
-eliminar, registro nuevo, recorrer registros, abrir un formulario, cerrar, salir, actualizar los datos, mostrar un
-mensaje, poner o sumar un valor, y mostrar, ocultar, activar o desactivar un control. Se hacen en orden y, si una no se
-completa, las siguientes no se ejecutan. Por ejemplo, con Guardar y Cerrar, la ficha sigue abierta si falta un dato.
+Haz doble clic en un control, o pulsa el rayo de **Propiedades**, para ver sus eventos y añadir acciones. Se hacen en
+orden y, si algo falla o se cancela, lo siguiente no se hace: con Guardar y Cerrar, la ficha sigue abierta si falta un dato.
+**Editar en una ventana** da más sitio. Las flechas mueven una acción, también para meterla en un bloque o sacarla.
 
-En los textos puedes escribir `{hora}`, `{fecha}` o el nombre de un control entre llaves, como `{txtNombre}`. Un reloj es
-un temporizador de 1000 ms que pone `{hora}` en una etiqueta.
+### Cuándo
+| Dónde | Eventos |
+|---|---|
+| Botones, enlaces, imágenes | Al pulsar, al hacer doble clic, al entrar, al salir |
+| Controles con datos | Al cambiar, al entrar, al salir, **si queda vacío**, **si no es válido**, **si es válido** |
+| Temporizador (Timer) | En cada tick |
+| Formulario | Al abrirse, antes de guardar, después de guardar, **si ocurre un error** |
+
+### Comprobar los datos
+En **Propiedades > Validación** eliges si el dato es obligatorio, los mensajes y las **reglas**: por ejemplo, «es mayor
+que 0». El valor de una regla puede ser otro control: `{fecInicio}`. Se comprueba al salir del control y al guardar; el
+control que falla se marca y explica el motivo.
+
+### Condiciones y bucles
+- **Si… si no…**: compara un control, una variable, un registro o el estado («el registro es nuevo»). Con varias
+  condiciones, eliges si deben cumplirse todas o basta una.
+- **Repetir varias veces**, **Repetir mientras** y **Por cada registro de** una tabla, con filtro si hace falta.
+  «Salir del bucle» y «Pasar a la siguiente vuelta» funcionan dentro. Un bucle que pasa de 100.000 vueltas se detiene.
+- **Terminar aquí** deja de hacer lo que falte. En «Antes de guardar» impide que se guarde.
+
+### Variables y cálculos
+Una variable guarda un dato mientras el formulario está abierto. Se crea al elegir **Variable nueva…** donde se pide un
+control. **Calcular** suma, resta, multiplica, divide o saca un porcentaje.
+
+En los textos, el botón **+** inserta un dato: un control `{txtNombre}`, una variable `{total}`, `{fecha}`, `{hora}` o, dentro
+de «Por cada registro», un campo `{ventas.total}`. Al cambiar el nombre de un control, sus citas se cambian solas. Un reloj
+es un temporizador de 1000 ms que pone `{hora}` en una etiqueta.
+
+### Mensajes y peticiones
+- **Mostrar un mensaje**: ventana de información, correcto, advertencia o error. Espera a que se acepte.
+- **Preguntar sí o no**: con acciones distintas para cada respuesta.
+- **Pedir un dato**: texto, número, fecha, contraseña o una lista. Se guarda en un control o en una variable. Si se
+  cancela, lo siguiente no se hace.
+- **Mostrar un aviso breve**: aparece en una esquina y se quita solo.
+- **Notificación del sistema**: sale fuera de la aplicación. Si el escritorio no las admite, se muestra dentro.
+
+### Errores
+**Intentar… si falla…** decide qué hacer si algo no se puede completar; `{error}` es el motivo. Lo que nadie atienda llega a
+**Si ocurre un error**, del formulario; si está vacío, aparece un aviso.
 
 **Ver > Lista de errores** revisa el proyecto; pulsa un error para ir al control.
 
