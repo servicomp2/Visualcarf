@@ -39,6 +39,7 @@ IDE visual estilo VB6 (Tauri 2 + Svelte 5 + Rust) que genera aplicaciones de esc
 - `cargo build -p visualcarf` necesita `salida/motores` y `salida/terceros` (`motores.sh` y `terceros.py`).
 - `docs/arquitectura.md` explica las decisiones.
 - Las órdenes de Tauri de una biblioteca van en un módulo, no en la raíz: si no, da error de nombres duplicados.
+- `build.rs` del motor y del IDE se turnan al escribir `gen/`. Sin eso, compilar Linux y Windows a la vez falla de vez en cuando.
 - Una acción nueva: los pasos están en `docs/arquitectura.md`, «Lógica visual».
 - Las operaciones de la IA están en tres sitios que deben coincidir: `ide/src/ia/plan.schema.json`,
   `ide/src/ia/instrucciones.txt` y `web/src/ide/plan.ts`.
