@@ -6,3 +6,7 @@ dist/
 /claves/
 __pycache__/
 gen/
+
+# Notas internas: no se publican
+/ESTADO.md
+/CLAUDE.md

@@ -22,7 +22,6 @@ Descarga el paquete de tu sistema desde la [última versión](https://github.com
 - [Manual de uso](docs/manual.md)
 - [Arquitectura y decisiones](docs/arquitectura.md)
 - [Cambios de cada versión](CAMBIOS.md)
-- [Estado del proyecto](ESTADO.md)
 - [Marca](marca/MARCA.md)
 
 ## Desarrollo
