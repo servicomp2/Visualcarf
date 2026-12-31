@@ -5,6 +5,8 @@
   web y selector de archivo. Eventos nuevos: al pulsar una tecla, al mover el ratón, al elegir una fila, al soltar encima y al
   cerrarse el formulario.
 - Guías que alinean los controles al moverlos y estirarlos. Un grupo de controles se puede guardar como control propio.
+- Un formulario puede heredar los controles y las acciones de otro.
+- Icono junto al reloj para tus aplicaciones, que pueden seguir ahí al cerrar la ventana.
 - Fichas con sus líneas, como una factura: tabla que se edita, precios que se traen solos, importes y totales con fórmulas.
 - Acciones sobre cualquier tabla: crear, cambiar, borrar, buscar y calcular. «Todo o nada» deshace lo hecho si algo falla.
 - Procedimientos con datos y resultado, variables de toda la aplicación, fórmulas con funciones y datos al abrir otro formulario.

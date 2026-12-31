@@ -20,7 +20,7 @@ tauri-build = { version = "2", default-features = false }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", default-features = false, features = ["wry", "compression", "image-png"] }
+tauri = { version = "2", default-features = false, features = ["wry", "compression", "image-png", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["sync"] }
 vcarf-datos = { path = "../crates/datos", default-features = false }
@@ -31,6 +31,7 @@ vcarf-puente = { path = "../crates/puente", default-features = false }
 # necesita en Linux, y los avisos de Windows.
 [target.'cfg(target_os = "linux")'.dependencies]
 gio = "0.22"
+libloading = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.9"

@@ -120,6 +120,11 @@
             <option value="lateral">Lista lateral, si hay varios formularios en el menú</option><option value="ninguna">Ninguna: uso mis menús y botones</option>
           </select>
         </label>
+        <label>Icono junto al reloj
+          <select class="campo" id="app-bandeja" value={p.bandeja ?? ''} onchange={(e) => { const v = e.currentTarget.value as '' | 'icono'; cambiar((p) => (p.bandeja = v || undefined)) }}>
+            <option value="">No</option><option value="icono">Sí, mientras está abierta</option><option value="cerrar">Sí, y al cerrar la ventana sigue ahí</option>
+          </select>
+        </label>
         <label>Tema
           <select class="campo" value={p.tema.modo} onchange={(e) => { const v = e.currentTarget.value as 'claro'; cambiar((p) => (p.tema.modo = v)) }}>
             <option value="claro">Claro</option><option value="oscuro">Oscuro</option><option value="sistema">Como el sistema</option>

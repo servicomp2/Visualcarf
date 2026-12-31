@@ -243,13 +243,23 @@ def nuevos():
         c("txtTecla", "texto", 500, 370, 160, tecla=ver("tecla {tecla}")),
         c("lblVe", "etiqueta", 20, 480, 500, texto="—"),
     ]
-    return proyecto([formulario("frm", "Controles", controles)], "frm")
+    pie = {"izquierda": False, "arriba": False, "derecha": True, "abajo": True}
+    base = formulario("frmBase", "Base", [c("btnBase", "boton", 640, 470, 100, 32, texto="Base", clic=ver("de la base"))], enMenu=False, alAbrirse=ver("abierto"))
+    base["controles"][0]["anclas"] = pie
+    f = formulario("frm", "Controles", controles, base="frmBase")
+    f["alto"] = 560
+    base["alAbrirse"], base["controles"][0]["clic"] = [], [poner("txtTecla", "de la base")]
+    return proyecto([base, f], "frm", bandeja="cerrar")
 
 
 def usar_nuevos(n):
     n.espera("[data-nombre=arbZonas] [role=treeitem]")
     assert n.js("return [...document.querySelectorAll('[data-nombre=arbZonas] [role=treeitem]')].map(e => [e.textContent.trim(), e.ariaLevel])") == [["Norte", "1"], ["Puerto", "2"], ["Sur", "1"]]
     n.captura("d7-controles")
+    # Lo que hereda se acomoda a esta medida y puede usar sus controles.
+    assert n.js("const r = document.querySelector('[data-nombre=btnBase]').getBoundingClientRect(); return [r.x, r.y]") == [640, 510]
+    n.clic("[data-nombre=btnBase] button")
+    n.cumple("return document.querySelector('[data-nombre=txtTecla] input').value === 'de la base'", "la acción heredada")
     n.clic("[data-nombre=arbZonas] [role=treeitem]:nth-child(2)")
     texto(n, "lblVe", "árbol Puerto")
     n.clic("[data-nombre=arbZonas] [role=treeitem]:nth-child(1) button")
@@ -401,6 +411,17 @@ def usar_ide(n):
     n.clic(".dialogo button", "Guardar")
     n.doble(n.centro(n.espera("[data-plantilla=Par]")))
     n.cumple("return document.querySelectorAll('.hoja [data-nombre^=btnBoton]').length === 4", "el control propio se coloca")
+
+    # Otro formulario hereda del que tiene el control propio, y uno nuevo no repite sus nombres.
+    n.clic(".herramientas [aria-label='Formulario nuevo']")
+    n.cumple("return document.querySelectorAll('.hoja [data-nombre]').length === 0", "el formulario vacío")
+    n.clic(".propiedades button[title=Propiedades], .propiedades button[aria-label=Propiedades]")
+    n.elige("#prop-base", n.js("return [...document.querySelectorAll('#prop-base option')].find(o => o.textContent === 'frmNuevo').value"))
+    n.cumple("return document.querySelectorAll('.hoja [data-heredado]').length === 4", "se ven los controles heredados")
+    n.doble(n.centro(n.espera("[data-control=boton]")))
+    nuevo = n.cumple("return document.querySelector('.hoja [data-nombre]')?.dataset.nombre", "el botón propio")
+    assert nuevo not in n.js("return [...document.querySelectorAll('.hoja [data-heredado]')].map(e => e.dataset.heredado)"), nuevo
+    n.captura("d18-herencia")
 
     menu(n, "Proyecto", "Usuarios y permisos")
     n.clic("#con-usuarios")

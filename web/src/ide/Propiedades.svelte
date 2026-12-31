@@ -1,5 +1,6 @@
 <script lang="ts">
   import { relacionDe } from '../nucleo/generador'
+  import { heredaDe } from '../nucleo/herencia'
   import Icono from '../nucleo/Icono.svelte'
   import { aTitulo, CATALOGO, type Control, type Formulario } from '../nucleo/modelo'
   import { renombrarEnTextos, type Evento } from '../nucleo/acciones'
@@ -60,14 +61,14 @@
   let errorNombre = $state('')
   function renombrar(e: Event & { currentTarget: HTMLInputElement }) {
     const n = e.currentTarget.value.trim()
-    const otros: { nombre: string }[] = inf ? (p.informes ?? []) : ide.elegidos.length ? f.controles : p.formularios
+    const otros: { nombre: string }[] = inf ? (p.informes ?? []) : ide.elegidos.length ? ide.contexto.controles.filter((o) => o.id !== primero.id) : p.formularios
     errorNombre = !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(n)
       ? 'Usa letras y números, sin espacios.'
       : otros.some((o) => o !== primero && o.nombre.toLowerCase() === n.toLowerCase()) ? 'Ese nombre ya está en uso.' : ''
     if (!errorNombre)
       ide.cambiar(() => {
         // Las acciones citan los controles por su nombre: {txtNombre}.
-        if (ide.elegidos.length) renombrarEnTextos(f, primero.nombre, n)
+        if (ide.elegidos.length) for (const o of [f, ...p.formularios.filter((o) => heredaDe(p, o, f.id))]) renombrarEnTextos(o, primero.nombre, n)
         if (!inf && !ide.elegidos.length) f.nombre = n
         else primero.nombre = n
       })

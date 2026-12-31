@@ -2,6 +2,7 @@
 import { listasDe, recorrer, todosLosElementos } from './acciones'
 import { errorDeFormula, esFormula } from './formula'
 import { citasDe, elementosDe, type Informe } from './reporte'
+import { completar } from './herencia'
 import {
   aTitulo, crearControl, crearFormulario, nombreLibre,
   type Accion, type Columna, type ColumnaRejilla, type Condiciones, type Control, type Formulario, type Procedimiento, type Proyecto, type Relacion, type Tabla, type TipoControl,
@@ -278,9 +279,14 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
   if (p.inicio && !existe(p.inicio)) avisos.push('El formulario de inicio ya no existe.')
   if (p.formularios.length && !p.formularios.some((f) => f.enMenu || f.id === p.inicio))
     avisos.push('Ningún formulario aparece en el menú ni es el de inicio.')
-  for (const f of p.formularios) {
-    if (f.tabla && !tabla(f.tabla)) avisos.push(`${f.nombre}: la tabla «${f.tabla}» no existe.`)
-    for (const c of f.controles) {
+  for (const propio of p.formularios) {
+    // Se revisa lo suyo, contando con lo que hereda.
+    const f = completar(p, propio)
+    if (propio.base && f === propio) avisos.push(`${f.nombre}: el formulario del que hereda ya no existe.`)
+    const ajenos = new Set(f.controles.filter((c) => !propio.controles.some((k) => k.id === c.id)).map((c) => c.nombre.toLowerCase()))
+    if (propio.tabla && !tabla(propio.tabla)) avisos.push(`${f.nombre}: la tabla «${f.tabla}» no existe.`)
+    for (const c of propio.controles) {
+      if (ajenos.has(c.nombre.toLowerCase())) avisos.push(`${f.nombre}.${c.nombre}: ya hay un control con ese nombre en el formulario del que hereda.`)
       const donde = `${f.nombre}.${c.nombre}`
       if (c.campo && !f.tabla) avisos.push(`${donde}: tiene un campo, pero el formulario no tiene tabla.`)
       if (c.campo && tabla(f.tabla) && !tabla(f.tabla)!.columnas.some((k) => k.nombre === c.campo))
@@ -323,8 +329,8 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
         if (atajo) atajos.add(atajo)
       }
     }
-    if (f.menu && !f.controles.some((o) => o.id === f.menu)) avisos.push(`${f.nombre}: su menú contextual ya no existe.`)
-    for (const l of listasDe(f)) acciones(f, [f.nombre, l.control?.nombre].filter(Boolean).join('.') + (l.elemento ? ` «${l.elemento.texto}»` : ''), l.acciones, l.evento)
+    if (propio.menu && !f.controles.some((o) => o.id === f.menu)) avisos.push(`${f.nombre}: su menú contextual ya no existe.`)
+    for (const l of listasDe(propio)) acciones(f, [f.nombre, l.control?.nombre].filter(Boolean).join('.') + (l.elemento ? ` «${l.elemento.texto}»` : ''), l.acciones, l.evento)
   }
   for (const q of p.procedimientos ?? []) acciones(contextoDe(q), q.nombre, q.acciones, 'procedimiento')
   for (const r of p.roles ?? [])

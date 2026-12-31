@@ -373,6 +373,8 @@ export interface Formulario {
   ventana?: Ventana
   colorFondo?: string
   menu?: string
+  /** Formulario del que hereda controles y acciones: véase `herencia.ts`. */
+  base?: string
   alAbrirse?: Accion[]
   antesGuardar?: Accion[]
   alGuardar?: Accion[]
@@ -425,6 +427,8 @@ export interface Proyecto {
   icono?: string
   /** Lista lateral con los formularios del menú. */
   navegacion?: 'lateral' | 'ninguna'
+  /** Icono junto al reloj. Con `cerrar`, la aplicación sigue ahí al cerrar su ventana. */
+  bandeja?: 'icono' | 'cerrar'
   formularios: Formulario[]
   informes?: Informe[]
   procedimientos?: Procedimiento[]
@@ -606,8 +610,10 @@ export function colocar(f: Formulario, c: Control) {
   f.controles.splice(padre + 1, 0, c)
 }
 
+/** Nombres que un formulario hereda. El IDE lo cambia, porque aquí no se conoce el proyecto. */
+export const heredados = { nombres: (_: Formulario): string[] => [] }
 export function nombreLibre(form: Formulario, base: string): string {
-  const usados = new Set(form.controles.map((c) => c.nombre.toLowerCase()))
+  const usados = new Set([...form.controles.map((c) => c.nombre), ...heredados.nombres(form)].map((n) => n.toLowerCase()))
   if (!usados.has(base.toLowerCase())) return base
   let n = 2
   while (usados.has(`${base}${n}`.toLowerCase())) n++

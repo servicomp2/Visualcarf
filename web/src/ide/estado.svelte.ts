@@ -4,8 +4,9 @@ import { datos, mensajeError } from '../nucleo/api'
 import { avisar, notar, preguntar } from '../nucleo/avisos.svelte'
 import { agregarCampo, agregarCampos, agregarDetalle, contextoDe, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
 import { ajustar, contenedorEn, encajar } from '../nucleo/geometria'
+import { antepasados, completar } from '../nucleo/herencia'
 import {
-  aArchivo, CATALOGO, colocar, conContenido, crearControl, crearFormulario, nombreLibre, nuevoId, PIEZAS,
+  aArchivo, CATALOGO, colocar, conContenido, crearControl, crearFormulario, heredados, nombreLibre, nuevoId, PIEZAS,
   type Conexion, type Control, type Formulario, type Plantilla, type Procedimiento, type Proyecto, type Tabla,
 } from '../nucleo/modelo'
 import { anchoUtil, citasDe, elementosDe, ordenarSecciones, type Elemento, type Informe, type Seccion } from '../nucleo/reporte'
@@ -70,7 +71,8 @@ class Estado {
     return v?.que === 'procedimiento' ? (this.proyecto?.procedimientos?.find((q) => q.id === v.id) ?? null) : null
   })
   /** Lo que pueden usar las acciones que se editan: el formulario o, en un procedimiento, solo sus datos. */
-  contexto = $derived<Formulario>(this.formulario ?? contextoDe(this.procedimiento))
+  /** Lo que ven las acciones: el formulario abierto con lo que hereda, o el procedimiento. */
+  contexto = $derived<Formulario>(this.formulario ? completar(this.proyecto!, this.formulario) : contextoDe(this.procedimiento))
   parametros = $derived<string[]>(this.procedimiento?.parametros ?? [])
   informe = $derived.by<Informe | null>(() => {
     const v = this.vista
@@ -273,6 +275,7 @@ class Estado {
     this.cambiar(() => {
       p.formularios = p.formularios.filter((o) => o.id !== f.id)
       if (p.inicio === f.id) p.inicio = null
+      for (const o of p.formularios) if (o.base === f.id) delete o.base
       this.#limpiarPestanas()
     })
   }
@@ -859,3 +862,5 @@ function separar(c: Conexion): { limpia: Conexion; contrasena: string } {
 }
 
 export const ide = new Estado()
+
+heredados.nombres = (f) => (ide.proyecto ? antepasados(ide.proyecto, f).flatMap((o) => o.controles.map((c) => c.nombre)) : [])

@@ -3,6 +3,7 @@
   import { aplicarTema } from '../nucleo/api'
   import BarraHerramientas from '../nucleo/BarraHerramientas.svelte'
   import { ajustar, encajar, estirar, guias, mover, redimensionar, seTocan, type Asa, type Caja, type Guia } from '../nucleo/geometria'
+  import { antepasados } from '../nucleo/herencia'
   import Icono from '../nucleo/Icono.svelte'
   import type { Opcion } from '../nucleo/ListaMenu.svelte'
   import MenuContextual from '../nucleo/MenuContextual.svelte'
@@ -21,9 +22,14 @@
   const p = $derived(ide.proyecto!)
   const v = $derived(ventanaDe(f))
   const titulo = $derived({ formulario: f.titulo, aplicacion: p.nombre, ambos: `${f.titulo} - ${p.nombre}` }[v.rotulo])
-  const deBarra = (t: Control['tipo']) => f.controles.find((c) => c.tipo === t)
+  /** Con lo que hereda, que se ve pero se cambia en su formulario. */
+  const todo = $derived(ide.contexto)
+  const propio = (c: Control) => f.controles.some((k) => k.id === c.id)
+  const ajenos = $derived(todo === f ? [] : todo.controles.filter((c) => !propio(c)))
+  const suyo = (c: Control) => antepasados(p, f).find((o) => o.controles.some((k) => k.id === c.id))
+  const deBarra = (t: Control['tipo']) => todo.controles.find((c) => c.tipo === t)
   const enBandeja = $derived(f.controles.filter((c) => CATALOGO[c.tipo].bandeja))
-  const seVeAqui = (c: Control) => !CATALOGO[c.tipo].bandeja && seVe(f, c, ide.pagina, () => true)
+  const seVeAqui = (c: Control) => !CATALOGO[c.tipo].bandeja && seVe(todo, c, ide.pagina, () => true)
   let marcoVentana = $state<HTMLElement>()
   let contextual = $state<{ x: number; y: number } | null>(null)
 
@@ -63,7 +69,7 @@
     const dentro = c.dentro
     const padre = f.controles.find((k) => k.id === dentro?.id)
     return {
-      otras: f.controles.filter((k) => !moviendo.has(k.id) && k.id !== dentro?.id && seVeAqui(k)).map(caja),
+      otras: todo.controles.filter((k) => !moviendo.has(k.id) && k.id !== dentro?.id && seVeAqui(k)).map(caja),
       marco: padre ? cajaInterior(padre, dentro!.pagina) : { x: 0, y: 0, ancho: f.ancho, alto: f.alto },
     }
   }
@@ -215,10 +221,17 @@
   function elegir(e: PointerEvent, c: Control) {
     e.stopPropagation()
     hoja!.focus()
+    if (!propio(c)) return void (ide.seleccion = [])
     ide.seleccion = e.shiftKey || e.ctrlKey ? [...new Set([...ide.seleccion, c.id])] : [c.id]
   }
   /** Como en Visual Basic: doble clic lleva a lo que hace el control. */
   function dobleClic(c: Control) {
+    const otro = !propio(c) && suyo(c)
+    if (otro) {
+      ide.mostrar({ que: 'formulario', id: otro.id })
+      ide.seleccion = [c.id]
+      return
+    }
     ide.seleccion = [c.id]
     if (c.elementos) ide.editandoMenu = c.id
     else {
@@ -230,7 +243,8 @@
   function abrirMenu(e: MouseEvent, c?: Control) {
     e.preventDefault()
     e.stopPropagation()
-    if (c && !ide.seleccion.includes(c.id)) ide.seleccion = [c.id]
+    if (c && !propio(c)) ide.seleccion = []
+    else if (c && !ide.seleccion.includes(c.id)) ide.seleccion = [c.id]
     else if (!c) ide.seleccion = []
     contextual = { x: e.clientX, y: e.clientY }
   }
@@ -300,6 +314,15 @@
       <div class={['hoja', { destino: ide.arrastre, puntos: pref.mostrarCuadricula }]} role="application" aria-label="Diseño de {f.nombre}" tabindex="0"
         style="height:{f.alto}px;--fondo-formulario:{f.colorFondo ?? 'var(--fondo)'};--paso:{Math.max(8, pref.cuadricula) * (pref.cuadricula < 8 ? 1 : pref.cuadricula < 12 ? 2 : 1)}px"
         bind:this={hoja} onpointerdown={tomarFondo} onkeydown={tecla} oncontextmenu={(e) => abrirMenu(e)}>
+        {#each ajenos as c (c.id)}
+          {#if seVeAqui(c)}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="control heredado" title="{c.nombre}, de «{suyo(c)?.nombre}». Doble clic para cambiarlo allí" data-heredado={c.nombre}
+              style="left:{c.x}px;top:{c.y}px;width:{c.ancho}px;height:{c.alto}px" ondblclick={() => dobleClic(c)}>
+              <div class="muestra" inert><ControlVista control={c} tablas={ide.tablas} refresco={ide.refresco} pagina={ide.pagina(c.id)} diseno valor={null} /></div>
+            </div>
+          {/if}
+        {/each}
         {#each f.controles as c (c.id)}
           {#if seVeAqui(c)}
             {const elegido = $derived(ide.seleccion.includes(c.id))}
@@ -327,7 +350,7 @@
           <div class={['guia', g.eje, { hueco: g.hueco }]} style={g.eje === 'x' ? (g.hueco ? `left:${g.desde}px;top:${g.en}px;width:${g.hasta - g.desde}px` : `left:${g.en}px;top:${g.desde}px;height:${g.hasta - g.desde}px`) : g.hueco ? `top:${g.desde}px;left:${g.en}px;height:${g.hasta - g.desde}px` : `top:${g.en}px;left:${g.desde}px;width:${g.hasta - g.desde}px`}></div>
         {/each}
         {#if marco}<div class="marco" style="left:{marco.x}px;top:{marco.y}px;width:{marco.ancho}px;height:{marco.alto}px"></div>{/if}
-        {#if !f.controles.length}
+        {#if !todo.controles.length}
           <p class="vacio">Arrastra aquí un control, un campo o una tabla completa.</p>
         {/if}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -398,6 +421,7 @@
   .ne, .so { cursor: nesw-resize; }
   .n, .s { cursor: ns-resize; }
   .e, .o { cursor: ew-resize; }
+  .heredado { opacity: 0.6; outline: 1px dotted var(--borde); }
   .guia { position: absolute; z-index: 3; pointer-events: none; border: 0 solid #d6336c; }
   .guia.x, .guia.y.hueco { border-left-width: 1px; }
   .guia.y, .guia.x.hueco { border-top-width: 1px; }

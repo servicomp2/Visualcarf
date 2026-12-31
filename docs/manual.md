@@ -50,6 +50,9 @@ desde el explorador: se crean ya conectados. Los paneles se ocultan y se enseña
 | Deshacer y rehacer | Ctrl+Z y Ctrl+Y |
 | Guardar, ejecutar y detener | Ctrl+S, F5 y Mayús+F5 |
 
+Con **Hereda de**, en las propiedades del formulario, lleva los controles y las acciones de otro: útil para repetir un
+encabezado o unos botones. Lo heredado se ve atenuado y se cambia en su formulario, con doble clic. Los cambios llegan a todos.
+
 Al mover o estirar un control aparecen **guías** que lo alinean con los demás, con los bordes y con separaciones iguales. Se
 desactivan en **Ver > Guías de alineación**.
 
@@ -88,7 +91,9 @@ Pulsa en el fondo del formulario para ver sus propiedades: título, icono, tipo 
 borde), botones, estado inicial, medidas mínimas y si se abre en su propia ventana o dentro de la que lo abre. La
 aplicación usa la medida del diseño; los menús, las barras y la lista lateral se suman aparte.
 
-El nombre, la versión, el icono y el tema de la aplicación están en **Proyecto > Propiedades de la aplicación**.
+El nombre, la versión, el icono y el tema de la aplicación están en **Proyecto > Propiedades de la aplicación**. Ahí eliges también
+si pone un **icono junto al reloj** y si sigue ahí al cerrar la ventana. En Linux necesita `libayatana-appindicator3-1`, y en
+algunos escritorios, como GNOME, una extensión; sin la biblioteca, la aplicación se cierra de la forma normal.
 
 ## 5. Decidir qué hace cada cosa
 Haz doble clic en un control, o pulsa el rayo de **Propiedades**, para ver sus eventos y añadir acciones. Se hacen en

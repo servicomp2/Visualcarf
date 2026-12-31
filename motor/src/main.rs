@@ -9,6 +9,7 @@ use tauri::{Manager, State};
 use vcarf_datos::{Base, Conexion, Tabla};
 use vcarf_puente::Abierta;
 
+mod bandeja;
 mod depurar;
 mod notificaciones;
 mod sesion;
@@ -163,6 +164,7 @@ fn main() {
         .manage(ventanas::Abiertas::default())
         .manage(sesion::Sesion::default())
         .manage(sesion::Globales::default())
+        .manage(bandeja::Bandeja::default())
         .manage(depurar::Depurador::default())
         .invoke_handler(tauri::generate_handler![
             app_proyecto,
@@ -179,6 +181,7 @@ fn main() {
             sesion::usuarios_listar,
             sesion::usuarios_guardar,
             sesion::usuarios_eliminar,
+            bandeja::bandeja_oculta,
             depurar::depurar_activo,
             depurar::depurar_detiene,
             depurar::depurar_esperar,
@@ -229,6 +232,10 @@ fn main() {
                 webview: datos.join("webview"),
             });
             ventanas::principal(app.handle())?;
+            // Sin icono, la aplicación funciona igual.
+            if let Err(e) = bandeja::poner(app.handle()) {
+                eprintln!("No se pudo poner el icono junto al reloj: {e}");
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

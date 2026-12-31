@@ -1,6 +1,7 @@
 // Filas del panel de propiedades y de eventos. Cada una sabe leer y cambiar su dato, de modo
 // que la misma sirve para un control o para varios elegidos a la vez.
 import { EVENTOS_CONTROL, EVENTOS_FORMULARIO } from '../nucleo/acciones'
+import { antepasados, completar, heredaDe } from '../nucleo/herencia'
 import { campoVisible, columnasRejilla, relacionDe } from '../nucleo/generador'
 import { encajar, redimensionar } from '../nucleo/geometria'
 import {
@@ -304,7 +305,7 @@ export function filasFormulario(p: Proyecto, f: Formulario, tablas: Tabla[]): Fi
     r.push({ cat, id, nombre, tipo, ayuda, leer: (o) => o[id as keyof Formulario], poner: (o, v) => ((o as any)[id] = v), ...extra })
   const ventana = (id: keyof Ventana, nombre: string, tipo: Fila<Formulario>['tipo'], ayuda: string, extra: Partial<Fila<Formulario>> = {}) =>
     fila('Ventana', `ventana.${id}`, nombre, tipo, ayuda, { leer: (o) => ventanaDe(o)[id], poner: (o, x) => (o.ventana = { ...ventanaDe(o), [id]: x }), ...extra })
-  const forms = (vacio: string): [string, string][] => [['', vacio], ...f.controles.filter((c) => c.tipo === 'menu_contextual').map((c): [string, string] => [c.id, c.nombre])]
+  const forms = (vacio: string): [string, string][] => [['', vacio], ...completar(p, f).controles.filter((c) => c.tipo === 'menu_contextual').map((c): [string, string] => [c.id, c.nombre])]
 
   fila('Diseño', 'nombre', 'Nombre', 'nombre', 'Identifica el formulario dentro del proyecto.')
   fila('Ventana', 'titulo', 'Título', 'texto', 'Se lee en la barra de título y en el menú.')
@@ -329,7 +330,10 @@ export function filasFormulario(p: Proyecto, f: Formulario, tablas: Tabla[]): Fi
     ventana('anchoMinimo', 'Ancho mínimo', 'numero', 'Hasta dónde se puede encoger.', { cat: 'Diseño', min: 80, max: 5000, vacio: '160' })
     ventana('altoMinimo', 'Alto mínimo', 'numero', 'Hasta dónde se puede encoger.', { cat: 'Diseño', min: 40, max: 5000, vacio: '120' })
   }
-  fila('Datos', 'tabla', 'Tabla que edita', 'lista', 'Tabla en la que guardan sus controles.', { opciones: [['', 'Ninguna'], ...tablas.map((t): [string, string] => [t.nombre, t.nombre])], poner: (o, x) => (o.tabla = x || null) })
+  const posibles = p.formularios.filter((o) => o.id !== f.id && !heredaDe(p, o, f.id))
+  if (posibles.length) fila('Diseño', 'base', 'Hereda de', 'lista', 'Lleva los controles y las acciones de otro formulario. Lo que cambies allí cambia también aquí.', {
+    opciones: [['', 'Ninguno'], ...posibles.map((o): [string, string] => [o.id, o.nombre])], poner: (o, x) => (o.base = nada(x)) })
+  fila('Datos', 'tabla', 'Tabla que edita', 'lista', 'Tabla en la que guardan sus controles.', { opciones: [['', antepasados(p, f).findLast((o) => o.tabla) ? 'La que hereda' : 'Ninguna'], ...tablas.map((t): [string, string] => [t.nombre, t.nombre])], poner: (o, x) => (o.tabla = x || null) })
   fila('Apariencia', 'colorFondo', 'Color de fondo', 'color', 'Vacío: el del tema.', { poner: (o, x) => (o.colorFondo = nada(x)) })
   fila('Comportamiento', 'enMenu', 'Aparece en el menú', 'si', 'En la navegación lateral de la aplicación.')
   fila('Comportamiento', 'inicio', 'Formulario de inicio', 'si', 'El primero que se abre.', { leer: (o) => p.inicio === o.id, poner: (o, x) => (p.inicio = x ? o.id : null) })

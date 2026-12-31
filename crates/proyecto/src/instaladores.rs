@@ -114,7 +114,7 @@ fn deb(carpeta: &Path, salida: &Path, archivo: &str, nombre: &str, version: &str
     let instalado = (programa.len() + licencias.len() + png.get_ref().len()).div_ceil(1024);
 
     let control = format!(
-        "Package: {paquete}\nVersion: {version}\nArchitecture: amd64\nMaintainer: {} <aplicacion@localhost>\nInstalled-Size: {instalado}\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0\nSection: misc\nPriority: optional\nDescription: {nombre}\n Aplicación creada con VisualCarf.\n",
+        "Package: {paquete}\nVersion: {version}\nArchitecture: amd64\nMaintainer: {} <aplicacion@localhost>\nInstalled-Size: {instalado}\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0\nRecommends: libayatana-appindicator3-1\nSection: misc\nPriority: optional\nDescription: {nombre}\n Aplicación creada con VisualCarf.\n",
         nombre.replace(['<', '>', ','], " "),
     );
     let mut fichas = Tar::nuevo();

@@ -3,6 +3,7 @@
   import { emit, listen } from '@tauri-apps/api/event'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { numerar } from '../nucleo/acciones'
+  import { completar } from '../nucleo/herencia'
   import { aplicarTema, claveDe, datos, mensajeError } from '../nucleo/api'
   import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
@@ -62,9 +63,22 @@
     refresco++
     emit('datos-cambiados', ventana.label)
   }
+  /** Con el icono junto al reloj, cerrar la ventana principal solo la esconde. */
+  let seOculta = false
+  async function puedeCerrar() {
+    if (vistaActual && !(await vistaActual.cerrarse())) return false
+    return !(cambiosActual || abiertos.some((a) => a.cambios)) || (await descartar())
+  }
   ventana.onCloseRequested(async (e) => {
-    if (vistaActual && !(await vistaActual.cerrarse())) return e.preventDefault()
-    if ((cambiosActual || abiertos.some((a) => a.cambios)) && !(await descartar())) e.preventDefault()
+    // Escondida no se pierde nada: lo que se estaba escribiendo sigue ahí.
+    if (seOculta && !secundaria) {
+      e.preventDefault()
+      return ventana.hide()
+    }
+    if (!(await puedeCerrar())) e.preventDefault()
+  })
+  listen('bandeja-salir', async () => {
+    if (!secundaria && (await puedeCerrar())) ventana.destroy()
   })
 
   const menu = $derived(proyecto?.formularios.filter((f) => f.enMenu && permisosDe(proyecto!, usuario, f.id).includes('ver')) ?? [])
@@ -79,6 +93,8 @@
       aplicarTema(document.documentElement, p.tema)
       depurar = await crearDepurador()
       if (depurar) numerar(p)
+      p.formularios = p.formularios.map((f) => completar(p, f))
+      seOculta = await invoke('bandeja_oculta')
       await abrirGlobales()
       secundaria = await invoke('ventana_inicial')
       if (secundaria) return await entrar(!!p.conexion)

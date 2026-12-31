@@ -100,6 +100,8 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
   interfaz se cierra a medias, se deshace. `Lote.alDeshacer` devuelve también la pantalla a como estaba.
 - **Líneas de detalle** (`detalle.svelte.ts`): las filas viven en memoria hasta guardar y van en la transacción de su registro.
   Lo que se escribe mientras se guarda, o mientras llega una lectura, no se pisa.
+- **Herencia** (`herencia.ts`). El proyecto guarda solo lo propio de cada formulario y `base`; `completar` lo une al abrirlo y
+  en el diseñador. Lo heredado va primero y las acciones de cada evento se suman. En el motor se une después de `numerar`.
 - **Depurador.** El IDE abre el motor con `--depurar` y hablan por la entrada y la salida estándar: líneas `@vcarf {json}`.
   `numerar` da a cada acción el mismo número en los dos lados. Una aplicación generada no se depura con su propio proyecto.
 - **Usuarios.** Contraseñas con Argon2id, en una tabla propia de la base. Sin sesión, el motor no

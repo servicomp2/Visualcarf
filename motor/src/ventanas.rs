@@ -44,6 +44,17 @@ fn formulario<'a>(p: &'a Value, id: &str) -> Option<&'a Value> {
     p["formularios"].as_array()?.iter().find(|f| f["id"] == id)
 }
 
+/// Tipos de los controles a la vista, también los que hereda de otros formularios.
+fn tipos<'a>(p: &'a Value, f: &'a Value) -> Vec<&'a str> {
+    let (mut l, mut vistos, mut actual) = (vec![], vec![], Some(f));
+    while let Some(f) = actual.filter(|f| !vistos.contains(&f["id"])) {
+        vistos.push(f["id"].clone());
+        l.extend(f["controles"].as_array().into_iter().flatten().filter(|c| c["visible"] != false).filter_map(|c| c["tipo"].as_str()));
+        actual = f["base"].as_str().and_then(|id| formulario(p, id));
+    }
+    l
+}
+
 fn del_menu(p: &Value) -> Vec<&Value> {
     p["formularios"].as_array().map(|l| l.iter().filter(|f| f["enMenu"] == true).collect()).unwrap_or_default()
 }
@@ -54,7 +65,7 @@ fn inicial(p: &Value) -> Option<&Value> {
         .or_else(|| p["formularios"].get(0))
 }
 
-fn imagen(datos: &Value) -> Option<Image<'static>> {
+pub fn imagen(datos: &Value) -> Option<Image<'static>> {
     let base = datos.as_str()?.strip_prefix("data:image/png;base64,")?;
     Image::from_bytes(&base64::engine::general_purpose::STANDARD.decode(base).ok()?).ok()
 }
@@ -65,13 +76,8 @@ impl Ventana {
         let v = &f["ventana"];
         let si = |k: &str, defecto: bool| v[k].as_bool().unwrap_or(defecto);
         let texto = |x: &Value| x.as_str().unwrap_or("").to_string();
-        let barras: f64 = f["controles"].as_array().map_or(0.0, |l| {
-            ["menu", "barra_herramientas", "barra_estado"]
-                .iter()
-                .filter(|t| l.iter().any(|c| c["tipo"] == **t && c["visible"] != false))
-                .filter_map(|t| m[*t].as_f64())
-                .sum()
-        });
+        let tipos = tipos(p, f);
+        let barras: f64 = ["menu", "barra_herramientas", "barra_estado"].iter().filter(|t| tipos.contains(t)).filter_map(|t| m[*t].as_f64()).sum();
         let navegacion = principal && del_menu(p).len() > 1 && p["navegacion"] != "ninguna";
         let lateral = if navegacion { m["navegacion"].as_f64().unwrap_or(0.0) } else { 0.0 };
         let (ancho, alto) = (f["ancho"].as_f64().unwrap_or(800.0) + lateral, f["alto"].as_f64().unwrap_or(560.0) + barras);
