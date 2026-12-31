@@ -9,7 +9,9 @@ use tauri::{Manager, State};
 use vcarf_datos::{Base, Conexion, Tabla};
 use vcarf_puente::Abierta;
 
+mod depurar;
 mod notificaciones;
+mod sesion;
 mod ventanas;
 
 struct Aplicacion {
@@ -21,7 +23,7 @@ struct Aplicacion {
 
 fn cargar() -> Result<(Value, Option<PathBuf>), String> {
     let argumentos: Vec<_> = std::env::args_os().collect();
-    if argumentos.len() == 3 && argumentos[1] == "--proyecto" {
+    if argumentos.len() >= 3 && argumentos[1] == "--proyecto" {
         let ruta = PathBuf::from(&argumentos[2]);
         let texto = std::fs::read(&ruta).map_err(|e| format!("No se pudo abrir el proyecto: {e}"))?;
         let proyecto = serde_json::from_slice(&texto).map_err(|e| format!("El proyecto está dañado: {e}"))?;
@@ -159,11 +161,28 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Abierta::default())
         .manage(ventanas::Abiertas::default())
+        .manage(sesion::Sesion::default())
+        .manage(sesion::Globales::default())
+        .manage(depurar::Depurador::default())
         .invoke_handler(tauri::generate_handler![
             app_proyecto,
             app_iniciar,
             app_conectar,
             notificaciones::app_notificar,
+            sesion::app_variables,
+            sesion::app_variable_poner,
+            sesion::sesion_estado,
+            sesion::sesion_crear_primero,
+            sesion::sesion_entrar,
+            sesion::sesion_salir,
+            sesion::sesion_cambiar_clave,
+            sesion::usuarios_listar,
+            sesion::usuarios_guardar,
+            sesion::usuarios_eliminar,
+            depurar::depurar_activo,
+            depurar::depurar_detiene,
+            depurar::depurar_esperar,
+            depurar::depurar_anotar,
             ventanas::ventana_inicial,
             ventanas::ventana_abrir,
             ventanas::ventana_informe,
@@ -177,6 +196,13 @@ fn main() {
             vcarf_puente::ordenes::datos_insertar,
             vcarf_puente::ordenes::datos_actualizar,
             vcarf_puente::ordenes::datos_eliminar,
+            vcarf_puente::ordenes::datos_calcular,
+            vcarf_puente::ordenes::datos_iniciar,
+            vcarf_puente::ordenes::datos_terminar,
+            vcarf_puente::respaldos::respaldo_crear,
+            vcarf_puente::respaldos::respaldo_elegir,
+            vcarf_puente::respaldos::respaldo_restaurar,
+            vcarf_puente::respaldos::archivo_elegir,
             vcarf_puente::informes::informe_guardar,
             vcarf_puente::informes::informe_imprimir,
         ])
@@ -191,6 +217,11 @@ fn main() {
             };
             let datos = app.path().data_dir()?.join("visualcarf-apps").join(&id);
             std::fs::create_dir_all(&datos)?;
+            app.state::<sesion::Globales>().reiniciar(&proyecto);
+            app.state::<Abierta>().bloquear(sesion::con_usuarios(&proyecto));
+            if std::env::args().nth(3).as_deref() == Some("--depurar") {
+                depurar::empezar(app.handle());
+            }
             app.manage(Aplicacion {
                 proyecto,
                 carpeta: carpeta.unwrap_or_else(|| datos.clone()),

@@ -2,11 +2,11 @@
   import ControlVista from '../nucleo/ControlVista.svelte'
   import { aplicarTema } from '../nucleo/api'
   import BarraHerramientas from '../nucleo/BarraHerramientas.svelte'
-  import { ajustar, encajar, estirar, mover, redimensionar, seTocan, type Asa, type Caja } from '../nucleo/geometria'
+  import { ajustar, encajar, estirar, guias, mover, redimensionar, seTocan, type Asa, type Caja, type Guia } from '../nucleo/geometria'
   import Icono from '../nucleo/Icono.svelte'
   import type { Opcion } from '../nucleo/ListaMenu.svelte'
   import MenuContextual from '../nucleo/MenuContextual.svelte'
-  import { CATALOGO, conContenido, seVe, ventanaDe, type Control } from '../nucleo/modelo'
+  import { ANCHO_BARRA, cajaInterior, CATALOGO, conContenido, divisionDe, seVe, ventanaDe, type Control } from '../nucleo/modelo'
   import iconoApp from './icono.svg'
   import { paso, pref } from './preferencias.svelte'
   import { ide } from './estado.svelte'
@@ -14,6 +14,8 @@
   const ASAS: Asa[] = ['no', 'n', 'ne', 'e', 'se', 's', 'so', 'o']
   let hoja = $state<HTMLElement>()
   let marco = $state<Caja | null>(null)
+  /** Líneas que se ven mientras algo queda alineado. */
+  let lineas = $state.raw<Guia[]>([])
 
   const f = $derived(ide.formulario!)
   const p = $derived(ide.proyecto!)
@@ -51,6 +53,21 @@
     addEventListener('pointercancel', s)
   }
 
+  const contorno = (l: Caja[]): Caja => {
+    const x = Math.min(...l.map((c) => c.x))
+    const y = Math.min(...l.map((c) => c.y))
+    return { x, y, ancho: Math.max(...l.map((c) => c.x + c.ancho)) - x, alto: Math.max(...l.map((c) => c.y + c.alto)) - y }
+  }
+  /** Con qué se alinea algo: los controles a la vista que no se mueven y el sitio en el que está. */
+  function vecinos(c: Control, moviendo: Set<string>) {
+    const dentro = c.dentro
+    const padre = f.controles.find((k) => k.id === dentro?.id)
+    return {
+      otras: f.controles.filter((k) => !moviendo.has(k.id) && k.id !== dentro?.id && seVeAqui(k)).map(caja),
+      marco: padre ? cajaInterior(padre, dentro!.pagina) : { x: 0, y: 0, ancho: f.ancho, alto: f.alto },
+    }
+  }
+
   function tomar(e: PointerEvent, c: Control) {
     if (e.button !== 0) return
     e.stopPropagation()
@@ -71,13 +88,25 @@
     const ids = conContenido(f, ide.seleccion)
     const grupo = f.controles.filter((c) => ids.has(c.id))
     const antes = grupo.map(caja)
+    const inicio = contorno(f.controles.filter((k) => ide.seleccion.includes(k.id)).map(caja))
+    const cerca = vecinos(c, ids)
     let movido = false
     seguir(e, (dx, dy, ev) => {
       if (!movido && Math.hypot(dx, dy) < 4) return
       if (!movido) ide.anotar()
       movido = true
-      mover(antes, dx, dy, ev.altKey ? 1 : paso()).forEach((n, i) => Object.assign(grupo[i], n))
-    }, () => movido && ide.reubicar([...ide.seleccion]))
+      // Con Alt se mueve libre, sin guías ni cuadrícula.
+      const libre = { ...inicio, x: inicio.x + dx, y: inicio.y + dy }
+      const g = pref.guias && !ev.altKey ? guias(libre, cerca.otras, cerca.marco) : { dx: 0, dy: 0, lineas: [] }
+      const conGuia = { x: g.lineas.some((l) => l.eje === 'x'), y: g.lineas.some((l) => l.eje === 'y') }
+      const cuadros = mover(antes, dx, dy, ev.altKey ? 1 : paso())
+      const justos = mover(antes, Math.round(dx + g.dx), Math.round(dy + g.dy), 1)
+      grupo.forEach((k, i) => Object.assign(k, cuadros[i], { x: conGuia.x ? justos[i].x : cuadros[i].x, y: conGuia.y ? justos[i].y : cuadros[i].y }))
+      lineas = g.lineas
+    }, () => {
+      lineas = []
+      if (movido) ide.reubicar([...ide.seleccion])
+    })
   }
 
   /** Las medidas de partida: cada paso del arrastre se calcula desde ellas y no se acumulan redondeos. */
@@ -91,10 +120,32 @@
     e.preventDefault()
     const antes = caja(c)
     const volver = foto()
+    const cerca = vecinos(c, conContenido(f, [c.id]))
     ide.anotar()
     seguir(e, (dx, dy, ev) => {
       volver()
-      encajar(f, c, estirar(antes, asa, dx, dy, ev.altKey ? 1 : paso(), 8))
+      const cuadro = estirar(antes, asa, dx, dy, ev.altKey ? 1 : paso(), 8)
+      const lados = { x: asa.includes('e') ? ['fin' as const] : asa.includes('o') ? ['ini' as const] : [], y: asa.startsWith('s') ? ['fin' as const] : asa.startsWith('n') ? ['ini' as const] : [] }
+      const g = pref.guias && !ev.altKey ? guias(estirar(antes, asa, dx, dy, 1, 8), cerca.otras, cerca.marco, 5, lados) : { dx: 0, dy: 0, lineas: [] }
+      const justo = estirar(antes, asa, Math.round(dx + g.dx), Math.round(dy + g.dy), 1, 8)
+      if (g.lineas.some((l) => l.eje === 'x')) Object.assign(cuadro, { x: justo.x, ancho: justo.ancho })
+      if (g.lineas.some((l) => l.eje === 'y')) Object.assign(cuadro, { y: justo.y, alto: justo.alto })
+      encajar(f, c, cuadro)
+      lineas = g.lineas
+    }, () => (lineas = []))
+  }
+
+  /** Barra de un divisor: reparte el sitio entre sus dos partes. */
+  function tomarBarra(e: PointerEvent, c: Control) {
+    e.stopPropagation()
+    e.preventDefault()
+    const antes = divisionDe(c)
+    const volver = foto()
+    ide.anotar()
+    seguir(e, (dx, dy, ev) => {
+      volver()
+      c.division = antes
+      encajar(f, c, { division: divisionDe(c, undefined, ajustar(antes + (c.vertical ? dx : dy), ev.altKey ? 1 : paso())) })
     })
   }
 
@@ -266,8 +317,15 @@
           <div class="asas" style="left:{c.x}px;top:{c.y}px;width:{c.ancho}px;height:{c.alto}px">
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             {#each ASAS as a (a)}<span class="asa {a}" onpointerdown={(e) => tomarAsa(e, c, a)}></span>{/each}
+            {#if c.tipo === 'divisor'}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <span class={['barra-divisor', { vertical: c.vertical }]} title="Mover el divisor" style="{c.vertical ? 'left' : 'top'}:{divisionDe(c)}px;{c.vertical ? 'width' : 'height'}:{ANCHO_BARRA}px" onpointerdown={(e) => tomarBarra(e, c)}></span>
+            {/if}
           </div>
         {/if}
+        {#each lineas as g, i (i)}
+          <div class={['guia', g.eje, { hueco: g.hueco }]} style={g.eje === 'x' ? (g.hueco ? `left:${g.desde}px;top:${g.en}px;width:${g.hasta - g.desde}px` : `left:${g.en}px;top:${g.desde}px;height:${g.hasta - g.desde}px`) : g.hueco ? `top:${g.desde}px;left:${g.en}px;height:${g.hasta - g.desde}px` : `top:${g.en}px;left:${g.desde}px;width:${g.hasta - g.desde}px`}></div>
+        {/each}
         {#if marco}<div class="marco" style="left:{marco.x}px;top:{marco.y}px;width:{marco.ancho}px;height:{marco.alto}px"></div>{/if}
         {#if !f.controles.length}
           <p class="vacio">Arrastra aquí un control, un campo o una tabla completa.</p>
@@ -340,6 +398,13 @@
   .ne, .so { cursor: nesw-resize; }
   .n, .s { cursor: ns-resize; }
   .e, .o { cursor: ew-resize; }
+  .guia { position: absolute; z-index: 3; pointer-events: none; border: 0 solid #d6336c; }
+  .guia.x, .guia.y.hueco { border-left-width: 1px; }
+  .guia.y, .guia.x.hueco { border-top-width: 1px; }
+  .guia.x.hueco { border-left-width: 0; border-top-width: 3px; margin-top: -1px; }
+  .guia.y.hueco { border-top-width: 0; border-left-width: 3px; margin-left: -1px; }
+  .barra-divisor { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--acento) 35%, transparent); pointer-events: auto; cursor: row-resize; }
+  .barra-divisor.vertical { right: auto; top: 0; bottom: 0; cursor: col-resize; }
   .marco { position: absolute; border: 1px solid var(--acento); background: color-mix(in srgb, var(--acento) 12%, transparent); }
   .vacio { position: absolute; inset: 0; display: grid; place-items: center; color: var(--tenue); pointer-events: none; }
   .esquina { position: absolute; right: -1px; bottom: -1px; width: 16px; height: 16px; cursor: nwse-resize; border-right: 4px solid var(--borde); border-bottom: 4px solid var(--borde); border-radius: 0 0 7px 0; }

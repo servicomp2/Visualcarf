@@ -78,9 +78,10 @@ impl std::fmt::Debug for Servidor {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tipo {
+    #[default]
     Texto,
     TextoLargo,
     Entero,
@@ -92,7 +93,7 @@ pub enum Tipo {
     Otro,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Columna {
     pub nombre: String,
     pub tipo: Tipo,
@@ -151,6 +152,19 @@ pub struct Filtro {
     pub condiciones: Vec<Condicion>,
     /// Basta con que se cumpla una de las condiciones.
     pub alguna: bool,
+    /// Dentro de una transacción: nadie más cambia estos registros hasta que termine.
+    pub bloquear: bool,
+}
+
+/// Un número sacado de los registros que cumplen el filtro.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Cuenta {
+    pub calculo: Calculo,
+    /// Campo numérico. No hace falta para contar.
+    #[serde(default)]
+    pub campo: Option<String>,
+    #[serde(default)]
+    pub filtro: Filtro,
 }
 
 #[derive(Debug, Clone, Deserialize)]

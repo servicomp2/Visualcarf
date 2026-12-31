@@ -1,7 +1,7 @@
 use crate::{Abierta, R, msj};
 use serde_json::Value;
-use tauri::State;
-use vcarf_datos::{Columna, Fila, Filtro, Pagina, Resumen, Tabla};
+use tauri::{State, WebviewWindow};
+use vcarf_datos::{Columna, Cuenta, Fila, Filtro, Pagina, Resumen, Tabla};
 
 #[tauri::command]
 pub async fn datos_esquema(a: State<'_, Abierta>) -> R<Vec<Tabla>> {
@@ -9,38 +9,54 @@ pub async fn datos_esquema(a: State<'_, Abierta>) -> R<Vec<Tabla>> {
 }
 
 #[tauri::command]
-pub async fn datos_listar(a: State<'_, Abierta>, tabla: String, filtro: Filtro) -> R<Pagina> {
-    a.base().await?.listar(&tabla, &filtro).await.map_err(msj)
+pub async fn datos_listar(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, filtro: Filtro) -> R<Pagina> {
+    a.base_o_lote(lote).await?.listar(&tabla, &filtro).await.map_err(msj)
 }
 
 #[tauri::command]
-pub async fn datos_resumir(a: State<'_, Abierta>, tabla: String, resumen: Resumen) -> R<Vec<Fila>> {
-    a.base().await?.resumir(&tabla, &resumen).await.map_err(msj)
+pub async fn datos_resumir(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, resumen: Resumen) -> R<Vec<Fila>> {
+    a.base_o_lote(lote).await?.resumir(&tabla, &resumen).await.map_err(msj)
 }
 
 #[tauri::command]
-pub async fn datos_obtener(a: State<'_, Abierta>, tabla: String, clave: Value) -> R<Option<Fila>> {
-    a.base().await?.obtener(&tabla, &clave).await.map_err(msj)
+pub async fn datos_obtener(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, clave: Value) -> R<Option<Fila>> {
+    a.base_o_lote(lote).await?.obtener(&tabla, &clave).await.map_err(msj)
 }
 
 #[tauri::command]
-pub async fn datos_vecino(a: State<'_, Abierta>, tabla: String, clave: Value, siguiente: bool) -> R<Option<Fila>> {
-    a.base().await?.vecino(&tabla, &clave, siguiente).await.map_err(msj)
+pub async fn datos_vecino(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, clave: Value, siguiente: bool) -> R<Option<Fila>> {
+    a.base_o_lote(lote).await?.vecino(&tabla, &clave, siguiente).await.map_err(msj)
 }
 
 #[tauri::command]
-pub async fn datos_insertar(a: State<'_, Abierta>, tabla: String, valores: Fila) -> R<Fila> {
-    a.base().await?.insertar(&tabla, &valores).await.map_err(msj)
+pub async fn datos_insertar(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, valores: Fila) -> R<Fila> {
+    a.base_o_lote(lote).await?.insertar(&tabla, &valores).await.map_err(msj)
 }
 
 #[tauri::command]
-pub async fn datos_actualizar(a: State<'_, Abierta>, tabla: String, clave: Value, valores: Fila) -> R<Fila> {
-    a.base().await?.actualizar(&tabla, &clave, &valores).await.map_err(msj)
+pub async fn datos_actualizar(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, clave: Value, valores: Fila) -> R<Fila> {
+    a.base_o_lote(lote).await?.actualizar(&tabla, &clave, &valores).await.map_err(msj)
 }
 
 #[tauri::command]
-pub async fn datos_eliminar(a: State<'_, Abierta>, tabla: String, clave: Value) -> R<()> {
-    a.base().await?.eliminar(&tabla, &clave).await.map_err(msj)
+pub async fn datos_eliminar(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, clave: Value) -> R<()> {
+    a.base_o_lote(lote).await?.eliminar(&tabla, &clave).await.map_err(msj)
+}
+
+#[tauri::command]
+pub async fn datos_calcular(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, cuenta: Cuenta) -> R<Value> {
+    a.base_o_lote(lote).await?.calcular(&tabla, &cuenta).await.map_err(msj)
+}
+
+/// Empieza una transacción. Las demás órdenes la usan si reciben su número.
+#[tauri::command]
+pub async fn datos_iniciar(a: State<'_, Abierta>, ventana: WebviewWindow) -> R<u32> {
+    a.iniciar_lote(ventana.label()).await
+}
+
+#[tauri::command]
+pub async fn datos_terminar(a: State<'_, Abierta>, lote: u32, confirmar: bool) -> R<()> {
+    a.terminar_lote(lote, confirmar).await
 }
 
 // ---- Solo para el IDE: cambian la estructura ----

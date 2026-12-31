@@ -1,11 +1,16 @@
 // Lo que hacen los eventos: cómo se recorren, se cambian y se ejecutan las acciones. No depende
 // de la interfaz: el formulario le da un `Entorno` con el que leer, escribir y preguntar.
-import type { Accion, Clase, Condicion, Condiciones, Control, Dato, ElementoMenu, Entrada, Fila, Formulario, Operador, Valor } from './modelo'
+import { mostrar } from './api'
+import { esFormula, evaluar } from './formula'
+import { aNumero, Fallo, fechaDeHoy, probar, redondo } from './valores'
+export { aNumero, Fallo, fechaDeHoy, probar }
+import type { Datos, Lote } from './api'
+import type { Accion, Asignacion, Procedimiento, Clase, Condicion, Condiciones, Control, Dato, ElementoMenu, Entrada, Fila, Formulario, Valor } from './modelo'
 
 // ---- Estructura ----
 
-export const EVENTOS_CONTROL = ['clic', 'dobleClic', 'cambio', 'entrar', 'salir', 'siVacio', 'siInvalido', 'siValido'] as const
-export const EVENTOS_FORMULARIO = ['alAbrirse', 'antesGuardar', 'alGuardar', 'alError'] as const
+export const EVENTOS_CONTROL = ['clic', 'dobleClic', 'cambio', 'entrar', 'salir', 'siVacio', 'siInvalido', 'siValido', 'tecla', 'ratonEntrar', 'ratonSalir', 'ratonMover', 'elegirFila', 'alSoltar'] as const
+export const EVENTOS_FORMULARIO = ['alAbrirse', 'antesGuardar', 'alGuardar', 'alCerrarse', 'alError'] as const
 export type Evento = (typeof EVENTOS_CONTROL)[number] | (typeof EVENTOS_FORMULARIO)[number]
 
 /** Listas de acciones que lleva dentro cada una, en el orden en que se leen. */
@@ -17,6 +22,8 @@ const RAMAS: Partial<Record<Accion['tipo'], [string, string][]>> = {
   mientras: [['acciones', 'En cada vuelta']],
   por_cada: [['acciones', 'Con cada registro']],
   intentar: [['acciones', 'Intentar'], ['error', 'Si falla']],
+  transaccion: [['acciones', 'Todo o nada'], ['error', 'Si falla']],
+  buscar: [['entonces', 'Si lo encuentra'], ['sino', 'Si no']],
 }
 export const esBucle = (t: Accion['tipo']) => t === 'repetir' || t === 'mientras' || t === 'por_cada'
 
@@ -61,20 +68,26 @@ export function cambiarControles(lista: Accion[], nuevo: (id: string) => string)
 /** Variables que usa un formulario, sin la arroba. */
 export function variablesDe(f: Formulario): string[] {
   const r = new Set<string>()
-  for (const l of listasDe(f)) for (const { accion: a } of recorrer(l.acciones)) if ('control' in a && a.control.startsWith('@') && a.control.length > 1) r.add(a.control.slice(1))
+  for (const l of listasDe(f)) for (const { accion: a } of recorrer(l.acciones)) if ('control' in a && /^@[^$]/.test(a.control)) r.add(a.control.slice(1))
   return [...r].sort((a, b) => a.localeCompare(b))
 }
 
 /** Al cambiar el nombre de un control, lo cambia también en los textos que lo citan: {txtNombre}. */
 export function renombrarEnTextos(f: Formulario, antes: string, ahora: string) {
-  const cita = new RegExp(`\\{${antes}\\}`, 'giu')
+  const cita = new RegExp(`\\{${antes}(\\.[\\p{L}\\p{N}_]+)?\\}`, 'giu')
   const ir = (o: unknown): unknown => {
-    if (typeof o === 'string') return o.replace(cita, `{${ahora}}`)
+    if (typeof o === 'string') return o.replace(cita, (_, campo = '') => `{${ahora}${campo}}`)
     if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (typeof v === 'string' || typeof v === 'object') (o as Record<string, unknown>)[k] = ir(v)
     return o
   }
   for (const l of listasDe(f)) ir(l.acciones)
-  for (const c of f.controles) ir(c.reglas)
+  for (const c of f.controles) {
+    ir(c.reglas)
+    ir(c.filtro)
+    ir(c.columnas)
+    if (c.calculo) c.calculo = ir(c.calculo) as string
+    if (c.direccion) c.direccion = ir(c.direccion) as string
+  }
 }
 
 // ---- Edición ----
@@ -111,77 +124,24 @@ export function mover(raiz: Accion[], ruta: Ruta, d: 1 | -1): Ruta | null {
 
 // ---- Valores ----
 
-const NUMERO = /^-?(\d+([.,]\d+)?|[.,]\d+)$/
-/** «1.234,5» y «1234.5» son el mismo número. Vacío es 0. */
-export function aNumero(v: Valor): number {
-  let s = v === null ? '' : String(v).trim()
-  if (!s) return 0
-  if (typeof v === 'boolean') return v ? 1 : 0
-  if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replaceAll('.', '')
-  s = s.replace(',', '.')
-  const n = Number(s)
-  if (!Number.isFinite(n)) throw new Fallo(`«${v}» no es un número.`)
-  return n
-}
-const esSi = (v: Valor) => v === true || ['true', 'sí', 'si', '1'].includes(String(v ?? '').trim().toLowerCase())
-/** Evita que 0,1 + 0,2 deje decimales sobrantes. */
-const redondo = (n: number) => String(Number(n.toFixed(6)))
-
-function aFecha(s: string, hoy: string): string {
-  if (['hoy', 'ahora'].includes(s.toLowerCase())) return hoy
-  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s)
-  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s.replace('T', ' ')
-}
-
-/** Compara un dato con un valor. «valido» y «no_valido» no llegan aquí: dependen del control. */
-export function probar(op: Operador, dato: Valor, con: Valor, hoy = fechaDeHoy()): boolean {
-  let a = dato === null ? '' : String(dato).trim()
-  let b = con === null ? '' : String(con).trim()
-  switch (op) {
-    case 'vacio': return !a
-    case 'no_vacio': return !!a
-    case 'marcado': return esSi(dato)
-    case 'no_marcado': return !esSi(dato)
-    case 'distinto': return !probar('igual', dato, con, hoy)
-    case 'no_contiene': return !probar('contiene', dato, con, hoy)
-    case 'contiene': return a.toLocaleLowerCase().includes(b.toLocaleLowerCase())
-    case 'empieza': return a.toLocaleLowerCase().startsWith(b.toLocaleLowerCase())
-    case 'termina': return a.toLocaleLowerCase().endsWith(b.toLocaleLowerCase())
-  }
-  if (typeof dato === 'boolean') return op === 'igual' && dato === esSi(con)
-  if (/^\d{4}-\d\d-\d\d/.test(a)) {
-    b = aFecha(b, hoy)
-    // Frente a una fecha sin hora, la hora no cuenta.
-    a = a.replace('T', ' ').slice(0, b.length || undefined)
-  }
-  let orden: number
-  // «0414» y «414» son códigos distintos, aunque como números sean iguales.
-  const codigo = (s: string) => /^-?0\d/.test(s)
-  if (NUMERO.test(a) && NUMERO.test(b) && !(op === 'igual' && (codigo(a) || codigo(b)))) orden = aNumero(a) - aNumero(b)
-  else orden = a.localeCompare(b, undefined, { sensitivity: 'accent' })
-  if (op === 'igual') return orden === 0
-  // Un dato vacío no es mayor ni menor que otro.
-  if (!a || !b) return false
-  return op === 'mayor' ? orden > 0 : op === 'mayor_igual' ? orden >= 0 : op === 'menor' ? orden < 0 : orden <= 0
-}
-
-const dos = (n: number) => String(n).padStart(2, '0')
-export function fechaDeHoy(d = new Date()): string {
-  return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`
-}
-
 export interface Lectura {
   valor: Valor
   /** Como se le enseña a la persona. */
   visible: string
+  /** Todos los valores, si es la columna de una tabla del formulario. */
+  lista?: Valor[]
 }
-const CITA = /\{([\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)?)\}/gu
+/** `$` va delante de las variables de toda la aplicación. */
+const CITA = /\{(\$?[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)?)\}/gu
+const visibleDe = (v: Valor) => (v === null ? '' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : typeof v === 'string' && /^-?\d+\.\d+$/.test(v) ? mostrar(v, 'decimal') : String(v))
 /** Cambia {nombre} por su valor, escrito para leerlo. Lo que no se conoce queda igual. */
 export function componer(texto: string, leer: (nombre: string) => Lectura | undefined): string {
+  if (esFormula(texto)) return visibleDe(evaluar(texto, leer))
   return texto.replace(CITA, (todo, n: string) => leer(n)?.visible ?? todo)
 }
 /** Para comparar y calcular: si el texto es una sola cita, su valor tal cual; si no, el texto compuesto. */
 export function valorDeTexto(texto: string, leer: (nombre: string) => Lectura | undefined): Valor {
+  if (esFormula(texto)) return evaluar(texto, leer)
   const m = /^\s*\{([^{}]+)\}\s*$/.exec(texto)
   const l = m && leer(m[1])
   return l ? l.valor : componer(texto, leer)
@@ -189,11 +149,9 @@ export function valorDeTexto(texto: string, leer: (nombre: string) => Lectura | 
 
 // ---- Ejecución ----
 
-/** Algo no se pudo hacer. El mensaje es para la persona que usa la aplicación. */
-export class Fallo extends Error {}
 /** Interrumpe las acciones sin que sea un error. */
 export class Corte {
-  constructor(readonly que: 'romper' | 'continuar' | 'detener') {}
+  constructor(readonly que: 'romper' | 'continuar' | 'detener' | 'devolver', readonly valor: Lectura = { valor: null, visible: '' }) {}
 }
 
 /** Lo que solo existe mientras se ejecuta una parte: el error atendido, la vuelta del bucle y su registro. */
@@ -201,6 +159,16 @@ export interface Ambito {
   error?: string
   vuelta?: number
   filas?: Record<string, Fila>
+  /** Registros que cambió o borró la última acción. */
+  afectados?: number
+  /** Tecla pulsada o dato que se ha soltado. */
+  tecla?: string
+  soltado?: Lectura
+  /** Datos que recibió el procedimiento. */
+  parametros?: Record<string, Lectura>
+  /** Procedimientos que se han llamado unos a otros. */
+  llamadas?: string[]
+  lote?: Lote
 }
 export interface Entorno {
   /** Lee un dato por su nombre: control, variable, {fecha}, {error}, {clientes.nombre}… */
@@ -208,13 +176,23 @@ export interface Entorno {
   valor(dato: Dato, ambito: Ambito): Valor
   motivo(control: string): string | null
   poner(dato: Dato, valor: Lectura): void
-  filas(tabla: string, condiciones: Condicion[], alguna: boolean): Promise<Fila[]>
+  filas(tabla: string, condiciones: Condicion[], alguna: boolean, ambito: Ambito, limite?: number): Promise<Fila[]>
   preguntar(p: { titulo?: string; texto: string; clase?: Clase; si: string; no: string }): Promise<boolean>
   pedir(p: { titulo?: string; texto: string; entrada: Entrada; opciones: string[]; inicial: string; obligatorio: boolean }): Promise<string | null>
   /** Las acciones que no contienen otras. Los textos ya van compuestos. */
-  hacer(a: Accion): Promise<void>
+  hacer(a: Accion, ambito: Ambito): Promise<void>
   /** El formulario sigue abierto. */
   vive(): boolean
+  datos(ambito: Ambito): Pick<Datos, 'insertar' | 'actualizar' | 'eliminar' | 'calcular'>
+  /** Hace algo dentro de una transacción; si ya hay una, forma parte de ella. */
+  enLote<T>(ambito: Ambito, f: (ambito: Ambito) => Promise<T>): Promise<T>
+  /** Campo que identifica los registros de una tabla. */
+  clave(tabla: string): string
+  /** Lo que se escribe en un campo, en la forma en que lo guarda la base. */
+  paraCampo(tabla: string, campo: string, l: Lectura): Valor
+  procedimiento(id: string): Procedimiento | undefined
+  /** Al depurar, espera aquí si hay que detenerse. */
+  antes?(a: Accion, ambito: Ambito): Promise<void>
 }
 
 export const VUELTAS = 100_000
@@ -223,7 +201,8 @@ const esperar = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
 export function cumple(c: Condiciones, e: Entorno, ambito: Ambito): boolean {
   const una = (k: Condicion) => {
     if (k.operador === 'valido' || k.operador === 'no_valido') return (e.motivo(k.control) === null) === (k.operador === 'valido')
-    return probar(k.operador, e.valor(k.control, ambito), valorDeTexto(k.valor, (n) => e.leer(n, ambito)))
+    const dato = esFormula(k.control) ? evaluar(k.control, (n) => e.leer(n, ambito)) : e.valor(k.control, ambito)
+    return probar(k.operador, dato, valorDeTexto(k.valor, (n) => e.leer(n, ambito)))
   }
   // Sin condiciones no se cumple: un «Mientras» a medio escribir no acabaría nunca.
   return c.lista.length > 0 && (c.unir === 'todas' ? c.lista.every(una) : c.lista.some(una))
@@ -255,7 +234,7 @@ async function vuelta(lista: Accion[], e: Entorno, ambito: Ambito): Promise<bool
   try {
     await ejecutar(lista, e, ambito)
   } catch (x) {
-    if (!(x instanceof Corte) || x.que === 'detener') throw x
+    if (!(x instanceof Corte) || (x.que !== 'romper' && x.que !== 'continuar')) throw x
     return x.que === 'continuar'
   }
   return true
@@ -265,7 +244,9 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
   const leer = (n: string) => e.leer(n, ambito)
   const texto = (s: string) => componer(s, leer)
   const numero = (s: string) => aNumero(valorDeTexto(s, leer))
+  const lectura = (s: string): Lectura => ({ valor: valorDeTexto(s, leer) || null, visible: texto(s) })
   const resueltas = (l: Condicion[]) => l.map((k) => ({ ...k, valor: String(valorDeTexto(k.valor, leer) ?? '') }))
+  await e.antes?.(a, ambito)
   switch (a.tipo) {
     case 'si': return ejecutar(cumple(a.condiciones, e, ambito) ? a.entonces : a.sino, e, ambito)
     case 'repetir': {
@@ -279,11 +260,11 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
       while (cumple(a.condiciones, e, ambito)) if (!(await vuelta(a.acciones, e, { ...ambito, vuelta: await contar() }))) return
       return
     }
-    case 'informe': return e.hacer({ ...a, filtro: { ...a.filtro, lista: resueltas(a.filtro.lista) } })
+    case 'informe': return e.hacer({ ...a, filtro: { ...a.filtro, lista: resueltas(a.filtro.lista) } }, ambito)
     case 'por_cada': {
       const condiciones = resueltas(a.filtro.lista)
       const contar = contador(e)
-      for (const fila of await e.filas(a.tabla, condiciones, a.filtro.unir === 'alguna'))
+      for (const fila of await e.filas(a.tabla, condiciones, a.filtro.unir === 'alguna', ambito))
         if (!(await vuelta(a.acciones, e, { ...ambito, vuelta: await contar(), filas: { ...ambito.filas, [a.tabla]: fila } }))) return
       return
     }
@@ -322,9 +303,88 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
       if (!e.vive()) throw new Corte('detener')
       return
     case 'romper': case 'continuar': case 'detener': throw new Corte(a.tipo)
-    case 'mensaje': return e.hacer({ ...a, texto: texto(a.texto), titulo: texto(a.titulo ?? '') })
-    case 'notificar_sistema': return e.hacer({ ...a, texto: texto(a.texto), titulo: texto(a.titulo) })
-    case 'notificar': case 'marcar_error': return e.hacer({ ...a, texto: texto(a.texto) })
-    default: return e.hacer(a)
+    case 'mensaje': return e.hacer({ ...a, texto: texto(a.texto), titulo: texto(a.titulo ?? '') }, ambito)
+    case 'notificar_sistema': return e.hacer({ ...a, texto: texto(a.texto), titulo: texto(a.titulo) }, ambito)
+    case 'notificar': case 'marcar_error': return e.hacer({ ...a, texto: texto(a.texto) }, ambito)
+    case 'transaccion': {
+      let corte: Corte | undefined
+      try {
+        await e.enLote(ambito, async (dentro) => {
+          try {
+            await ejecutar(a.acciones, e, dentro)
+          } catch (x) {
+            // Salir de un bucle o devolver un valor no es arrepentirse. «Terminar aquí» y cancelar, sí.
+            if (!(x instanceof Corte) || x.que === 'detener') throw x
+            corte = x
+          }
+        })
+      } catch (x) {
+        if (x instanceof Corte || !a.error.length) throw x
+        return ejecutar(a.error, e, { ...ambito, error: mensajeDe(x) })
+      }
+      if (corte) throw corte
+      return
+    }
+    case 'crear_registro': {
+      const nueva = await e.datos(ambito).insertar(a.tabla, registro(a.tabla, a.valores, e, ambito))
+      const clave = nueva[e.clave(a.tabla)]
+      if (a.control) e.poner(a.control, { valor: clave, visible: String(clave ?? '') })
+      ambito.afectados = 1
+      return
+    }
+    case 'cambiar_registros':
+    case 'borrar_registros': {
+      const clave = e.clave(a.tabla)
+      const condiciones = resueltas(a.filtro.lista)
+      const contar = contador(e)
+      ambito.afectados = await e.enLote(ambito, async (dentro) => {
+        const filas = await e.filas(a.tabla, condiciones, a.filtro.unir === 'alguna', dentro)
+        for (const fila of filas) {
+          await contar()
+          // Cada registro se calcula con sus propios datos: {productos.existencia} - {numCantidad}.
+          if (a.tipo === 'borrar_registros') await e.datos(dentro).eliminar(a.tabla, fila[clave])
+          else await e.datos(dentro).actualizar(a.tabla, fila[clave], registro(a.tabla, a.valores, e, { ...dentro, filas: { ...dentro.filas, [a.tabla]: fila } }))
+        }
+        return filas.length
+      })
+      return
+    }
+    case 'buscar': {
+      const [fila] = await e.filas(a.tabla, resueltas(a.filtro.lista), a.filtro.unir === 'alguna', ambito, 1)
+      return fila ? ejecutar(a.entonces, e, { ...ambito, filas: { ...ambito.filas, [a.tabla]: fila } }) : ejecutar(a.sino, e, ambito)
+    }
+    case 'cuenta': {
+      const condiciones = resueltas(a.filtro.lista).map((k) => ({ campo: k.control, operador: k.operador, valor: k.valor }))
+      const v = await e.datos(ambito).calcular(a.tabla, a.calculo, a.campo || null, { condiciones, alguna: a.filtro.unir === 'alguna' })
+      const valor = v ?? (a.calculo === 'sumar' || a.calculo === 'contar' ? 0 : null)
+      const limpio = typeof valor === 'string' && NUMERICO.test(valor) ? redondo(Number(valor)) : valor
+      return e.poner(a.control, { valor: limpio, visible: String(limpio ?? '') })
+    }
+    case 'llamar': {
+      const p = e.procedimiento(a.procedimiento)
+      if (!p) throw new Fallo('Una acción usa un procedimiento que ya no existe.')
+      const llamadas = [...(ambito.llamadas ?? []), p.nombre]
+      if (llamadas.length > 50) throw new Fallo(`«${p.nombre}» se llama a sí mismo sin terminar.`)
+      const parametros = Object.fromEntries(p.parametros.map((n) => [n, lectura(a.datos.find((d) => d.nombre === n)?.valor ?? '')]))
+      let resultado: Lectura = { valor: null, visible: '' }
+      try {
+        await ejecutar(p.acciones, e, { lote: ambito.lote, llamadas, parametros })
+      } catch (x) {
+        if (!(x instanceof Corte) || x.que !== 'devolver') throw x
+        resultado = x.valor
+      }
+      if (a.control) e.poner(a.control, resultado)
+      return
+    }
+    case 'devolver': throw new Corte('devolver', lectura(a.valor))
+    case 'abrir':
+      return e.hacer({ ...a, clave: a.clave ? String(valorDeTexto(a.clave, leer) ?? '') : undefined, datos: a.datos?.map((d) => ({ nombre: d.nombre, valor: String(valorDeTexto(d.valor, leer) ?? '') })) }, ambito)
+    default: return e.hacer(a, ambito)
   }
+}
+
+const NUMERICO = /^-?\d+(\.\d+)?$/
+function registro(tabla: string, valores: Asignacion[], e: Entorno, ambito: Ambito): Fila {
+  const leer = (n: string) => e.leer(n, ambito)
+  return Object.fromEntries(valores.map((v) => [v.nombre, e.paraCampo(tabla, v.nombre, { valor: valorDeTexto(v.valor, leer), visible: componer(v.valor, leer) })]))
 }

@@ -3,7 +3,9 @@
 //! Los valores viajan como JSON. Los decimales van como texto para no perder precisión.
 
 mod modelo;
+pub mod respaldo;
 mod sql;
+pub mod usuarios;
 
 #[cfg(feature = "mariadb")]
 mod mariadb;
@@ -12,11 +14,38 @@ mod postgres;
 #[cfg(feature = "sqlite")]
 mod sqlite;
 
+use std::sync::Arc;
+use tokio::sync::Mutex;
+
 pub use modelo::*;
 
-/// Conexión abierta a una base de datos.
+/// Tablas propias de VisualCarf: las aplicaciones no las ven ni las usan como las demás.
+const RESERVADAS: &str = "vcarf_";
+
+/// Conexión abierta a una base de datos, sola o dentro de una transacción.
 #[derive(Clone)]
-pub enum Base {
+pub struct Base {
+    grupo: Grupo,
+    tx: Option<Arc<Transaccion>>,
+}
+
+struct Transaccion {
+    /// Se lee una vez al empezar: otra conexión podría quedarse esperando a esta.
+    esquema: Vec<Tabla>,
+    viva: Mutex<Option<Tx>>,
+}
+
+enum Tx {
+    #[cfg(feature = "sqlite")]
+    Sqlite(sqlx::Transaction<'static, sqlx::Sqlite>),
+    #[cfg(feature = "postgres")]
+    Postgres(sqlx::Transaction<'static, sqlx::Postgres>),
+    #[cfg(feature = "mariadb")]
+    Mariadb(sqlx::Transaction<'static, sqlx::MySql>),
+}
+
+#[derive(Clone)]
+enum Grupo {
     #[cfg(feature = "sqlite")]
     Sqlite(sqlx::SqlitePool),
     #[cfg(feature = "postgres")]
@@ -27,22 +56,22 @@ pub enum Base {
 
 /// Ejecuta la misma expresión sobre el motor que corresponda.
 macro_rules! en_motor {
-    ($base:expr, $modulo:ident, $pool:ident => $cuerpo:expr) => {
+    ($tipo:ident, $base:expr, $modulo:ident, $pool:ident => $cuerpo:expr) => {
         match $base {
             #[cfg(feature = "sqlite")]
-            Base::Sqlite($pool) => {
+            $tipo::Sqlite($pool) => {
                 #[allow(unused_imports)]
                 use crate::sqlite as $modulo;
                 $cuerpo
             }
             #[cfg(feature = "postgres")]
-            Base::Postgres($pool) => {
+            $tipo::Postgres($pool) => {
                 #[allow(unused_imports)]
                 use crate::postgres as $modulo;
                 $cuerpo
             }
             #[cfg(feature = "mariadb")]
-            Base::Mariadb($pool) => {
+            $tipo::Mariadb($pool) => {
                 #[allow(unused_imports)]
                 use crate::mariadb as $modulo;
                 $cuerpo
@@ -51,39 +80,125 @@ macro_rules! en_motor {
     };
 }
 
-impl Base {
-    pub async fn conectar(conexion: &Conexion) -> Resultado<Self> {
-        match conexion {
-            #[cfg(feature = "sqlite")]
-            Conexion::Sqlite { archivo } => Ok(Base::Sqlite(sqlite::conectar(archivo).await?)),
-            #[cfg(feature = "postgres")]
-            Conexion::Postgres(servidor) => Ok(Base::Postgres(postgres::conectar(servidor).await?)),
-            #[cfg(feature = "mariadb")]
-            Conexion::Mariadb(servidor) => Ok(Base::Mariadb(mariadb::conectar(servidor).await?)),
-            #[allow(unreachable_patterns)]
-            _ => Err(Error::Invalido(
-                "Esta aplicación no incluye el conector para ese tipo de base de datos.".into(),
-            )),
+impl Tx {
+    /// En PostgreSQL, un fallo inutiliza la transacción entera. Con un punto de guardado
+    /// por orden, quien atiende el error puede seguir, como en los demás motores.
+    async fn punto(&mut self, _orden: &'static str) -> Resultado<()> {
+        #[cfg(feature = "postgres")]
+        #[allow(irrefutable_let_patterns)]
+        if let Tx::Postgres(t) = self {
+            sqlx::query(_orden).execute(&mut **t).await?;
         }
+        Ok(())
     }
 
-    fn motor(&self) -> Motor {
-        match self {
+    async fn anotar<T>(&mut self, r: Resultado<T>) -> Resultado<T> {
+        match &r {
+            Ok(_) => self.punto("RELEASE SAVEPOINT vcarf").await?,
+            Err(_) => self.punto("ROLLBACK TO SAVEPOINT vcarf").await?,
+        }
+        r
+    }
+}
+
+/// Hace la misma consulta sobre el grupo de conexiones o dentro de la transacción.
+macro_rules! consultar {
+    ($self:ident, $m:ident, $e:ident => $cuerpo:expr) => {
+        match &$self.tx {
+            None => en_motor!(Grupo, &$self.grupo, $m, $e => $cuerpo),
+            Some(tx) => {
+                let mut viva = tx.viva.lock().await;
+                let t = viva.as_mut().ok_or_else(terminada)?;
+                t.punto("SAVEPOINT vcarf").await?;
+                let r = en_motor!(Tx, &mut *t, $m, c => { let $e = &mut **c; $cuerpo });
+                t.anotar(r).await
+            }
+        }
+    };
+}
+
+fn terminada() -> Error {
+    Error::Invalido("Esta operación ya había terminado.".into())
+}
+
+impl Base {
+    pub async fn conectar(conexion: &Conexion) -> Resultado<Self> {
+        let grupo = match conexion {
             #[cfg(feature = "sqlite")]
-            Base::Sqlite(_) => Motor::Sqlite,
+            Conexion::Sqlite { archivo } => Grupo::Sqlite(sqlite::conectar(archivo).await?),
             #[cfg(feature = "postgres")]
-            Base::Postgres(_) => Motor::Postgres,
+            Conexion::Postgres(servidor) => Grupo::Postgres(postgres::conectar(servidor).await?),
             #[cfg(feature = "mariadb")]
-            Base::Mariadb(_) => Motor::Mariadb,
+            Conexion::Mariadb(servidor) => Grupo::Mariadb(mariadb::conectar(servidor).await?),
+            #[allow(unreachable_patterns)]
+            _ => return Err(Error::Invalido("Esta aplicación no incluye el conector para ese tipo de base de datos.".into())),
+        };
+        Ok(Self { grupo, tx: None })
+    }
+
+    pub fn motor(&self) -> Motor {
+        match self.grupo {
+            #[cfg(feature = "sqlite")]
+            Grupo::Sqlite(_) => Motor::Sqlite,
+            #[cfg(feature = "postgres")]
+            Grupo::Postgres(_) => Motor::Postgres,
+            #[cfg(feature = "mariadb")]
+            Grupo::Mariadb(_) => Motor::Mariadb,
         }
     }
 
     pub async fn cerrar(&self) {
-        en_motor!(self, _m, p => p.close().await)
+        en_motor!(Grupo, &self.grupo, _m, p => p.close().await)
+    }
+
+    // ---- Transacciones ----
+
+    /// Empieza una transacción: lo que se haga con la base devuelta se guarda entero o no se guarda.
+    pub async fn iniciar(&self) -> Resultado<Base> {
+        if self.tx.is_some() {
+            return Err(Error::Invalido("Ya hay una operación en marcha.".into()));
+        }
+        let esquema = self.esquema_completo().await?;
+        let tx = match &self.grupo {
+            // Reserva la escritura desde el principio: dos equipos no pueden bloquearse entre sí a medias.
+            #[cfg(feature = "sqlite")]
+            Grupo::Sqlite(p) => Tx::Sqlite(p.begin_with("BEGIN IMMEDIATE").await?),
+            #[cfg(feature = "postgres")]
+            Grupo::Postgres(p) => Tx::Postgres(p.begin().await?),
+            #[cfg(feature = "mariadb")]
+            Grupo::Mariadb(p) => Tx::Mariadb(p.begin().await?),
+        };
+        Ok(Base { grupo: self.grupo.clone(), tx: Some(Arc::new(Transaccion { esquema, viva: Mutex::new(Some(tx)) })) })
+    }
+
+    async fn sacar(&self) -> Resultado<Tx> {
+        match &self.tx {
+            Some(t) => t.viva.lock().await.take().ok_or_else(terminada),
+            None => Err(terminada()),
+        }
+    }
+
+    pub async fn confirmar(&self) -> Resultado<()> {
+        en_motor!(Tx, self.sacar().await?, _m, t => t.commit().await?);
+        Ok(())
+    }
+
+    pub async fn deshacer(&self) -> Resultado<()> {
+        en_motor!(Tx, self.sacar().await?, _m, t => t.rollback().await?);
+        Ok(())
+    }
+
+    async fn esquema_completo(&self) -> Resultado<Vec<Tabla>> {
+        match &self.tx {
+            Some(t) => Ok(t.esquema.clone()),
+            None => en_motor!(Grupo, &self.grupo, m, p => m::esquema(p).await),
+        }
     }
 
     pub async fn esquema(&self) -> Resultado<Vec<Tabla>> {
-        en_motor!(self, m, p => m::esquema(p).await)
+        let mut t = self.esquema_completo().await?;
+        t.retain(|t| !t.nombre.starts_with(RESERVADAS));
+        Ok(t)
     }
 
     async fn tabla(&self, nombre: &str) -> Resultado<Tabla> {
@@ -95,20 +210,31 @@ impl Base {
     }
 
     async fn ejecutar(&self, consulta: sql::Consulta) -> Resultado<u64> {
-        en_motor!(self, m, p => m::ejecutar(p, consulta).await)
+        consultar!(self, m, e => m::ejecutar(e, consulta).await)
+    }
+
+    /// Órdenes de la propia transacción, que no admiten un punto de guardado delante.
+    async fn ejecutar_directo(&self, orden: &'static str) -> Resultado<()> {
+        let tx = self.tx.as_ref().ok_or_else(terminada)?;
+        let mut viva = tx.viva.lock().await;
+        en_motor!(Tx, viva.as_mut().ok_or_else(terminada)?, _m, t => { sqlx::query(orden).execute(&mut **t).await?; });
+        Ok(())
     }
 
     async fn filas(&self, consulta: sql::Consulta, columnas: &[Columna]) -> Resultado<Vec<Fila>> {
-        en_motor!(self, m, p => m::filas(p, consulta, columnas).await)
+        consultar!(self, m, e => m::filas(e, consulta, columnas).await)
     }
 
     async fn contar(&self, consulta: sql::Consulta) -> Resultado<i64> {
-        en_motor!(self, m, p => m::contar(p, consulta).await)
+        consultar!(self, m, e => m::contar(e, consulta).await)
     }
 
     // ---- Estructura ----
 
     pub async fn crear_tabla(&self, tabla: &Tabla) -> Resultado<()> {
+        if tabla.nombre.to_lowercase().starts_with(RESERVADAS) {
+            return Err(Error::Invalido(format!("Los nombres que empiezan por «{RESERVADAS}» están reservados.")));
+        }
         let existentes = self.esquema().await?;
         if existentes.iter().any(|t| t.nombre.eq_ignore_ascii_case(&tabla.nombre)) {
             return Err(Error::Invalido(format!("Ya existe la tabla «{}».", tabla.nombre)));
@@ -168,7 +294,7 @@ impl Base {
         // MariaDB no quita un campo mientras lo use una relación.
         #[cfg(feature = "mariadb")]
         #[allow(irrefutable_let_patterns)] // Con un solo motor compilado siempre se cumple.
-        if let Base::Mariadb(p) = self {
+        if let Grupo::Mariadb(p) = &self.grupo {
             for relacion in mariadb::relaciones(p, tabla, columna).await? {
                 let orden = format!("ALTER TABLE {} DROP FOREIGN KEY {}", sql::id(tabla), sql::id(&relacion));
                 self.ejecutar(sql::Consulta::simple(orden)).await?;
@@ -210,6 +336,19 @@ impl Base {
         Ok(filas)
     }
 
+    /// Suma, promedio, mínimo, máximo o cantidad de los registros que cumplen el filtro. Nulo si no hay ninguno.
+    pub async fn calcular(&self, tabla: &str, cuenta: &Cuenta) -> Resultado<serde_json::Value> {
+        let t = self.tabla(tabla).await?;
+        let tipo = match (cuenta.calculo, &cuenta.campo) {
+            (Calculo::Contar, _) => Tipo::Entero,
+            (Calculo::Minimo | Calculo::Maximo, Some(c)) => t.columna(c)?.tipo,
+            _ => Tipo::Decimal,
+        };
+        let valor = Columna { nombre: "valor".into(), tipo, ..Columna::default() };
+        let mut filas = self.filas(sql::cuenta(self.motor(), &t, cuenta)?, &[valor]).await?;
+        Ok(filas.pop().and_then(|mut f| f.remove("valor")).unwrap_or_default())
+    }
+
     pub async fn obtener(&self, tabla: &str, clave: &serde_json::Value) -> Resultado<Option<Fila>> {
         let t = self.tabla(tabla).await?;
         let filas = self.filas(sql::obtener(self.motor(), &t, clave)?, &t.columnas).await?;
@@ -226,7 +365,11 @@ impl Base {
     /// Inserta un registro y lo devuelve tal como quedó guardado.
     pub async fn insertar(&self, tabla: &str, valores: &Fila) -> Resultado<Fila> {
         let t = self.tabla(tabla).await?;
-        self.filas(sql::insertar(self.motor(), &t, valores)?, &t.columnas)
+        self.insertar_en(&t, valores).await
+    }
+
+    async fn insertar_en(&self, t: &Tabla, valores: &Fila) -> Resultado<Fila> {
+        self.filas(sql::insertar(self.motor(), t, valores)?, &t.columnas)
             .await?
             .into_iter()
             .next()

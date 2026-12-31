@@ -19,16 +19,19 @@
     anadir?: string
   }
   let { condiciones: c, alCambiar, tabla, bucles = [], campos: propios, citas, anadir: rotulo }: Props = $props()
-  const controles = $derived((ide.formulario?.controles ?? []).filter((k) => CATALOGO[k.tipo].dato || k.tipo === 'etiqueta'))
+  const controles = $derived((ide.contexto.controles).filter((k) => CATALOGO[k.tipo].dato || k.tipo === 'etiqueta'))
   const deTabla = $derived(tabla !== undefined || propios !== undefined)
   const campos = $derived(propios ?? (tabla === undefined ? [] : (tablaDe(ide.tablas, tabla)?.columnas ?? [])))
 
   function operadores(dato: string): [Operador, string][] {
     if (deTabla) return operadoresDeCampo(campos.find((k) => k.nombre === dato)?.tipo)
+    if (/^\s*=/.test(dato)) return operadoresDe(undefined)
     const n = dato.slice(1)
+    const elegido = ide.contexto.controles.find((c) => c.nombre === n.split('.')[0] && c.tabla)
+    if (elegido) return operadoresDeCampo(tablaDe(ide.tablas, elegido.tabla!)?.columnas.find((k) => k.nombre === n.split('.')[1])?.tipo)
     if (dato.startsWith('@') && SISTEMA.some(([k]) => k === n)) return operadoresDeSistema(n)
     if (dato.startsWith('@') && n.includes('.')) return operadoresDeCampo(tablaDe(ide.tablas, n.split('.')[0])?.columnas.find((k) => k.nombre === n.split('.')[1])?.tipo)
-    return operadoresDe(ide.formulario?.controles.find((k) => k.id === dato))
+    return operadoresDe(ide.contexto.controles.find((k) => k.id === dato))
   }
   function en(i: number, v: Partial<Condicion>) {
     const lista = $state.snapshot(c.lista)

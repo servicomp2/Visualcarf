@@ -25,6 +25,69 @@ fn numero(v: &Value) -> f64 {
     v.as_str().unwrap().parse().unwrap()
 }
 
+async fn transacciones(b: &Base) {
+    let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
+    let padre = Columna { referencia: Some("Cuentas".into()), ..col("padre", Tipo::Entero) };
+    let columnas = vec![id, Columna { obligatoria: true, ..col("nombre", Tipo::Texto) }, col("saldo", Tipo::Decimal), padre];
+    b.crear_tabla(&Tabla { nombre: "Cuentas".into(), columnas }).await.unwrap();
+    let nueva = |n: &str, s: &str, p: Value| fila(json!({ "nombre": n, "saldo": s, "padre": p }));
+
+    // Confirmar guarda; deshacer no deja rastro. Dentro se ve lo recién escrito.
+    let t = b.iniciar().await.unwrap();
+    let a = t.insertar("Cuentas", &nueva("A", "10.5", Value::Null)).await.unwrap();
+    t.insertar("Cuentas", &nueva("B", "20", a["id"].clone())).await.unwrap();
+    assert_eq!(t.listar("Cuentas", &Filtro { bloquear: true, ..Filtro::default() }).await.unwrap().total, 2);
+    t.confirmar().await.unwrap();
+    assert!(t.confirmar().await.is_err());
+    let t = b.iniciar().await.unwrap();
+    t.eliminar("Cuentas", &json!(2)).await.unwrap();
+    // Un fallo atendido no estropea lo demás.
+    assert!(t.insertar("Cuentas", &fila(json!({ "saldo": "1" }))).await.is_err());
+    t.insertar("Cuentas", &nueva("C", "5", Value::Null)).await.unwrap();
+    t.deshacer().await.unwrap();
+    assert_eq!(b.listar("Cuentas", &Filtro::default()).await.unwrap().total, 2);
+
+    let cuenta = |calculo, filtro| Cuenta { calculo, campo: Some("saldo".into()), filtro };
+    let solo_b = || Filtro { condiciones: vec![Condicion { campo: "nombre".into(), operador: Operador::Igual, valor: "B".into() }], ..Filtro::default() };
+    assert_eq!(numero(&b.calcular("Cuentas", &cuenta(Calculo::Sumar, Filtro::default())).await.unwrap()), 30.5);
+    assert_eq!(numero(&b.calcular("Cuentas", &cuenta(Calculo::Maximo, solo_b())).await.unwrap()), 20.0);
+    assert_eq!(b.calcular("Cuentas", &cuenta(Calculo::Contar, solo_b())).await.unwrap(), json!(1));
+
+    // Usuarios: contraseñas cifradas, sin repetidos y siempre con quien administre.
+    use vcarf_datos::usuarios::{self, Ficha};
+    let ficha = |id, u: &str, rol: &str, c: &str| Ficha { id, usuario: u.into(), nombre: String::new(), rol: rol.into(), activo: true, contrasena: c.into() };
+    assert!(!usuarios::preparar(b).await.unwrap());
+    assert!(usuarios::guardar(b, &ficha(None, "eva", "ventas", "secreta1")).await.is_err());
+    let ana = usuarios::guardar(b, &ficha(None, "Ana", "admin", "secreta1")).await.unwrap();
+    assert!(usuarios::preparar(b).await.unwrap());
+    assert!(usuarios::guardar(b, &ficha(None, "ANA", "ventas", "secreta1")).await.is_err());
+    assert!(usuarios::guardar(b, &ficha(None, "leo", "ventas", "123")).await.is_err());
+    let leo = usuarios::guardar(b, &ficha(None, "leo", "ventas", "secreta2")).await.unwrap();
+    assert_eq!(usuarios::entrar(b, "ana", "secreta1").await.unwrap(), ana);
+    assert!(usuarios::entrar(b, "ana", "otra").await.is_err());
+    usuarios::cambiar_contrasena(b, "leo", "secreta2", "ñandú-9").await.unwrap();
+    assert_eq!(usuarios::entrar(b, "leo", "ñandú-9").await.unwrap().rol, "ventas");
+    assert!(usuarios::eliminar(b, ana.id).await.is_err());
+    // Sus datos no se ven ni se tocan desde la aplicación.
+    assert!(b.esquema().await.unwrap().iter().all(|t| !t.nombre.starts_with("vcarf_")));
+    assert!(b.listar("vcarf_usuarios", &Filtro::default()).await.is_err());
+
+    // La copia devuelve los datos, también los que se relacionan consigo mismos, y el contador sigue.
+    let (copia, r) = vcarf_datos::respaldo::crear(b).await.unwrap();
+    assert!(r.registros >= 4);
+    usuarios::eliminar(b, leo.id).await.unwrap();
+    b.actualizar("Cuentas", &json!(1), &fila(json!({ "nombre": "Z", "padre": 2 }))).await.unwrap();
+    b.insertar("Cuentas", &nueva("D", "1", json!(1))).await.unwrap();
+    vcarf_datos::respaldo::restaurar(b, &copia).await.unwrap();
+    let p = b.listar("Cuentas", &Filtro::default()).await.unwrap();
+    assert_eq!(p.filas.iter().map(|f| f["nombre"].as_str().unwrap()).collect::<Vec<_>>(), ["A", "B"]);
+    assert_eq!(p.filas[1]["padre"], p.filas[0]["id"]);
+    assert_eq!(usuarios::listar(b).await.unwrap().len(), 2);
+    let n = b.insertar("Cuentas", &nueva("E", "1", Value::Null)).await.unwrap();
+    assert!(n["id"].as_i64().unwrap() > 2);
+    assert!(vcarf_datos::respaldo::restaurar(b, b"otra cosa").await.is_err());
+}
+
 async fn recorrido(b: Base) {
     let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
     b.crear_tabla(&Tabla {
@@ -175,7 +238,7 @@ async fn recorrido(b: Base) {
     let relacion = Columna { referencia: Some("Clientes".into()), ..col("otro", Tipo::Entero) };
     b.agregar_columna("Ventas", &relacion).await.unwrap();
     assert_eq!(b.esquema().await.unwrap()[1].columnas[2].referencia.as_deref(), Some("Clientes"));
-    if !matches!(b, Base::Sqlite(_)) {
+    if b.motor() != Motor::Sqlite {
         b.eliminar_columna("Ventas", "otro").await.unwrap();
     }
     assert!(b.eliminar_columna("Clientes", "id").await.is_err());
@@ -188,6 +251,7 @@ async fn recorrido(b: Base) {
     b.eliminar_tabla("Ventas").await.unwrap();
     b.eliminar_tabla("Clientes").await.unwrap();
     assert!(b.esquema().await.unwrap().is_empty());
+    transacciones(&b).await;
     b.cerrar().await;
 }
 

@@ -2,19 +2,27 @@
   import { invoke } from '@tauri-apps/api/core'
   import { emit, listen } from '@tauri-apps/api/event'
   import { getCurrentWindow } from '@tauri-apps/api/window'
-  import { aplicarTema, datos, mensajeError } from '../nucleo/api'
+  import { aplicarTema, claveDe, datos, mensajeError } from '../nucleo/api'
   import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
   import Dialogo from '../nucleo/Dialogo.svelte'
   import { altoBarras, type Condiciones, type ModoInforme, MOTORES, ventanaDe, type Fila, type Formulario, type Proyecto, type Servidor, type Tabla } from '../nucleo/modelo'
   import VistaInforme from '../nucleo/VistaInforme.svelte'
+  import { abrirGlobales } from '../nucleo/globales.svelte'
+  import CambiarClave from './CambiarClave.svelte'
+  import { crearDepurador, type Depurar } from './depurador'
+  import Entrar from './Entrar.svelte'
   import FormularioVivo from './FormularioVivo.svelte'
+  import Usuarios from './Usuarios.svelte'
+  import { permisosDe, type Usuario } from './usuarios'
 
   interface Abierto {
     n: number
     formulario: Formulario
     registro: Fila | null
+    inicio?: Record<string, string>
     cambios: boolean
+    vista?: FormularioVivo
   }
 
   let proyecto = $state.raw<Proyecto | null>(null)
@@ -30,15 +38,20 @@
   let abiertos = $state<Abierto[]>([])
   let refresco = $state(0)
   let serie = 0
+  let vistaActual = $state<FormularioVivo>()
+  let sesion = $state<'ninguna' | 'primero' | 'pedir' | 'abierta'>('ninguna')
+  let usuario = $state.raw<Usuario | null>(null)
+  let administrar = $state<'usuarios' | 'cambiar_clave' | null>(null)
+  let depurar = $state.raw<Depurar>()
   /** Esta ventana es la de un formulario abierto desde otro. */
-  let secundaria = $state.raw<{ formulario: string; registro: Fila | null; informe?: undefined } | { informe: string; condiciones: Condiciones; modo: ModoInforme } | null>(null)
+  let secundaria = $state.raw<{ formulario: string; registro: Fila | null; inicio: Record<string, string> | null; informe?: undefined } | { informe: string; condiciones: Condiciones; modo: ModoInforme } | null>(null)
   /** Esta ventana es la vista previa de un informe. */
   const vista = $derived.by(() => {
     const v = secundaria
     const informe = v?.informe && proyecto?.informes?.find((i) => i.id === v.informe)
     return v?.informe && informe ? { ...v, informe } : null
   })
-  const deFormulario = $derived(secundaria && !secundaria.informe ? secundaria as { formulario: string; registro: Fila | null } : null)
+  const deFormulario = $derived(secundaria && !secundaria.informe ? secundaria as { formulario: string; registro: Fila | null; inicio: Record<string, string> | null } : null)
   const ventana = getCurrentWindow()
 
   listen<string>('datos-cambiados', (e) => {
@@ -49,10 +62,11 @@
     emit('datos-cambiados', ventana.label)
   }
   ventana.onCloseRequested(async (e) => {
+    if (vistaActual && !(await vistaActual.cerrarse())) return e.preventDefault()
     if ((cambiosActual || abiertos.some((a) => a.cambios)) && !(await descartar())) e.preventDefault()
   })
 
-  const menu = $derived(proyecto?.formularios.filter((f) => f.enMenu) ?? [])
+  const menu = $derived(proyecto?.formularios.filter((f) => f.enMenu && permisosDe(proyecto!, usuario, f.id).includes('ver')) ?? [])
   const conNavegacion = $derived(!secundaria && menu.length > 1 && proyecto?.navegacion !== 'ninguna')
 
   async function iniciar() {
@@ -62,6 +76,8 @@
       proyecto = p
       document.title = p.nombre
       aplicarTema(document.documentElement, p.tema)
+      depurar = await crearDepurador()
+      await abrirGlobales()
       secundaria = await invoke('ventana_inicial')
       if (secundaria) return await entrar(!!p.conexion)
       const r = await invoke<{ estado: string; conexion?: Servidor; error?: string }>('app_iniciar')
@@ -76,11 +92,45 @@
     }
   }
 
+  /** Con usuarios, primero hay que identificarse. */
   async function entrar(conDatos: boolean) {
-    if (conDatos) tablas = await datos.esquema()
+    if (conDatos) {
+      const s = await invoke<{ estado: typeof sesion; usuario?: Usuario }>('sesion_estado')
+      sesion = s.estado
+      usuario = s.usuario ?? null
+      if (sesion === 'primero' || sesion === 'pedir') return
+      tablas = await datos.esquema()
+    }
     if (secundaria?.informe) return
     const inicio = deFormulario?.formulario ?? proyecto!.inicio
-    actual = proyecto!.formularios.find((f) => f.id === inicio) ?? menu[0] ?? proyecto!.formularios[0] ?? null
+    const visibles = proyecto!.formularios.filter((f) => permisosDe(proyecto!, usuario, f.id).includes('ver'))
+    actual = visibles.find((f) => f.id === inicio) ?? menu[0] ?? visibles[0] ?? null
+  }
+  async function identificado(u: Usuario) {
+    usuario = u
+    await entrar(true)
+    await ajustar()
+  }
+  listen('sesion-cerrada', () => {
+    actual = null
+    abiertos = []
+    administrar = null
+    cambiosActual = false
+    usuario = null
+    sesion = 'pedir'
+  })
+  async function alAdministrar(a: 'usuarios' | 'cambiar_clave' | 'cerrar_sesion') {
+    if (!proyecto?.roles?.length) throw new Error('Esta aplicación no tiene usuarios. Se activan en su configuración.')
+    if (a !== 'cerrar_sesion') return void (administrar = a)
+    if ((cambiosActual || abiertos.some((o) => o.cambios)) && !(await descartar())) return
+    await invoke('sesion_salir')
+  }
+  async function buscarRegistro(id: string, clave: string): Promise<Fila> {
+    const t = tablas.find((t) => t.nombre === proyecto!.formularios.find((f) => f.id === id)?.tabla)
+    if (!claveDe(t)) throw new Error('El formulario que se abre no tiene una tabla con un campo clave.')
+    const fila = clave ? await datos.obtener(t!.nombre, clave) : null
+    if (!fila) throw new Error('No se encontró el registro que se quiere abrir.')
+    return fila
   }
 
   async function conectar(e: SubmitEvent) {
@@ -105,22 +155,24 @@
   const ajustar = async () => actual && invoke('ventana_ajustar', { formulario: actual.id })
 
   async function irA(f: Formulario) {
-    if (f === actual || (cambiosActual && !(await descartar()))) return
+    if (f === actual || (vistaActual && !(await vistaActual.cerrarse())) || (cambiosActual && !(await descartar()))) return
     cambiosActual = false
     actual = f
     ajustar().catch((e) => notar(mensajeError(e), 'error'))
   }
 
-  function abrir(id: string, registro: Fila | null) {
+  function abrir(id: string, registro: Fila | null, inicio?: Record<string, string>) {
     const formulario = proyecto!.formularios.find((f) => f.id === id)
     if (!formulario) return
+    if (!permisosDe(proyecto!, usuario, id).includes('ver')) return notar('No tienes permiso para ver esta pantalla.', 'error')
     if (ventanaDe(formulario).apertura === 'ventana')
-      invoke('ventana_abrir', { formulario: id, registro: $state.snapshot(registro) }).catch((e) => notar(mensajeError(e), 'error'))
-    else abiertos.push({ n: ++serie, formulario, registro, cambios: false })
+      invoke('ventana_abrir', { formulario: id, registro: $state.snapshot(registro), inicio: inicio ?? null }).catch((e) => notar(mensajeError(e), 'error'))
+    else abiertos.push({ n: ++serie, formulario, registro, inicio, cambios: false })
   }
 
   const quitar = (n: number) => (abiertos = abiertos.filter((a) => a.n !== n))
   async function cerrarConCuidado(a: Abierto) {
+    if (a.vista && !(await a.vista.cerrarse())) return
     if (!a.cambios || (await descartar())) quitar(a.n)
   }
 
@@ -156,6 +208,8 @@
       <button class="btn principal" disabled={conectando}>{conectando ? 'Conectando…' : 'Conectar'}</button>
     </form>
   </main>
+{:else if proyecto && (sesion === 'primero' || sesion === 'pedir')}
+  <Entrar nombre={proyecto.nombre} primero={sesion === 'primero'} alEntrar={identificado} />
 {:else if vista}
   <!-- Las tablas llegan después que la ventana. -->
   {#if tablas.length}<VistaInforme informe={vista.informe} {tablas} condiciones={vista.condiciones} modo={vista.modo} acento={proyecto!.tema.acento} alCerrar={() => ventana.destroy()} />{/if}
@@ -172,7 +226,8 @@
     <main>
       {#if actual}
         {#key actual.id}
-          <FormularioVivo formulario={actual} {tablas} {refresco} registro={deFormulario?.registro} alAbrir={abrir} alCerrar={cerrarActual}
+          <FormularioVivo formulario={actual} {tablas} {refresco} registro={deFormulario?.registro} inicio={deFormulario?.inicio ?? undefined} bind:this={vistaActual}
+            procedimientos={proyecto.procedimientos} permisos={permisosDe(proyecto, usuario, actual.id)} {usuario} {depurar} {buscarRegistro} {alAdministrar} alAbrir={abrir} alCerrar={cerrarActual}
             alCambiarDatos={avisarCambio} alEditar={(c) => (cambiosActual = c)} />
         {/key}
       {/if}
@@ -181,12 +236,15 @@
   {#each abiertos as a (a.n)}
     <Dialogo titulo={a.formulario.titulo} ancho="{a.formulario.ancho + 2}px" alCerrar={() => cerrarConCuidado(a)}>
       <div style:height="{a.formulario.alto + altoBarras(a.formulario)}px">
-        <FormularioVivo dentro formulario={a.formulario} registro={a.registro} {tablas} {refresco} alAbrir={abrir}
+        <FormularioVivo dentro formulario={a.formulario} registro={a.registro} inicio={a.inicio} bind:this={a.vista}
+          procedimientos={proyecto.procedimientos} permisos={permisosDe(proyecto, usuario, a.formulario.id)} {usuario} {depurar} {buscarRegistro} {alAdministrar} {tablas} {refresco} alAbrir={abrir}
           alCerrar={() => quitar(a.n)} alCambiarDatos={avisarCambio} alEditar={(c) => (a.cambios = c)} />
       </div>
     </Dialogo>
   {/each}
 {/if}
+{#if administrar === 'usuarios' && proyecto}<Usuarios {proyecto} yo={usuario} alCerrar={() => (administrar = null)} />
+{:else if administrar === 'cambiar_clave'}<CambiarClave alCerrar={() => (administrar = null)} />{/if}
 <Avisos />
 
 <style>

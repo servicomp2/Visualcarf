@@ -2,6 +2,7 @@
 //! el título que se eligieron al diseñarlo.
 
 use crate::Aplicacion;
+use crate::sesion::{self, Sesion, puede_ver};
 use base64::Engine;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -13,7 +14,7 @@ use tauri::{AppHandle, LogicalSize, Manager, State, WebviewUrl, WebviewWindow, W
 /// GTK da al menos 200 píxeles a las ventanas no redimensionables. En Linux, una ventana
 /// fija es la que tiene iguales el mínimo y el máximo, que el escritorio trata igual.
 const FIJA_POR_LIMITES: bool = cfg!(target_os = "linux");
-const PRINCIPAL: &str = "principal";
+pub const PRINCIPAL: &str = "principal";
 /// Altos de las barras y ancho de la navegación, los mismos que usa la interfaz.
 const MEDIDAS: &str = include_str!("../../web/src/nucleo/medidas.json");
 
@@ -144,8 +145,8 @@ impl Ventana {
 pub fn principal(app: &AppHandle) -> tauri::Result<()> {
     let p = &app.state::<Aplicacion>().proyecto;
     let mut v = Ventana::de(p, inicial(p).unwrap_or(&Value::Null), true).caber(app);
-    // Con un servidor puede hacer falta pedir la conexión, y tiene que caber.
-    if !p["conexion"].is_null() && p["conexion"]["motor"] != "sqlite" {
+    // Puede hacer falta pedir la conexión o el usuario, y tiene que caber.
+    if sesion::con_usuarios(p) || (!p["conexion"].is_null() && p["conexion"]["motor"] != "sqlite") {
         (v.ancho, v.alto) = (v.ancho.max(460.0), v.alto.max(600.0));
         (v.redimensionable, v.con_borde) = (true, true);
     }
@@ -170,13 +171,18 @@ pub async fn ventana_abrir(
     ventana: WebviewWindow,
     app: State<'_, Aplicacion>,
     abiertas: State<'_, Abiertas>,
+    sesion: State<'_, Sesion>,
     formulario: String,
     registro: Value,
+    inicio: Value,
 ) -> Result<(), String> {
+    if !puede_ver(&app.proyecto, &sesion, "formularios", &formulario) {
+        return Err("No tienes permiso para ver esta pantalla.".into());
+    }
     let manejador = ventana.app_handle().clone();
     let f = self::formulario(&app.proyecto, &formulario).ok_or("El formulario ya no existe.")?;
     let v = Ventana::de(&app.proyecto, f, false).caber(&manejador);
-    let datos = json!({ "formulario": formulario, "registro": registro });
+    let datos = json!({ "formulario": formulario, "registro": registro, "inicio": inicio });
     if !v.modal {
         // Un formulario que no bloquea se abre una sola vez con el mismo contenido.
         let ya = abiertas.datos.lock().unwrap().iter().find(|(_, d)| **d == datos).map(|(e, _)| e.clone());
@@ -198,6 +204,7 @@ pub async fn ventana_abrir(
     nueva.on_window_event(move |e| {
         if matches!(e, WindowEvent::Destroyed) {
             manejador.state::<Abiertas>().datos.lock().unwrap().remove(&etiqueta);
+            soltar(&manejador, &etiqueta);
             if modal {
                 let _ = ventana.set_enabled(true);
                 let _ = ventana.set_focus();
@@ -213,10 +220,14 @@ pub async fn ventana_informe(
     ventana: WebviewWindow,
     app: State<'_, Aplicacion>,
     abiertas: State<'_, Abiertas>,
+    sesion: State<'_, Sesion>,
     informe: String,
     condiciones: Value,
     modo: String,
 ) -> Result<(), String> {
+    if !puede_ver(&app.proyecto, &sesion, "informes", &informe) {
+        return Err("No tienes permiso para ver este informe.".into());
+    }
     let manejador = ventana.app_handle().clone();
     let p = &app.proyecto;
     let i = p["informes"].as_array().and_then(|l| l.iter().find(|i| i["id"] == informe.as_str())).ok_or("El informe ya no existe.")?;
@@ -248,6 +259,12 @@ pub async fn ventana_informe(
         }
     });
     Ok(())
+}
+
+/// Deshace lo que una ventana dejó a medias en la base al cerrarse.
+fn soltar(app: &AppHandle, etiqueta: &str) {
+    let (app, etiqueta) = (app.clone(), etiqueta.to_string());
+    tauri::async_runtime::spawn(async move { app.state::<vcarf_puente::Abierta>().soltar(&etiqueta).await });
 }
 
 /// La ventana principal toma la forma del formulario que muestra.

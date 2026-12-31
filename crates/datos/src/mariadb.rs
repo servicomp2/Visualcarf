@@ -54,15 +54,15 @@ fn armar(c: Consulta) -> Query<'static, MySql, MySqlArguments> {
     q
 }
 
-pub async fn ejecutar(p: &MySqlPool, c: Consulta) -> Resultado<u64> {
+pub async fn ejecutar<'e>(p: impl sqlx::MySqlExecutor<'e>, c: Consulta) -> Resultado<u64> {
     Ok(armar(c).execute(p).await?.rows_affected())
 }
 
-pub async fn contar(p: &MySqlPool, c: Consulta) -> Resultado<i64> {
+pub async fn contar<'e>(p: impl sqlx::MySqlExecutor<'e>, c: Consulta) -> Resultado<i64> {
     Ok(armar(c).fetch_one(p).await?.try_get(0)?)
 }
 
-pub async fn filas(p: &MySqlPool, c: Consulta, columnas: &[Columna]) -> Resultado<Vec<Fila>> {
+pub async fn filas<'e>(p: impl sqlx::MySqlExecutor<'e>, c: Consulta, columnas: &[Columna]) -> Resultado<Vec<Fila>> {
     let leer = |f: MySqlRow| -> Resultado<Fila> {
         columnas.iter().enumerate().map(|(i, c)| Ok((c.nombre.clone(), a_json(c, f.try_get(i)?)))).collect()
     };

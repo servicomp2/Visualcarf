@@ -1,0 +1,278 @@
+// Fórmulas como las de una hoja de cálculo: «={cantidad} * {precio} * (1 + {iva} / 100)».
+// Se analizan aquí; nunca se ejecuta código.
+import { mostrar } from './api'
+import type { Lectura } from './acciones'
+import type { Operador, Valor } from './modelo'
+import { aNumero, esSi, Fallo, fechaDeHoy, probar, redondo } from './valores'
+
+type Leer = (nombre: string) => Lectura | undefined
+type Nodo =
+  | { t: 'valor'; v: Valor }
+  | { t: 'cita'; n: string }
+  | { t: 'op'; op: string; a: Nodo; b: Nodo }
+  | { t: 'menos'; a: Nodo }
+  | { t: 'ciento'; a: Nodo }
+  | { t: 'fn'; n: string; args: Nodo[] }
+
+export const esFormula = (texto: string) => /^\s*=/.test(texto)
+
+// ---- Funciones ----
+
+interface Funcion {
+  /** Lo que se lee en la ayuda: «REDONDEAR(número; decimales)». */
+  uso: string
+  ayuda: string
+  min: number
+  max: number
+  hacer: (v: Valor[]) => Valor
+}
+const num = (v: Valor | undefined) => aNumero(v ?? null)
+const txt = (v: Valor | undefined) => (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(v))
+const n = (x: number): Valor => {
+  if (!Number.isFinite(x)) throw new Fallo('El resultado no es un número.')
+  return redondo(x)
+}
+const dos = (x: number) => String(x).padStart(2, '0')
+/** Fecha en horario local; con los días como números no hay saltos por el cambio de hora. */
+function fecha(v: Valor | undefined): Date {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(txt(v))
+  if (!m) throw new Fallo(`«${txt(v)}» no es una fecha.`)
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+}
+const aTexto = (d: Date) => `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())}`
+function sumarMeses(v: Valor | undefined, meses: number): string {
+  const d = fecha(v)
+  const dia = d.getUTCDate()
+  d.setUTCDate(1)
+  d.setUTCMonth(d.getUTCMonth() + meses)
+  // El 31 de enero más un mes es el último día de febrero.
+  d.setUTCDate(Math.min(dia, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()))
+  return aTexto(d)
+}
+const conDato = (v: Valor[]) => v.filter((x) => x !== null && x !== '')
+/** Redondea como a mano: 1,005 con dos decimales es 1,01. */
+const redondear = (x: number, d: number) => Math.sign(x) * Number(`${Math.round(Number(`${Math.abs(Number(x.toPrecision(15)))}e${d}`))}e${-d}`)
+const f = (uso: string, ayuda: string, min: number, max: number, hacer: Funcion['hacer']): Funcion => ({ uso, ayuda, min, max, hacer })
+
+/** `SI`, `Y`, `O` y `SIERROR` no están aquí: solo calculan lo que hace falta. */
+const FUNCIONES: Record<string, Funcion> = {
+  NO: f('NO(condición)', 'Lo contrario.', 1, 1, ([a]) => !esSi(a)),
+  VACIO: f('VACIO(dato)', 'Sí, si no hay dato.', 1, 1, ([a]) => !txt(a).trim()),
+  SIVACIO: f('SIVACIO(dato; otro)', 'El dato o, si está vacío, el otro.', 2, 2, ([a, b]) => (txt(a).trim() ? a : b)),
+  SUMA: f('SUMA(números)', 'Suma todos. Con una tabla del formulario: SUMA({tblLineas.total}).', 1, 99, (v) => n(v.reduce<number>((s, x) => s + num(x), 0))),
+  PROMEDIO: f('PROMEDIO(números)', 'El promedio, sin contar los vacíos.', 1, 99, (v) => {
+    const l = conDato(v)
+    return l.length ? n(l.reduce<number>((s, x) => s + num(x), 0) / l.length) : null
+  }),
+  MINIMO: f('MINIMO(números)', 'El más bajo.', 1, 99, (v) => (conDato(v).length ? n(Math.min(...conDato(v).map(num))) : null)),
+  MAXIMO: f('MAXIMO(números)', 'El más alto.', 1, 99, (v) => (conDato(v).length ? n(Math.max(...conDato(v).map(num))) : null)),
+  CONTAR: f('CONTAR(datos)', 'Cuántos no están vacíos.', 1, 99, (v) => n(conDato(v).length)),
+  REDONDEAR: f('REDONDEAR(número; decimales)', 'Redondea. Sin decimales, a entero.', 1, 2, ([a, b]) => n(redondear(num(a), Math.trunc(num(b))))),
+  ENTERO: f('ENTERO(número)', 'Quita los decimales.', 1, 1, ([a]) => n(Math.trunc(num(a)))),
+  ABSOLUTO: f('ABSOLUTO(número)', 'Sin signo.', 1, 1, ([a]) => n(Math.abs(num(a)))),
+  RESTO: f('RESTO(número; divisor)', 'Lo que sobra de la división.', 2, 2, ([a, b]) => {
+    if (!num(b)) throw new Fallo('No se puede dividir entre cero.')
+    return n(num(a) % num(b))
+  }),
+  RAIZ: f('RAIZ(número)', 'Raíz cuadrada.', 1, 1, ([a]) => n(Math.sqrt(num(a)))),
+  ALEATORIO: f('ALEATORIO(desde; hasta)', 'Un entero al azar entre los dos.', 2, 2, ([a, b]) => n(Math.floor(Math.random() * (num(b) - num(a) + 1)) + num(a))),
+  MAYUSCULAS: f('MAYUSCULAS(texto)', 'Todo en mayúsculas.', 1, 1, ([a]) => txt(a).toLocaleUpperCase()),
+  MINUSCULAS: f('MINUSCULAS(texto)', 'Todo en minúsculas.', 1, 1, ([a]) => txt(a).toLocaleLowerCase()),
+  RECORTAR: f('RECORTAR(texto)', 'Quita los espacios sobrantes.', 1, 1, ([a]) => txt(a).trim().replace(/\s+/g, ' ')),
+  LARGO: f('LARGO(texto)', 'Cuántos caracteres tiene.', 1, 1, ([a]) => n([...txt(a)].length)),
+  IZQUIERDA: f('IZQUIERDA(texto; cuántos)', 'Los primeros caracteres.', 2, 2, ([a, b]) => [...txt(a)].slice(0, Math.max(0, num(b))).join('')),
+  DERECHA: f('DERECHA(texto; cuántos)', 'Los últimos caracteres.', 2, 2, ([a, b]) => (num(b) > 0 ? [...txt(a)].slice(-num(b)).join('') : '')),
+  EXTRAER: f('EXTRAER(texto; desde; cuántos)', 'Una parte del texto. El primero es el 1.', 3, 3, ([a, b, c]) => [...txt(a)].slice(Math.max(0, num(b) - 1), Math.max(0, num(b) - 1) + Math.max(0, num(c))).join('')),
+  REEMPLAZAR: f('REEMPLAZAR(texto; buscado; nuevo)', 'Cambia una parte por otra.', 3, 3, ([a, b, c]) => (txt(b) ? txt(a).split(txt(b)).join(txt(c)) : txt(a))),
+  RELLENAR: f('RELLENAR(texto; largo; carácter)', 'Completa por la izquierda: RELLENAR(7; 4; "0") es 0007.', 3, 3, ([a, b, c]) => txt(a).padStart(Math.min(1000, num(b)), txt(c) || ' ')),
+  CONTIENE: f('CONTIENE(texto; buscado)', 'Sí, si el texto lo contiene.', 2, 2, ([a, b]) => txt(a).toLocaleLowerCase().includes(txt(b).toLocaleLowerCase())),
+  FORMATO: f('FORMATO(número; decimales)', 'El número escrito con separadores: 1.234,50.', 1, 2, ([a, b]) => {
+    const d = Math.min(8, Math.max(0, b === undefined ? 2 : num(b)))
+    return num(a).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true })
+  }),
+  FECHATEXTO: f('FECHATEXTO(fecha)', 'La fecha escrita para leerla.', 1, 1, ([a]) => mostrar(txt(a), txt(a).length > 10 ? 'fecha_hora' : 'fecha')),
+  HOY: f('HOY()', 'La fecha de hoy.', 0, 0, () => fechaDeHoy()),
+  SUMARDIAS: f('SUMARDIAS(fecha; días)', 'La fecha tantos días después. Con número negativo, antes.', 2, 2, ([a, b]) => {
+    const d = fecha(a)
+    d.setUTCDate(d.getUTCDate() + Math.trunc(num(b)))
+    return aTexto(d)
+  }),
+  SUMARMESES: f('SUMARMESES(fecha; meses)', 'La fecha tantos meses después.', 2, 2, ([a, b]) => sumarMeses(a, Math.trunc(num(b)))),
+  DIAS: f('DIAS(desde; hasta)', 'Días que hay entre dos fechas.', 2, 2, ([a, b]) => n(Math.round((fecha(b).getTime() - fecha(a).getTime()) / 864e5))),
+  EDAD: f('EDAD(fecha)', 'Años cumplidos hasta hoy.', 1, 1, ([a]) => {
+    const d = fecha(a)
+    const h = fecha(fechaDeHoy())
+    const falta = h.getUTCMonth() * 100 + h.getUTCDate() < d.getUTCMonth() * 100 + d.getUTCDate()
+    return n(h.getUTCFullYear() - d.getUTCFullYear() - (falta ? 1 : 0))
+  }),
+  ANIO: f('ANIO(fecha)', 'El año.', 1, 1, ([a]) => n(fecha(a).getUTCFullYear())),
+  MES: f('MES(fecha)', 'El mes, del 1 al 12.', 1, 1, ([a]) => n(fecha(a).getUTCMonth() + 1)),
+  DIA: f('DIA(fecha)', 'El día del mes.', 1, 1, ([a]) => n(fecha(a).getUTCDate())),
+}
+const PEREZOSAS: Record<string, [string, string, number, number]> = {
+  SI: ['SI(condición; valor; otro)', 'Un valor si se cumple y otro si no: SI({total} > 100; "Grande"; "Pequeño").', 2, 3],
+  Y: ['Y(condiciones)', 'Sí, si se cumplen todas.', 1, 99],
+  O: ['O(condiciones)', 'Sí, si se cumple alguna.', 1, 99],
+  SIERROR: ['SIERROR(fórmula; otro)', 'El otro valor si la fórmula no se puede calcular.', 2, 2],
+}
+
+const grupo = (titulo: string, ...l: string[]): [string, [string, string][]] => [titulo, l.map((k) => (PEREZOSAS[k] ? [PEREZOSAS[k][0], PEREZOSAS[k][1]] : [FUNCIONES[k].uso, FUNCIONES[k].ayuda]))]
+/** Para el editor: uso y ayuda de cada función. */
+export const AYUDA: [string, [string, string][]][] = [
+  grupo('Condiciones', 'SI', 'Y', 'O', 'NO', 'VACIO', 'SIVACIO', 'SIERROR'),
+  grupo('Números', 'SUMA', 'PROMEDIO', 'MINIMO', 'MAXIMO', 'CONTAR', 'REDONDEAR', 'ENTERO', 'ABSOLUTO', 'RESTO', 'RAIZ', 'ALEATORIO', 'FORMATO'),
+  grupo('Texto', 'MAYUSCULAS', 'MINUSCULAS', 'RECORTAR', 'LARGO', 'IZQUIERDA', 'DERECHA', 'EXTRAER', 'REEMPLAZAR', 'RELLENAR', 'CONTIENE'),
+  grupo('Fechas', 'HOY', 'SUMARDIAS', 'SUMARMESES', 'DIAS', 'EDAD', 'ANIO', 'MES', 'DIA', 'FECHATEXTO'),
+]
+
+// ---- Análisis ----
+
+const PIEZA = /\s*(?:(\d+(?:[.,]\d+)?)|"((?:[^"]|"")*)"|\{([^{}]+)\}|([\p{L}_][\p{L}\p{N}_]*)|(<=|>=|<>|[-+*/^&=<>()%;,]))/uy
+type Pieza = { t: 'num' | 'txt' | 'cita' | 'nom' | 'signo'; v: string }
+
+function separar(s: string): Pieza[] {
+  const r: Pieza[] = []
+  PIEZA.lastIndex = 0
+  while (s.slice(PIEZA.lastIndex).trim()) {
+    const desde = PIEZA.lastIndex
+    const m = PIEZA.exec(s)
+    if (!m) throw new Fallo(`No se entiende la fórmula a partir de «${s.slice(desde).trim().slice(0, 20)}».`)
+    const i = [1, 2, 3, 4, 5].find((k) => m[k] !== undefined)!
+    r.push({ t: (['num', 'txt', 'cita', 'nom', 'signo'] as const)[i - 1], v: m[i] })
+  }
+  return r
+}
+const NIVELES = [['=', '<>', '<', '>', '<=', '>='], ['&'], ['+', '-'], ['*', '/'], ['^']]
+/** Sin tildes ni mayúsculas: «Máximo» y «MAXIMO» son la misma función. */
+const llano = (s: string) => s.normalize('NFD').replace(/(?<=[aeiouAEIOU])[\u0300-\u036f]/g, '').normalize('NFC').toUpperCase()
+
+const analizadas = new Map<string, Nodo>()
+function analizar(texto: string): Nodo {
+  const ya = analizadas.get(texto)
+  if (ya) return ya
+  const l = separar(texto.replace(/^\s*=/, ''))
+  let i = 0
+  let fondo = 0
+  const es = (v: string) => l[i]?.t === 'signo' && l[i].v === v
+  const pedir = (v: string) => {
+    if (!es(v)) throw new Fallo(l[i] ? `Se esperaba «${v}» antes de «${l[i].v}».` : `Falta «${v}» al final de la fórmula.`)
+    i++
+  }
+  const nivel = (k: number): Nodo => {
+    if (k === NIVELES.length) return unario()
+    let a = nivel(k + 1)
+    while (l[i]?.t === 'signo' && NIVELES[k].includes(l[i].v)) {
+      const op = l[i++].v
+      a = { t: 'op', op, a, b: nivel(k + 1) }
+    }
+    return a
+  }
+  const unario = (): Nodo => {
+    if (++fondo > 200) throw new Fallo('La fórmula es demasiado larga.')
+    if (es('-')) {
+      i++
+      const a = unario()
+      fondo--
+      return { t: 'menos', a }
+    }
+    if (es('+')) i++
+    let a = simple()
+    while (es('%')) {
+      i++
+      a = { t: 'ciento', a }
+    }
+    fondo--
+    return a
+  }
+  const simple = (): Nodo => {
+    const p = l[i++]
+    if (!p) throw new Fallo('La fórmula está incompleta.')
+    if (p.t === 'num') return { t: 'valor', v: p.v.replace(',', '.') }
+    if (p.t === 'txt') return { t: 'valor', v: p.v.replaceAll('""', '"') }
+    if (p.t === 'cita') return { t: 'cita', n: p.v }
+    if (p.t === 'nom') {
+      const nombre = llano(p.v)
+      if (!es('(')) {
+        if (nombre === 'VERDADERO' || nombre === 'FALSO') return { t: 'valor', v: nombre === 'VERDADERO' }
+        throw new Fallo(`«${p.v}» no se reconoce. Los datos van entre llaves: {${p.v}}. Los textos, entre comillas.`)
+      }
+      const [min, max] = PEREZOSAS[nombre]?.slice(2) as [number, number] ?? (FUNCIONES[nombre] ? [FUNCIONES[nombre].min, FUNCIONES[nombre].max] : [-1, -1])
+      if (min < 0) throw new Fallo(`No existe la función «${p.v}».`)
+      i++
+      const args: Nodo[] = []
+      while (!es(')')) {
+        args.push(nivel(0))
+        if (es(';') || es(',')) i++
+        else break
+      }
+      pedir(')')
+      if (args.length < min || args.length > max) throw new Fallo(`Revisa los datos de la función: ${PEREZOSAS[nombre]?.[0] ?? FUNCIONES[nombre].uso}.`)
+      return { t: 'fn', n: nombre, args }
+    }
+    if (p.v === '(') {
+      const a = nivel(0)
+      pedir(')')
+      return a
+    }
+    throw new Fallo(`«${p.v}» está fuera de sitio en la fórmula.`)
+  }
+  const r = nivel(0)
+  if (i < l.length) throw new Fallo(`«${l[i].v}» está fuera de sitio en la fórmula.`)
+  if (analizadas.size > 500) analizadas.clear()
+  analizadas.set(texto, r)
+  return r
+}
+
+// ---- Cálculo ----
+
+const COMPARA: Record<string, Operador> = { '=': 'igual', '<>': 'distinto', '<': 'menor', '>': 'mayor', '<=': 'menor_igual', '>=': 'mayor_igual' }
+
+function calcular(k: Nodo, leer: Leer): Valor {
+  switch (k.t) {
+    case 'valor': return k.v
+    case 'cita': {
+      const l = leer(k.n)
+      if (!l) throw new Fallo(`No existe el dato «${k.n}».`)
+      return l.valor
+    }
+    case 'menos': return n(-num(calcular(k.a, leer)))
+    case 'ciento': return n(num(calcular(k.a, leer)) / 100)
+    case 'op': {
+      const a = calcular(k.a, leer)
+      const b = calcular(k.b, leer)
+      if (COMPARA[k.op]) return probar(COMPARA[k.op], a, b)
+      if (k.op === '&') return txt(a) + txt(b)
+      const [x, y] = [num(a), num(b)]
+      if (k.op === '/' && y === 0) throw new Fallo('No se puede dividir entre cero.')
+      return n(k.op === '+' ? x + y : k.op === '-' ? x - y : k.op === '*' ? x * y : k.op === '/' ? x / y : x ** y)
+    }
+    case 'fn': {
+      const de = (i: number) => (k.args[i] ? calcular(k.args[i], leer) : null)
+      if (k.n === 'SI') return esSi(de(0)) ? de(1) : de(2)
+      if (k.n === 'Y') return k.args.every((_, i) => esSi(de(i)))
+      if (k.n === 'O') return k.args.some((_, i) => esSi(de(i)))
+      if (k.n === 'SIERROR') {
+        try {
+          return de(0)
+        } catch (e) {
+          if (e instanceof Fallo) return de(1)
+          throw e
+        }
+      }
+      // Una columna de una tabla del formulario da todos sus valores.
+      return FUNCIONES[k.n].hacer(k.args.flatMap((a) => (a.t === 'cita' ? (leer(a.n)?.lista ?? [calcular(a, leer)]) : [calcular(a, leer)])))
+    }
+  }
+}
+
+export const evaluar = (formula: string, leer: Leer): Valor => calcular(analizar(formula), leer)
+
+/** Motivo por el que una fórmula no está bien escrita, o `null`. */
+export function errorDeFormula(formula: string): string | null {
+  try {
+    analizar(formula)
+    return null
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e)
+  }
+}

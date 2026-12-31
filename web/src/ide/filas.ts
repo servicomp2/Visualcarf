@@ -12,7 +12,7 @@ export interface Fila<T> {
   id: string
   cat: string
   nombre: string
-  tipo: 'texto' | 'parrafo' | 'lineas' | 'numero' | 'si' | 'lista' | 'color' | 'imagen' | 'icono' | 'glifo' | 'anclas' | 'columnas' | 'menu' | 'nombre' | 'acciones' | 'reglas'
+  tipo: 'texto' | 'parrafo' | 'lineas' | 'numero' | 'si' | 'lista' | 'color' | 'imagen' | 'icono' | 'glifo' | 'anclas' | 'columnas' | 'menu' | 'nombre' | 'acciones' | 'reglas' | 'formula' | 'condiciones_tabla'
     /** Solo en los informes. */
     | 'citado' | 'condiciones' | 'resaltes' | 'filtro' | 'grupos' | 'orden' | 'parametros'
   parrafo?: boolean
@@ -73,6 +73,20 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
     fila('Contenido', 'texto', es('grafico', 'panel', 'grupo') ? 'Título' : 'Texto', es('etiqueta') ? 'parrafo' : 'texto', 'Lo que se lee en el control.')
   if (es('pestanas')) fila('Contenido', 'paginas', 'Pestañas', 'lineas', 'Una por línea. Pulsa una pestaña en el formulario para trabajar en ella.', { poner: (o, v: string[]) => (o.paginas = v.length ? v : ['Pestaña 1']) })
   if (es('boton')) fila('Contenido', 'icono', 'Icono', 'glifo', 'Dibujo junto al texto.')
+  if (es('archivo')) {
+    fila('Contenido', 'carpeta', 'Elegir carpeta', 'si', 'Se elige una carpeta en lugar de un archivo.')
+    if (!c.carpeta) fila('Contenido', 'tipos', 'Tipos de archivo', 'lineas', 'Extensiones admitidas, una por línea: pdf, png… Sin ninguna, todos.', { leer: (o) => o.tipos ?? [], poner: (o, v: string[]) => (o.tipos = v.map((t) => t.replace(/^\*?\./, '').toLowerCase()).filter((t) => /^[a-z0-9]+$/.test(t))) })
+  }
+  if (es('web')) fila('Contenido', 'direccion', 'Dirección', 'formula', 'Página de internet. Puede llevar datos: https://…/{txtCodigo}. Algunas páginas no permiten verse dentro de otro programa.')
+  if (es('vista_lista')) {
+    fila('Contenido', 'modo', 'Aspecto', 'lista', 'Cómo se ve cada registro.', { opciones: [['iconos', 'Iconos'], ['tarjetas', 'Tarjetas'], ['lista', 'Lista']] })
+    fila('Contenido', 'icono', 'Icono', 'glifo', 'Dibujo de los registros sin imagen.')
+  }
+  if (es('divisor')) {
+    fila('Contenido', 'vertical', 'Lado a lado', 'si', 'Sin marcar, una parte queda encima de la otra.', { poner: (o, v) => encajar(f, o, { vertical: v } as object) })
+    numero('Contenido', 'division', 'Primera parte', 'Medida en píxeles. También se mueve con el ratón.', 0, 5000)
+    r.at(-1)!.poner = (o, v) => encajar(f, o, { division: Math.max(0, Math.round(v ?? 200)) })
+  }
   if (es('imagen')) {
     fila('Contenido', 'imagen', 'Imagen', 'imagen', 'Se guarda dentro de la aplicación.')
     fila('Contenido', 'ajuste', 'Ajuste', 'lista', 'Cómo ocupa el espacio.', { opciones: [['contener', 'Entera'], ['cubrir', 'Llenar y recortar'], ['estirar', 'Estirar']] })
@@ -97,7 +111,9 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
     else
       fila('Datos', 'inicial', 'Valor inicial', 'texto', es('fecha', 'hora', 'fecha_hora', 'calendario') ? 'Al empezar un registro. Escribe «hoy» para la fecha del día.' : 'Al empezar un registro.', { poner: (o, v) => (o.inicial = nada(v)) })
   }
-  if (es('lista', 'lista_visible', 'opciones')) {
+  if ((ficha.dato && !es('casilla', 'interruptor', 'casillas', 'texto_rico', 'archivo')) || es('etiqueta'))
+    fila('Datos', 'calculo', 'Calculado', 'formula', 'Fórmula que da el valor: ={numCantidad} * {numPrecio}. Con una tabla editable: =SUMA({tblLineas.importe}).', { poner: (o, v) => (o.calculo = nada(v)) })
+  if (es('lista', 'lista_visible', 'opciones', 'combo', 'casillas')) {
     fila('Datos', 'relacion', 'Opciones desde', 'lista', 'Tabla de la que salen las opciones.', {
       opciones: [['', 'Escribirlas aquí'], ...lista(tablas.map((t) => t.nombre))],
       leer: (o) => o.relacion?.tabla,
@@ -127,20 +143,47 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
   if (es('numero', 'deslizador')) numero('Formato', 'paso', 'Incremento', 'Lo que cambia con cada flecha.', 0.000001, undefined, es('numero') ? 'Libre' : '1')
   if (es('numero')) numero('Formato', 'decimales', 'Decimales', 'Se completan al salir del campo.', 0, 6, 'Los que tenga')
 
-  if (es('rejilla', 'grafico'))
+  if (es('rejilla', 'grafico', 'arbol', 'vista_lista'))
     fila('Datos', 'tabla', 'Tabla', 'lista', 'De dónde salen los datos.', {
-      opciones: [['', 'Elegir…'], ...lista(tablas.map((t) => t.nombre))],
+      opciones: [['', es('arbol') ? 'Escribir las ramas aquí' : 'Elegir…'], ...lista(tablas.map((t) => t.nombre))],
       poner: (o, v) => {
         const t = tablas.find((t) => t.nombre === v)
         o.tabla = t?.nombre
         if (o.tipo === 'rejilla') o.columnas = t ? columnasRejilla(t, tablas) : []
+        o.enlace = o.filtro = o.mostrar = o.detalle = o.campoImagen = undefined
+        // La relación de la tabla consigo misma es la que forma las ramas.
+        o.padre = o.tipo === 'arbol' ? t?.columnas.find((k) => k.referencia === t.nombre)?.nombre : undefined
+        if (o.tipo === 'vista_lista' || o.tipo === 'arbol') o.mostrar = t && campoVisible(t)
         if (o.grafico) Object.assign(o.grafico, { grupo: '', campo: null, periodo: null, relacion: undefined })
       },
     })
   const propia = tablas.find((t) => t.nombre === c.tabla)
   if (es('rejilla')) {
     if (propia) fila('Datos', 'columnas', 'Columnas', 'columnas', 'Campos que se muestran y su título.')
-    fila('Datos', 'buscador', 'Buscador', 'si', 'Caja para buscar sobre la tabla.')
+    fila('Datos', 'editable', 'Editable', 'si', 'Se escribe directamente en la tabla, como en una hoja de cálculo.')
+    if (!c.enlace || !c.editable) fila('Datos', 'buscador', 'Buscador', 'si', 'Caja para buscar sobre la tabla.')
+    if (c.editable) {
+      fila('Comportamiento', 'sinAgregar', 'Impedir añadir filas', 'si', 'Solo se cambian las que hay.')
+      fila('Comportamiento', 'sinBorrar', 'Impedir quitar filas', 'si', 'No aparece el botón de quitar.')
+    }
+  }
+  if (es('arbol') && !c.tabla) fila('Datos', 'opciones', 'Ramas', 'lineas', 'Una por línea. Con espacios delante, depende de la anterior.')
+  if (propia && es('arbol', 'vista_lista')) {
+    const campos = lista(propia.columnas.map((k) => k.nombre))
+    fila('Datos', 'mostrar', 'Mostrar', 'lista', 'Campo que se lee en cada registro.', { opciones: campos })
+    if (es('arbol')) fila('Datos', 'padre', 'Depende de', 'lista', 'Campo que señala el registro del que cuelga cada uno.', { opciones: [['', 'Ninguno'], ...campos], poner: (o, v) => (o.padre = nada(v)) })
+    else {
+      fila('Datos', 'detalle', 'Segunda línea', 'lista', 'Otro campo, debajo y en gris.', { opciones: [['', 'Ninguna'], ...campos], poner: (o, v) => (o.detalle = nada(v)) })
+      fila('Datos', 'campoImagen', 'Imagen', 'lista', 'Campo con una imagen guardada en la base.', { opciones: [['', 'Ninguna'], ...campos], poner: (o, v) => (o.campoImagen = nada(v)) })
+    }
+  }
+  if (propia && es('rejilla', 'arbol', 'vista_lista')) {
+    if (tabla) fila('Datos', 'enlace', 'Solo los de este registro', 'lista', `Campo de «${propia.nombre}» que señala al registro de «${tabla.nombre}». Así, una factura enseña solo sus líneas.`, {
+      opciones: [['', 'No, todos'], ...lista(propia.columnas.filter((k) => !k.clave).map((k) => k.nombre))], poner: (o, v) => (o.enlace = nada(v)),
+    })
+    fila('Datos', 'filtro', 'Filtro', 'condiciones_tabla', 'Qué registros se ven. El valor puede ser un control: {txtBuscar}. Si está vacío, no filtra.', {
+      leer: (o) => o.filtro ?? { unir: 'todas', lista: [] }, poner: (o, v) => (o.filtro = v.lista.length ? v : undefined),
+    })
   }
   if (c.grafico) {
     const g = c.grafico
@@ -168,12 +211,13 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
     }
   }
 
-  if (ficha.dato || es('boton', 'enlace', 'navegador', 'temporizador', 'pestanas', 'menu', 'menu_contextual', 'barra_herramientas'))
+  if (ficha.dato || es('boton', 'enlace', 'navegador', 'temporizador', 'pestanas', 'menu', 'menu_contextual', 'barra_herramientas', 'rejilla', 'vista_lista', 'divisor'))
     fila('Comportamiento', 'activo', es('temporizador') ? 'En marcha' : 'Activo', 'si', es('temporizador') ? 'Empieza al abrir el formulario. También se controla con las acciones Activar y Desactivar.' : 'Se puede usar.')
   if (!es('temporizador', 'menu_contextual')) fila('Comportamiento', 'visible', 'Visible', 'si', 'Se ve al abrir el formulario.')
-  if (es('texto', 'texto_largo', 'numero', 'fecha', 'hora', 'fecha_hora')) fila('Comportamiento', 'soloLectura', 'Solo lectura', 'si', 'Se ve y se puede copiar, pero no cambiar.')
-  if (es('texto', 'texto_largo', 'numero', 'lista')) fila('Comportamiento', 'ayuda', 'Texto de ayuda', 'texto', 'Aparece en gris mientras está vacío.', { poner: (o, v) => (o.ayuda = nada(v)) })
+  if (es('texto', 'texto_largo', 'texto_rico', 'numero', 'fecha', 'hora', 'fecha_hora', 'combo', 'casillas', 'archivo')) fila('Comportamiento', 'soloLectura', 'Solo lectura', 'si', 'Se ve y se puede copiar, pero no cambiar.')
+  if (es('texto', 'texto_largo', 'texto_rico', 'numero', 'lista', 'combo', 'archivo')) fila('Comportamiento', 'ayuda', 'Texto de ayuda', 'texto', 'Aparece en gris mientras está vacío.', { poner: (o, v) => (o.ayuda = nada(v)) })
   if (ficha.bandeja) return r
+  if (ficha.dato || es('etiqueta', 'imagen', 'rejilla', 'vista_lista')) fila('Comportamiento', 'arrastrable', 'Se puede arrastrar', 'si', 'Hasta un control que tenga el evento «Al soltar encima».')
 
   fila('Comportamiento', 'sugerencia', 'Sugerencia', 'texto', 'Aparece al dejar el ratón encima.', { poner: (o, v) => (o.sugerencia = nada(v)) })
   fila('Comportamiento', 'menu', 'Menú contextual', 'lista', 'Se abre con el botón derecho.', {
@@ -217,7 +261,7 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
       f.controles.splice(entre(Math.round(v ?? 1), 1, f.controles.length + 1) - 1, 0, o)
     },
   })
-  if (es('rejilla'))
+  if (es('rejilla', 'arbol', 'vista_lista') && !c.editable)
     fila('Comportamiento', 'alAbrir', 'Abrir al hacer doble clic', 'lista', 'Formulario que recibe el registro.', { opciones: [['', 'Ninguno'], ...p.formularios.map((o): [string, string] => [o.id, o.nombre])], poner: (o, v) => (o.alAbrir = nada(v)) })
   return r
 }
@@ -243,6 +287,13 @@ export function eventosControl(c: Control): Fila<Control>[] {
     evento('salir', 'Al salir', 'Cuando el cursor deja el control.')
   }
   if (['etiqueta', 'imagen', 'figura', 'lista_visible', 'panel'].includes(c.tipo)) evento('dobleClic', 'Al hacer doble clic', 'Con dos clics seguidos.')
+  if (c.tabla && ['rejilla', 'arbol', 'vista_lista'].includes(c.tipo)) evento('elegirFila', 'Al elegir un registro', `Sus datos se citan como {${c.nombre}.campo}.`)
+  if (CATALOGO[c.tipo].bandeja || ['menu', 'barra_herramientas', 'barra_estado'].includes(c.tipo)) return r
+  if ((dato && c.tipo !== 'progreso') || ['boton', 'rejilla', 'vista_lista'].includes(c.tipo)) evento('tecla', 'Al pulsar una tecla', '{tecla} dice cuál: Intro, Esc, F2, a, Ctrl+s…')
+  evento('ratonEntrar', 'Al llegar el ratón', 'Cuando el puntero entra en el control.')
+  evento('ratonSalir', 'Al irse el ratón', 'Cuando el puntero sale del control.')
+  evento('ratonMover', 'Al mover el ratón', 'Mientras el puntero se mueve por encima, hasta diez veces por segundo.')
+  evento('alSoltar', 'Al soltar encima', 'Cuando se arrastra hasta aquí otro control. {soltado} es su valor.')
   return r
 }
 
@@ -290,6 +341,7 @@ const DEL_FORMULARIO: Record<(typeof EVENTOS_FORMULARIO)[number], [string, strin
   alAbrirse: ['Al abrirse', 'Una vez, cuando aparece el formulario.'],
   antesGuardar: ['Antes de guardar', 'Antes de comprobar los datos. Con «Terminar aquí», no se guarda.'],
   alGuardar: ['Después de guardar', 'Cuando el registro ya está guardado.'],
+  alCerrarse: ['Al cerrarse', 'Antes de cerrar el formulario. Con «Terminar aquí», no se cierra.'],
   alError: ['Si ocurre un error', 'Cuando algo falla y ninguna acción «Intentar» lo atiende. {error} es lo que pasó. Sin acciones, se muestra un aviso.'],
 }
 export const eventosFormulario = (): Fila<Formulario>[] =>

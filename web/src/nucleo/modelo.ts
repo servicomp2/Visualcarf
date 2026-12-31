@@ -47,11 +47,20 @@ export const MOTORES = {
 export type TipoControl =
   | 'etiqueta' | 'texto' | 'texto_largo' | 'numero' | 'casilla' | 'interruptor' | 'opciones' | 'fecha' | 'hora' | 'fecha_hora'
   | 'calendario' | 'lista' | 'lista_visible' | 'deslizador' | 'progreso' | 'color' | 'boton' | 'enlace' | 'imagen' | 'separador'
-  | 'figura' | 'rejilla' | 'grafico' | 'navegador' | 'panel' | 'grupo' | 'pestanas'
+  | 'figura' | 'rejilla' | 'grafico' | 'navegador' | 'panel' | 'grupo' | 'pestanas' | 'divisor'
+  | 'combo' | 'casillas' | 'arbol' | 'vista_lista' | 'texto_rico' | 'archivo' | 'web'
   // Sin aspecto propio dentro del formulario:
   | 'temporizador' | 'menu' | 'menu_contextual' | 'barra_herramientas' | 'barra_estado'
 
-export type Accion =
+/** Un campo de una tabla, o un dato de un formulario, y lo que se pone en él. */
+export interface Asignacion {
+  nombre: string
+  valor: string
+}
+
+/** `pausa`: al depurar, se detiene antes de hacerla. `sitio`: solo al depurar, su número en el proyecto. */
+export type Accion = AccionBase & { pausa?: boolean; sitio?: number }
+type AccionBase =
   | { tipo: 'guardar'; callado?: boolean }
   | { tipo: 'nuevo' }
   | { tipo: 'eliminar'; callado?: boolean }
@@ -68,7 +77,8 @@ export type Accion =
   | { tipo: 'poner'; control: Dato; valor: string }
   | { tipo: 'sumar'; control: Dato; valor: string }
   | { tipo: 'refrescar' }
-  | { tipo: 'abrir'; formulario: string }
+  /** `clave`: registro que se abre. `datos`: controles o variables del otro formulario. */
+  | { tipo: 'abrir'; formulario: string; clave?: string; datos?: Asignacion[] }
   /** Las condiciones se suman a las del informe; `control` es un campo de su tabla. */
   | { tipo: 'informe'; informe: string; modo: ModoInforme; filtro: Condiciones }
   | { tipo: 'validar' }
@@ -88,7 +98,24 @@ export type Accion =
   /** En `filtro`, `control` es el nombre de un campo de la tabla. */
   | { tipo: 'por_cada'; tabla: string; filtro: Condiciones; acciones: Accion[] }
   | { tipo: 'intentar'; acciones: Accion[]; error: Accion[] }
+  /** Lo de dentro se guarda entero o no se guarda nada. */
+  | { tipo: 'transaccion'; acciones: Accion[]; error: Accion[] }
   | { tipo: 'esperar'; ms: number }
+  // Registros de cualquier tabla. En `filtro`, `control` es el nombre de un campo.
+  | { tipo: 'crear_registro'; tabla: string; valores: Asignacion[]; control: Dato }
+  | { tipo: 'cambiar_registros'; tabla: string; filtro: Condiciones; valores: Asignacion[] }
+  | { tipo: 'borrar_registros'; tabla: string; filtro: Condiciones }
+  | { tipo: 'buscar'; tabla: string; filtro: Condiciones; entonces: Accion[]; sino: Accion[] }
+  | { tipo: 'cuenta'; tabla: string; filtro: Condiciones; calculo: Grafico['calculo']; campo: string; control: Dato }
+  // Procedimientos
+  | { tipo: 'llamar'; procedimiento: string; datos: Asignacion[]; control: Dato }
+  | { tipo: 'devolver'; valor: string }
+  // Administración
+  | { tipo: 'respaldar' }
+  | { tipo: 'restaurar' }
+  | { tipo: 'usuarios' }
+  | { tipo: 'cambiar_clave' }
+  | { tipo: 'cerrar_sesion' }
   | { tipo: 'romper' }
   | { tipo: 'continuar' }
   | { tipo: 'detener' }
@@ -96,7 +123,7 @@ export type Accion =
 /** Verlo, imprimirlo o guardarlo directamente en un formato. */
 export type ModoInforme = 'ver' | 'imprimir' | FormatoArchivo
 
-/** Identificador de un control o, si empieza por «@», una variable del formulario. */
+/** Identificador de un control; con «@», una variable del formulario; con «@$», una de toda la aplicación. */
 export type Dato = string
 export type Clase = 'informacion' | 'exito' | 'aviso' | 'error'
 export type Operacion = '+' | '-' | '*' | '/' | '%'
@@ -106,6 +133,7 @@ export type Operador =
   | 'igual' | 'distinto' | 'mayor' | 'mayor_igual' | 'menor' | 'menor_igual' | 'contiene' | 'no_contiene' | 'empieza' | 'termina'
 
 export interface Condicion {
+  /** También una fórmula, si empieza por «=». */
   control: Dato
   operador: Operador
   valor: string
@@ -131,6 +159,15 @@ export interface ColumnaRejilla {
   campo: string
   titulo: string
   relacion?: Relacion
+  ancho?: number
+  // Solo en las tablas que se pueden editar:
+  soloLectura?: boolean
+  /** Valor de una fila nueva. */
+  inicial?: string
+  /** Se calcula con los campos de la fila: «={cantidad} * {precio}». */
+  formula?: string
+  /** Al elegir en `columna`, copia un campo del registro elegido. */
+  copiar?: { columna: string; campo: string }
 }
 
 export type FormaGrafico = 'barras' | 'horizontales' | 'lineas' | 'area' | 'circular' | 'anillo'
@@ -249,8 +286,35 @@ export interface Control {
   /** Lista: opciones fijas o tomadas de otra tabla. */
   opciones?: string[]
   relacion?: Relacion
-  /** Rejilla. */
+  /** Rejilla, árbol y vista de lista. */
   tabla?: string
+  /** Campo de `tabla` que señala al registro del formulario: solo se ven los suyos. */
+  enlace?: string
+  /** `control` es un campo de `tabla`. Lo que quede vacío no se tiene en cuenta. */
+  filtro?: Condiciones
+  /** Rejilla que se edita como una hoja de cálculo. */
+  editable?: boolean
+  sinAgregar?: boolean
+  sinBorrar?: boolean
+  /** Lo que se lee de cada registro, en el árbol y en la vista de lista. */
+  mostrar?: string
+  /** Vista de lista: segunda línea e imagen. */
+  detalle?: string
+  campoImagen?: string
+  modo?: 'lista' | 'iconos' | 'tarjetas'
+  /** Árbol: campo con el registro del que depende cada uno. */
+  padre?: string
+  /** El valor sale de esta fórmula y no se escribe a mano. */
+  calculo?: string
+  /** Divisor: medida de la primera parte. */
+  division?: number
+  /** Página web. */
+  direccion?: string
+  /** Selector de archivo: extensiones admitidas. */
+  tipos?: string[]
+  carpeta?: boolean
+  /** Se puede arrastrar hasta otro control que tenga «Al soltar encima». */
+  arrastrable?: boolean
   columnas?: ColumnaRejilla[]
   buscador?: boolean
   /** Gráfico, sobre los datos de `tabla`. */
@@ -266,6 +330,12 @@ export interface Control {
   siVacio?: Accion[]
   siInvalido?: Accion[]
   siValido?: Accion[]
+  tecla?: Accion[]
+  ratonEntrar?: Accion[]
+  ratonSalir?: Accion[]
+  ratonMover?: Accion[]
+  elegirFila?: Accion[]
+  alSoltar?: Accion[]
 }
 
 export interface Ventana {
@@ -306,11 +376,42 @@ export interface Formulario {
   alAbrirse?: Accion[]
   antesGuardar?: Accion[]
   alGuardar?: Accion[]
+  /** Con «Terminar aquí», no se cierra. */
+  alCerrarse?: Accion[]
   /** Fallos que ninguna acción «Intentar» haya atendido. */
   alError?: Accion[]
 }
 
 export const ventanaDe = (f: Formulario): Ventana => ({ ...VENTANA, ...f.ventana })
+
+export interface Procedimiento {
+  id: string
+  nombre: string
+  /** Datos que recibe; dentro se citan por su nombre. */
+  parametros: string[]
+  acciones: Accion[]
+}
+/** Variable de toda la aplicación, la misma en todas sus ventanas. */
+export interface Variable {
+  nombre: string
+  inicial: string
+}
+/** Conjunto de controles guardado para usarlo en otros formularios. */
+export interface Plantilla {
+  id: string
+  nombre: string
+  controles: Control[]
+}
+export type Permiso = 'ver' | 'crear' | 'cambiar' | 'eliminar'
+export interface Rol {
+  id: string
+  nombre: string
+  /** Lo que puede hacer en cada formulario. Sin entrada, todo. */
+  formularios: Record<string, Permiso[]>
+  informes: Record<string, boolean>
+}
+/** Rol que siempre existe y puede con todo. */
+export const ADMINISTRADOR = 'admin'
 
 export interface Proyecto {
   formato: 1
@@ -326,6 +427,11 @@ export interface Proyecto {
   navegacion?: 'lateral' | 'ninguna'
   formularios: Formulario[]
   informes?: Informe[]
+  procedimientos?: Procedimiento[]
+  variables?: Variable[]
+  plantillas?: Plantilla[]
+  /** Con roles, la aplicación pide usuario y contraseña. */
+  roles?: Rol[]
   /** Copia de las tablas, para crear la base local en cada equipo. */
   esquema?: Tabla[]
 }
@@ -398,6 +504,14 @@ export const CATALOGO: Record<TipoControl, FichaControl> = {
       grafico: { forma: 'barras', grupo: '', periodo: null, calculo: 'contar', campo: null, porValor: false, limite: 12, cadaSegundos: 0 },
     },
   },
+  combo: { nombre: 'Lista con búsqueda', prefijo: 'cmb', ...MEDIDA, dato: true, inicial: { opciones: ['Opción 1', 'Opción 2'] } },
+  casillas: { nombre: 'Lista de casillas', prefijo: 'cas', ancho: 200, alto: 136, dato: true, inicial: { opciones: ['Elemento 1', 'Elemento 2', 'Elemento 3'] } },
+  arbol: { nombre: 'Árbol', prefijo: 'arb', ancho: 240, alto: 240, dato: true, inicial: { opciones: ['Grupo 1', '  Elemento 1', '  Elemento 2', 'Grupo 2'] } },
+  vista_lista: { nombre: 'Vista de lista', prefijo: 'vis', ancho: 400, alto: 240, dato: false, inicial: { modo: 'iconos' } },
+  texto_rico: { nombre: 'Texto con formato', prefijo: 'txt', ancho: 400, alto: 200, dato: true, inicial: {} },
+  archivo: { nombre: 'Selector de archivo', prefijo: 'arc', ancho: 320, alto: 32, dato: true, inicial: { tipos: [] } },
+  web: { nombre: 'Página web', prefijo: 'web', ancho: 480, alto: 320, dato: false, inicial: { direccion: '' } },
+  divisor: { nombre: 'Divisor', prefijo: 'div', ancho: 480, alto: 280, dato: false, contenedor: true, inicial: { division: 200, vertical: true } },
   navegador: { nombre: 'Navegador de registros', prefijo: 'nav', ancho: 280, alto: 32, dato: false, inicial: {} },
   panel: { nombre: 'Panel', prefijo: 'pnl', ancho: 320, alto: 200, dato: false, contenedor: true, inicial: { texto: '' } },
   grupo: { nombre: 'Grupo', prefijo: 'grp', ancho: 320, alto: 200, dato: false, contenedor: true, inicial: { texto: 'Grupo' } },
@@ -421,11 +535,11 @@ const pieza = (tipo: TipoControl): Pieza => ({ id: tipo, nombre: CATALOGO[tipo].
 const caja = (id: string, nombre: string, extra: Partial<Control>, icono = id): Pieza => ({ id, nombre, icono, tipo: 'texto', extra })
 
 export const PIEZAS: { categoria: string; piezas: Pieza[] }[] = [
-  { categoria: 'Comunes', piezas: (['boton', 'etiqueta', 'enlace', 'casilla', 'interruptor', 'opciones', 'lista', 'lista_visible', 'imagen'] as const).map(pieza) },
+  { categoria: 'Comunes', piezas: (['boton', 'etiqueta', 'enlace', 'casilla', 'interruptor', 'opciones', 'lista', 'combo', 'lista_visible', 'casillas', 'imagen', 'archivo', 'web'] as const).map(pieza) },
   {
     categoria: 'Cajas de texto',
     piezas: [
-      pieza('texto'), pieza('texto_largo'),
+      pieza('texto'), pieza('texto_largo'), pieza('texto_rico'),
       caja('solo_texto', 'Solo texto', { formato: 'solo_texto' }),
       caja('solo_numeros', 'Solo números', { formato: 'solo_numeros' }),
       caja('contrasena', 'Contraseña', { formato: 'contrasena' }),
@@ -435,8 +549,12 @@ export const PIEZAS: { categoria: string; piezas: Pieza[] }[] = [
     ],
   },
   { categoria: 'Números y fechas', piezas: (['numero', 'deslizador', 'progreso', 'fecha', 'hora', 'fecha_hora', 'calendario', 'color'] as const).map(pieza) },
-  { categoria: 'Datos', piezas: (['rejilla', 'grafico', 'navegador'] as const).map(pieza) },
-  { categoria: 'Contenedores', piezas: (['panel', 'grupo', 'pestanas'] as const).map(pieza) },
+  { categoria: 'Datos', piezas: [
+    pieza('rejilla'),
+    { id: 'rejilla_editable', nombre: 'Tabla editable', icono: 'rejilla_editable', tipo: 'rejilla', extra: { editable: true, buscador: false } },
+    ...(['vista_lista', 'arbol', 'grafico', 'navegador'] as const).map(pieza),
+  ] },
+  { categoria: 'Contenedores', piezas: (['panel', 'grupo', 'pestanas', 'divisor'] as const).map(pieza) },
   { categoria: 'Menús y barras', piezas: (['menu', 'menu_contextual', 'barra_herramientas', 'barra_estado'] as const).map(pieza) },
   { categoria: 'Dibujo', piezas: (['separador', 'figura'] as const).map(pieza) },
   { categoria: 'Componentes', piezas: [pieza('temporizador')] },
@@ -467,6 +585,18 @@ export function seVe(f: Formulario, c: Control, pagina: (id: string) => number, 
     if (k?.tipo === 'pestanas' && d.pagina !== pagina(k.id)) return false
   }
   return true
+}
+
+export const ANCHO_BARRA = 6
+/** Medida de la primera parte de un divisor, sin salirse de él. */
+export const divisionDe = (c: Control, medida = c.vertical ? c.ancho : c.alto, puesta = c.division) => Math.max(0, Math.min(puesta ?? 200, medida - ANCHO_BARRA))
+/** Caja en la que se colocan los controles de un contenedor. Un divisor tiene dos. */
+export function cajaInterior(c: Control, pagina: number) {
+  const caja = { x: c.x, y: c.y, ancho: c.ancho, alto: c.alto }
+  if (c.tipo !== 'divisor') return caja
+  const d = divisionDe(c)
+  if (c.vertical) return pagina ? { ...caja, x: c.x + d + ANCHO_BARRA, ancho: c.ancho - d - ANCHO_BARRA } : { ...caja, ancho: d }
+  return pagina ? { ...caja, y: c.y + d + ANCHO_BARRA, alto: c.alto - d - ANCHO_BARRA } : { ...caja, alto: d }
 }
 
 /** Añade el control en su sitio de la lista: los contenedores van detrás de lo que llevan. */

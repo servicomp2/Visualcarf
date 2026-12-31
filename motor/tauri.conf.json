@@ -5,7 +5,7 @@
   "build": { "frontendDist": "../web/dist/motor" },
   "app": {
     "windows": [],
-    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src http: https:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": { "active": false, "icon": ["../marca/iconos/icon.png", "../marca/iconos/icon.ico"] }
 }

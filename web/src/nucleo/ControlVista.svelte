@@ -1,11 +1,19 @@
 <script lang="ts">
-  import { claveDe, datos, mensajeError, mostrar } from './api'
-  import type { Accion, Control, Fila, Tabla, Valor } from './modelo'
+  import { invoke } from '@tauri-apps/api/core'
+  import { claveDe, datos, mensajeError, mostrar, type Filtro } from './api'
+  import Arbol from './Arbol.svelte'
+  import Combo from './Combo.svelte'
+  import { Detalle, type FilaDetalle } from './detalle.svelte'
+  import { divisionDe, type Accion, type Control, type Fila, type Tabla, type Valor } from './modelo'
   import Calendario from './Calendario.svelte'
   import { estilo, limpiar } from './formato'
   import Grafico from './Grafico.svelte'
   import Icono from './Icono.svelte'
   import Rejilla from './Rejilla.svelte'
+  import RejillaEditable from './RejillaEditable.svelte'
+  import TextoRico from './TextoRico.svelte'
+  import VistaLista from './VistaLista.svelte'
+  import { notar } from './avisos.svelte'
 
   interface Props {
     control: Control
@@ -23,10 +31,25 @@
     /** Pestaña a la vista. */
     pagina?: number
     alPagina?: (n: number) => void
+    /** Registros que se ven en tablas, árboles y vistas de lista. */
+    filtro?: Filtro | null
+    /** Registro elegido en ellos. */
+    alElegir?: (f: Fila) => void
+    detalle?: Detalle
+    alEditarDetalle?: () => void
+    alGuardarDetalle?: () => void
+    alBuscarDetalle?: () => void
+    preguntarBorrar?: () => Promise<boolean>
+    puede?: { crear: boolean; cambiar: boolean; eliminar: boolean }
+    /** Medida de la primera parte de un divisor que se ha movido. */
+    division?: number
+    alDividir?: (n: number) => void
+    /** Dirección ya compuesta de una página web. */
+    direccion?: string
   }
-  let { control: c, tablas, valor = null, decimal = true, refresco = 0, invalido = false, diseno = false, alCambiar, alPulsar, alAbrir, alNavegar, pagina = 0, alPagina }: Props = $props()
+  let { control: c, tablas, valor = null, decimal = true, refresco = 0, invalido = false, diseno = false, alCambiar, alPulsar, alAbrir, alNavegar, pagina = 0, alPagina, filtro, alElegir, detalle, alEditarDetalle, alGuardarDetalle, alBuscarDetalle, preguntarBorrar, puede, division, alDividir, direccion }: Props = $props()
 
-  const CON_OPCIONES = ['lista', 'lista_visible', 'opciones']
+  const CON_OPCIONES = ['lista', 'lista_visible', 'opciones', 'casillas']
   const NAVEGAR = [
     ['primero', 'Primero'], ['anterior', 'Anterior'], ['siguiente', 'Siguiente'], ['ultimo', 'Último'], ['nuevo', 'Nuevo'], ['guardar', 'Guardar'], ['eliminar', 'Eliminar'],
   ] as const
@@ -80,6 +103,54 @@
     }
     alCambiar?.(limpio || null)
   }
+  // En el diseñador, una tabla editable se enseña vacía, con sus columnas.
+  const muestra = new Detalle(() => c, () => tablas)
+
+  const marcadas = $derived(actual.split(';').map((s) => s.trim()).filter(Boolean))
+  /** Se guardan en el orden de la lista, separadas por punto y coma. */
+  function marcar(v: string, si: boolean) {
+    const l = opciones.map((o) => o.valor).filter((o) => (o === v ? si : marcadas.includes(o)))
+    alCambiar?.(l.join('; ') || null)
+  }
+
+  async function elegirArchivo() {
+    try {
+      const r = await invoke<string | null>('archivo_elegir', { tipos: c.tipos ?? [], carpeta: !!c.carpeta })
+      if (r) alCambiar?.(r)
+    } catch (e) {
+      notar(mensajeError(e), 'error')
+    }
+  }
+
+  let marco = $state<HTMLElement>()
+  const puesta = $derived(division ?? divisionDe(c))
+  function dividir(e: PointerEvent) {
+    if (diseno || !c.activo || !marco) return
+    const barra = e.currentTarget as HTMLElement
+    barra.setPointerCapture(e.pointerId)
+    const caja = marco.getBoundingClientRect()
+    const mover = (m: PointerEvent) => alDividir?.(Math.round(divisionDe(c, c.vertical ? caja.width : caja.height, c.vertical ? m.clientX - caja.left : m.clientY - caja.top)))
+    barra.addEventListener('pointermove', mover)
+    barra.addEventListener('lostpointercapture', () => barra.removeEventListener('pointermove', mover), { once: true })
+  }
+  function teclaBarra(e: KeyboardEvent) {
+    const d = { ArrowLeft: -10, ArrowUp: -10, ArrowRight: 10, ArrowDown: 10 }[e.key]
+    if (!d || !marco) return
+    e.preventDefault()
+    alDividir?.(divisionDe(c, c.vertical ? marco.clientWidth : marco.clientHeight, puesta + d))
+  }
+
+  /** Solo páginas de internet: nunca las propias de la aplicación. */
+  const paginaWeb = $derived.by(() => {
+    const d = (direccion ?? c.direccion ?? '').trim()
+    if (!d) return ''
+    try {
+      const u = new URL(/^[a-z]+:/i.test(d) ? d : `https://${d}`)
+      return /^https?:$/.test(u.protocol) && !u.hostname.endsWith('tauri.localhost') ? u.href : ''
+    } catch {
+      return ''
+    }
+  })
   const leer = (e: Event) => alCambiar?.((e.currentTarget as HTMLInputElement).value || null)
 </script>
 
@@ -116,8 +187,42 @@
 {:else if c.tipo === 'figura'}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class={['figura', { elipse: c.figura === 'elipse' }]} style={css} onclick={alPulsar}></div>
+{:else if c.tipo === 'rejilla' && c.editable}
+  <RejillaEditable control={c} detalle={detalle ?? muestra} {tablas} {refresco} {puede} alCambiar={alEditarDetalle} alGuardar={alGuardarDetalle} alBuscar={alBuscarDetalle} preguntar={preguntarBorrar}
+    alElegir={(f: FilaDetalle) => alElegir?.((detalle ?? muestra).completa(f))} />
 {:else if c.tipo === 'rejilla'}
-  <Rejilla control={c} {tablas} {refresco} {alAbrir} />
+  <Rejilla control={c} {tablas} {refresco} {alAbrir} {alElegir} {filtro} />
+{:else if c.tipo === 'vista_lista'}
+  <VistaLista control={c} {tablas} {refresco} {diseno} {filtro} {alElegir} {alAbrir} />
+{:else if c.tipo === 'arbol'}
+  <Arbol control={c} {tablas} {valor} {refresco} {invalido} {diseno} {filtro} {alCambiar} {alElegir} {alAbrir} />
+{:else if c.tipo === 'combo'}
+  <Combo {valor} {tablas} relacion={c.relacion} opciones={c.opciones} activo={c.activo} soloLectura={c.soloLectura} {invalido} {etiqueta} ayuda={c.ayuda} estilo={css} {refresco} {alCambiar} />
+{:else if c.tipo === 'texto_rico'}
+  <TextoRico {valor} activo={c.activo} soloLectura={c.soloLectura} {invalido} {etiqueta} ayuda={c.ayuda} estilo={css} {diseno} {alCambiar} />
+{:else if c.tipo === 'casillas'}
+  <div class={['visible casillas', { invalido }]} role="group" aria-label={etiqueta} style={css} title={error || null}>
+    {#each opciones as o (o.valor)}
+      <label><input type="checkbox" checked={marcadas.includes(o.valor)} disabled={!c.activo || c.soloLectura} onchange={(e) => marcar(o.valor, e.currentTarget.checked)} />{o.texto}</label>
+    {/each}
+  </div>
+{:else if c.tipo === 'archivo'}
+  <div class="archivo">
+    <input class="campo lleno" value={actual} readonly placeholder={c.ayuda ?? (c.carpeta ? 'Ninguna carpeta elegida' : 'Ningún archivo elegido')} {...comun} title={actual || null} />
+    {#if actual && !c.soloLectura}<button class="btn" type="button" aria-label="Quitar" disabled={!c.activo} onclick={() => alCambiar?.(null)}>✕</button>{/if}
+    <button class="btn" type="button" disabled={!c.activo || c.soloLectura || diseno} onclick={elegirArchivo}>{c.texto || 'Examinar…'}</button>
+  </div>
+{:else if c.tipo === 'web'}
+  {#if paginaWeb && !diseno}
+    <iframe class="lleno" title={etiqueta} src={paginaWeb} style={css} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer"></iframe>
+  {:else}<div class="sin-imagen"><Icono nombre="web" medida={32} />{paginaWeb || (c.direccion ? 'La dirección no es válida' : 'Escribe la dirección')}</div>{/if}
+{:else if c.tipo === 'divisor'}
+  <div class={['divisor', { vertical: c.vertical }]} style={css} bind:this={marco}>
+    <div style="{c.vertical ? 'width' : 'height'}:{puesta}px"></div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="barra-divisor" role="separator" aria-label="Mover el divisor" aria-orientation={c.vertical ? 'vertical' : 'horizontal'} aria-valuenow={puesta} tabindex={diseno ? -1 : 0} onpointerdown={dividir} onkeydown={teclaBarra}></div>
+    <div class="resto"></div>
+  </div>
 {:else if c.tipo === 'grafico'}
   <Grafico control={c} {tablas} {refresco} />
 {:else if c.tipo === 'navegador'}
@@ -225,6 +330,20 @@
   .visible button { display: block; width: 100%; padding: 4px 9px; border: 0; background: none; text-align: left; }
   .visible button:hover:not(:disabled) { background: var(--fondo); }
   .visible button[aria-selected='true'] { background: var(--resalte); color: var(--acento); font-weight: 500; }
+  .casillas { padding: 4px 9px; }
+  .casillas label { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+  .casillas input { width: 16px; height: 16px; margin: 0; }
+  .archivo { display: flex; gap: 6px; height: 100%; }
+  .archivo input { flex: 1; min-width: 0; text-overflow: ellipsis; }
+  .archivo .btn { flex: none; min-height: 0; height: 100%; }
+  iframe { display: block; border: 1px solid var(--linea); background: #fff; }
+  .divisor { display: flex; flex-direction: column; height: 100%; }
+  .divisor.vertical { flex-direction: row; }
+  .divisor > div { flex: none; border: 1px solid var(--linea); border-radius: 4px; background: var(--superficie); }
+  .divisor > .resto { flex: 1; min-width: 0; min-height: 0; }
+  .divisor > .barra-divisor { height: 6px; border: 0; background: none; cursor: row-resize; touch-action: none; }
+  .divisor.vertical > .barra-divisor { width: 6px; height: auto; cursor: col-resize; }
+  .divisor > .barra-divisor:is(:hover, :focus-visible) { background: var(--acento); }
   .invalido { box-shadow: 0 0 0 1px var(--error); }
   .deslizador { width: 100%; height: 100%; margin: 0; accent-color: var(--acento); }
   .progreso { height: 100%; overflow: hidden; border-radius: 8px; background: var(--linea); }

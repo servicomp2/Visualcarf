@@ -28,15 +28,15 @@ fn armar(c: Consulta) -> Query<'static, Sqlite, SqliteArguments> {
     q
 }
 
-pub async fn ejecutar(p: &SqlitePool, c: Consulta) -> Resultado<u64> {
+pub async fn ejecutar<'e>(p: impl sqlx::SqliteExecutor<'e>, c: Consulta) -> Resultado<u64> {
     Ok(armar(c).execute(p).await?.rows_affected())
 }
 
-pub async fn contar(p: &SqlitePool, c: Consulta) -> Resultado<i64> {
+pub async fn contar<'e>(p: impl sqlx::SqliteExecutor<'e>, c: Consulta) -> Resultado<i64> {
     Ok(armar(c).fetch_one(p).await?.try_get(0)?)
 }
 
-pub async fn filas(p: &SqlitePool, c: Consulta, columnas: &[Columna]) -> Resultado<Vec<Fila>> {
+pub async fn filas<'e>(p: impl sqlx::SqliteExecutor<'e>, c: Consulta, columnas: &[Columna]) -> Resultado<Vec<Fila>> {
     let leer = |f: SqliteRow| -> Resultado<Fila> {
         columnas.iter().enumerate().map(|(i, c)| Ok((c.nombre.clone(), a_json(c, f.try_get(i)?)))).collect()
     };

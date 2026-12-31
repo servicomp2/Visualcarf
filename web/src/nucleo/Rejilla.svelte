@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { claveDe, datos, mensajeError, mostrar } from './api'
+  import { claveDe, datos, mensajeError, mostrar, type Filtro } from './api'
   import { estilo } from './formato'
   import type { ColumnaRejilla, Control, Fila, Tabla } from './modelo'
 
@@ -9,8 +9,11 @@
     /** Al cambiar, se vuelven a leer los datos. */
     refresco: number
     alAbrir?: (fila: Fila) => void
+    alElegir?: (fila: Fila) => void
+    /** Sin él, todos los registros; con `null`, ninguno. */
+    filtro?: Filtro | null
   }
-  let { control, tablas, refresco, alAbrir }: Props = $props()
+  let { control, tablas, refresco, alAbrir, alElegir, filtro: fijo }: Props = $props()
 
   const POR_PAGINA = 50
   let buscar = $state('')
@@ -26,6 +29,7 @@
 
   const tabla = $derived(tablas.find((t) => t.nombre === control.tabla))
   const columnas = $derived(control.columnas ?? [])
+  const pedido = $derived(JSON.stringify(fijo))
   const relaciones = $derived(JSON.stringify(columnas.map((c) => [c.campo, c.relacion?.tabla, c.relacion?.mostrar])))
   const tipo = (campo: string) => tabla?.columnas.find((c) => c.nombre === campo)?.tipo
   const esNumero = (c: ColumnaRejilla) => !c.relacion && ['entero', 'decimal'].includes(tipo(c.campo) ?? '')
@@ -65,8 +69,14 @@
     void refresco
     void relaciones
     if (!tabla) return
+    if (pedido === 'null') {
+      turno++
+      filas = []
+      total = 0
+      return
+    }
     const nombre = tabla.nombre
-    const filtro = { buscar, orden, descendente, limite: POR_PAGINA, desplazamiento: pagina * POR_PAGINA }
+    const filtro = { ...(pedido ? JSON.parse(pedido) : {}), buscar, orden, descendente, limite: POR_PAGINA, desplazamiento: pagina * POR_PAGINA }
     const espera = setTimeout(() => leer(nombre, filtro), buscar ? 200 : 0)
     return () => clearTimeout(espera)
   })
@@ -96,7 +106,7 @@
       <thead>
         <tr>
           {#each columnas as c (c.campo)}
-            <th class={{ num: esNumero(c) }}
+            <th class={{ num: esNumero(c) }} style:width={c.ancho ? `${c.ancho}px` : undefined}
               aria-sort={orden === c.campo ? (descendente ? 'descending' : 'ascending') : 'none'}>
               <button onclick={() => ordenar(c.campo)}>{c.titulo}<span aria-hidden="true">{orden === c.campo ? (descendente ? ' ↓' : ' ↑') : ''}</span></button>
             </th>
@@ -106,7 +116,7 @@
       <tbody>
         {#each filas as f, i (i)}
           <tr tabindex="0" class={{ elegida: i === elegida, abre: !!alAbrir && !!claveDe(tabla) }}
-            onfocus={() => (elegida = i)} ondblclick={() => alAbrir?.(f)} onkeydown={(e) => tecla(e, i)}>
+            onfocus={() => { if (elegida !== i) alElegir?.(f); elegida = i }} ondblclick={() => alAbrir?.(f)} onkeydown={(e) => tecla(e, i)}>
             {#each columnas as c (c.campo)}
               <td class={{ num: esNumero(c) }}>
                 {c.relacion && f[c.campo] !== null ? nombres[`${c.campo}|${f[c.campo]}`] : mostrar(f[c.campo], tipo(c.campo))}

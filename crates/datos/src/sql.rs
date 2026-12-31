@@ -341,12 +341,45 @@ pub fn listar(motor: Motor, t: &Tabla, f: &Filtro) -> Resultado<Consulta> {
     orden.extend(t.columnas.iter().filter(|c| c.clave).map(|c| propio(t, &c.nombre)));
     let orden = if orden.is_empty() { String::new() } else { format!(" ORDER BY {}", orden.join(", ")) };
     let limite = if f.limite == 0 { 100 } else { f.limite.min(1000) };
+    // SQLite ya reserva la base entera al empezar la transacción.
+    let bloqueo = if f.bloquear && motor != Motor::Sqlite { " FOR UPDATE" } else { "" };
     Ok(a.fin(format!(
-        "SELECT {} FROM {}{donde}{orden} LIMIT {limite} OFFSET {}",
+        "SELECT {} FROM {}{donde}{orden} LIMIT {limite} OFFSET {}{bloqueo}",
         seleccion(motor, t),
         id(&t.nombre),
         f.desplazamiento
     )))
+}
+
+fn calculo(t: &Tabla, cual: Calculo, campo: Option<&str>) -> Resultado<String> {
+    let funcion = match cual {
+        Calculo::Contar => return Ok("COUNT(*)".into()),
+        Calculo::Sumar => "SUM",
+        Calculo::Promedio => "AVG",
+        Calculo::Minimo => "MIN",
+        Calculo::Maximo => "MAX",
+    };
+    let nombre = campo.ok_or_else(|| Error::Invalido("Elige el campo que se calcula.".into()))?;
+    let c = t.columna(nombre)?;
+    let ordena = matches!(cual, Calculo::Minimo | Calculo::Maximo);
+    if !matches!(c.tipo, Tipo::Entero | Tipo::Decimal) && !(ordena && matches!(c.tipo, Tipo::Fecha | Tipo::FechaHora)) {
+        return Err(Error::Invalido(format!("«{nombre}» no es un campo numérico.")));
+    }
+    Ok(format!("{funcion}({})", id(nombre)))
+}
+
+pub fn cuenta(motor: Motor, t: &Tabla, c: &Cuenta) -> Resultado<Consulta> {
+    let mut a = Armador::new(motor);
+    let v = calculo(t, c.calculo, c.campo.as_deref())?;
+    let donde = condicion(&mut a, t, &c.filtro)?;
+    Ok(a.fin(format!("SELECT CAST({v} AS {}) FROM {}{donde}", texto_en(motor), id(&t.nombre))))
+}
+
+/// Todos los registros, para la copia de seguridad.
+pub fn todo(motor: Motor, t: &Tabla) -> Consulta {
+    let clave: Vec<_> = t.columnas.iter().filter(|c| c.clave).map(|c| propio(t, &c.nombre)).collect();
+    let orden = if clave.is_empty() { String::new() } else { format!(" ORDER BY {}", clave.join(", ")) };
+    Consulta::simple(format!("SELECT {} FROM {}{orden}", seleccion(motor, t), id(&t.nombre)))
 }
 
 /// Devuelve dos columnas: etiqueta y valor.
@@ -368,23 +401,7 @@ pub fn resumir(motor: Motor, t: &Tabla, r: &Resumen) -> Resultado<Consulta> {
             format!("SUBSTR(CAST({} AS {texto}), 1, {largo})", propio(t, &grupo.nombre))
         }
     };
-    let funcion = match r.calculo {
-        Calculo::Contar => "COUNT",
-        Calculo::Sumar => "SUM",
-        Calculo::Promedio => "AVG",
-        Calculo::Minimo => "MIN",
-        Calculo::Maximo => "MAX",
-    };
-    let v = if r.calculo == Calculo::Contar {
-        "COUNT(*)".to_string()
-    } else {
-        let nombre = r.campo.as_deref().ok_or_else(|| Error::Invalido("Elige el campo que se calcula.".into()))?;
-        let c = t.columna(nombre)?;
-        if !matches!(c.tipo, Tipo::Entero | Tipo::Decimal) {
-            return Err(Error::Invalido(format!("«{nombre}» no es un campo numérico.")));
-        }
-        format!("{funcion}({})", id(nombre))
-    };
+    let v = calculo(t, r.calculo, r.campo.as_deref())?;
     // Con fechas interesan los periodos más recientes; quien llama los pone en orden.
     let orden = match (r.por_valor, r.periodo) {
         (true, _) => format!("{v} DESC, {g}"),

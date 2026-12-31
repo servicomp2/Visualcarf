@@ -10,22 +10,82 @@ export interface Filtro {
   condiciones?: { campo: string; operador: string; valor: string }[]
   /** Basta con que se cumpla una de las condiciones. */
   alguna?: boolean
+  /** En una transacción: nadie más cambia estos registros hasta que termine. */
+  bloquear?: boolean
 }
 
-export const datos = {
+export type Calculo = Grafico['calculo']
+
+/** Órdenes de datos, sueltas o dentro de una transacción. */
+const crear = (lote?: number) => ({
+  lote,
   esquema: () => invoke<Tabla[]>('datos_esquema'),
-  listar: (tabla: string, filtro: Filtro) => invoke<{ filas: Fila[]; total: number }>('datos_listar', { tabla, filtro }),
+  listar: (tabla: string, filtro: Filtro) => invoke<{ filas: Fila[]; total: number }>('datos_listar', { lote, tabla, filtro }),
+  /** Todos los registros que cumplen el filtro, sin límite. */
+  async todas(tabla: string, filtro: Filtro) {
+    const r: Fila[] = []
+    for (;;) {
+      const p = await this.listar(tabla, { ...filtro, limite: 1000, desplazamiento: r.length })
+      r.push(...p.filas)
+      if (!p.filas.length || r.length >= p.total) return r
+    }
+  },
   resumir: (tabla: string, g: Grafico) =>
     invoke<{ etiqueta: Valor; valor: string | null }[]>('datos_resumir', {
-      tabla,
+      lote, tabla,
       resumen: { grupo: g.grupo, periodo: g.periodo, calculo: g.calculo, campo: g.campo, por_valor: g.porValor, limite: g.limite },
     }),
-  obtener: (tabla: string, clave: Valor) => invoke<Fila | null>('datos_obtener', { tabla, clave }),
+  /** Una suma, un promedio… de los registros que cumplen el filtro. */
+  calcular: (tabla: string, calculo: Calculo, campo: string | null, filtro: Filtro) => invoke<Valor>('datos_calcular', { lote, tabla, cuenta: { calculo, campo, filtro } }),
+  obtener: (tabla: string, clave: Valor) => invoke<Fila | null>('datos_obtener', { lote, tabla, clave }),
   /** Registro siguiente o anterior a una clave; sin clave, el primero o el último. */
-  vecino: (tabla: string, clave: Valor, siguiente: boolean) => invoke<Fila | null>('datos_vecino', { tabla, clave, siguiente }),
-  insertar: (tabla: string, valores: Fila) => invoke<Fila>('datos_insertar', { tabla, valores }),
-  actualizar: (tabla: string, clave: Valor, valores: Fila) => invoke<Fila>('datos_actualizar', { tabla, clave, valores }),
-  eliminar: (tabla: string, clave: Valor) => invoke<void>('datos_eliminar', { tabla, clave }),
+  vecino: (tabla: string, clave: Valor, siguiente: boolean) => invoke<Fila | null>('datos_vecino', { lote, tabla, clave, siguiente }),
+  insertar: (tabla: string, valores: Fila) => invoke<Fila>('datos_insertar', { lote, tabla, valores }),
+  actualizar: (tabla: string, clave: Valor, valores: Fila) => invoke<Fila>('datos_actualizar', { lote, tabla, clave, valores }),
+  eliminar: (tabla: string, clave: Valor) => invoke<void>('datos_eliminar', { lote, tabla, clave }),
+})
+export type Datos = ReturnType<typeof crear>
+export const datos = crear()
+
+/** Una transacción: lo que se hace con ella se guarda todo junto o no se guarda. */
+export class Lote {
+  /** Lo que la pantalla debe recuperar si se deshace. */
+  #volver: (() => void)[] = []
+  /** Lo que se hace cuando ya está guardado. Cada tarea, una vez. */
+  #luego = new Set<() => void>()
+  private constructor(readonly datos: Datos) {}
+  static async iniciar() {
+    return new Lote(crear(await invoke<number>('datos_iniciar')))
+  }
+  alDeshacer(f: () => void) {
+    this.#volver.push(f)
+  }
+  alConfirmar(f: () => void) {
+    this.#luego.add(f)
+  }
+  async confirmar() {
+    await invoke<void>('datos_terminar', { lote: this.datos.lote, confirmar: true })
+    for (const f of this.#luego) f()
+  }
+  async deshacer() {
+    for (const f of this.#volver.reverse()) f()
+    await invoke<void>('datos_terminar', { lote: this.datos.lote, confirmar: false })
+  }
+  /** Hace algo entero o nada. Con `actual`, forma parte de la que ya esté en marcha. */
+  static async hacer<T>(actual: Lote | undefined, f: (l: Lote) => Promise<T>): Promise<T> {
+    if (actual) return f(actual)
+    const l = await Lote.iniciar()
+    let r: T
+    try {
+      r = await f(l)
+      await l.confirmar()
+    } catch (e) {
+      // El motivo que interesa es el primero.
+      await l.deshacer().catch(() => {})
+      throw e
+    }
+    return r
+  }
 }
 
 export const claveDe = (t: Tabla | undefined): Columna | undefined => {

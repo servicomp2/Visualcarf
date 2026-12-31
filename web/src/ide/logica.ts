@@ -1,15 +1,19 @@
 // Nombres y opciones del editor de acciones.
-import type { Accion, Clase, Control, Entrada, Operacion, Operador, Tabla, Tipo } from '../nucleo/modelo'
+import type { Accion, Clase, Control, Entrada, Grafico, Operacion, Operador, Tabla, Tipo } from '../nucleo/modelo'
 
 export const ACCIONES: [string, [Accion['tipo'], string][]][] = [
   ['Registro', [['guardar', 'Guardar el registro'], ['validar', 'Comprobar los datos'], ['nuevo', 'Empezar un registro nuevo'], ['eliminar', 'Eliminar el registro'], ['primero', 'Ir al primer registro'], ['anterior', 'Ir al anterior'], ['siguiente', 'Ir al siguiente'], ['ultimo', 'Ir al último registro'], ['refrescar', 'Actualizar los datos']]],
   ['Condiciones', [['si', 'Si… si no…'], ['preguntar', 'Preguntar sí o no']]],
+  ['Otras tablas', [['crear_registro', 'Crear un registro en'], ['cambiar_registros', 'Cambiar registros de'], ['borrar_registros', 'Borrar registros de'], ['buscar', 'Buscar un registro en'], ['cuenta', 'Contar o sumar registros de'], ['transaccion', 'Todo o nada']]],
   ['Bucles', [['repetir', 'Repetir varias veces'], ['mientras', 'Repetir mientras'], ['por_cada', 'Por cada registro de'], ['romper', 'Salir del bucle'], ['continuar', 'Pasar a la siguiente vuelta']]],
   ['Mensajes y datos', [['mensaje', 'Mostrar un mensaje'], ['notificar', 'Mostrar un aviso breve'], ['notificar_sistema', 'Notificación del sistema'], ['pedir', 'Pedir un dato']]],
   ['Errores', [['intentar', 'Intentar… si falla…'], ['marcar_error', 'Marcar un error en'], ['detener', 'Terminar aquí']]],
   ['Controles y variables', [['poner', 'Poner un valor en'], ['sumar', 'Sumar a'], ['calcular', 'Calcular'], ['mostrar', 'Mostrar'], ['ocultar', 'Ocultar'], ['activar', 'Activar'], ['desactivar', 'Desactivar'], ['enfocar', 'Llevar el cursor a']]],
   ['Ventanas y tiempo', [['abrir', 'Abrir un formulario'], ['informe', 'Abrir o imprimir un informe'], ['cerrar', 'Cerrar este formulario'], ['salir', 'Salir de la aplicación'], ['esperar', 'Esperar']]],
+  ['Procedimientos', [['llamar', 'Usar un procedimiento'], ['devolver', 'Devolver un valor']]],
+  ['Administración', [['respaldar', 'Hacer una copia de seguridad'], ['restaurar', 'Restaurar una copia'], ['usuarios', 'Administrar los usuarios'], ['cambiar_clave', 'Cambiar mi contraseña'], ['cerrar_sesion', 'Cerrar la sesión']]],
 ]
+export const CUENTAS: [Grafico['calculo'], string][] = [['contar', 'Cantidad de registros'], ['sumar', 'Suma de'], ['promedio', 'Promedio de'], ['minimo', 'Mínimo de'], ['maximo', 'Máximo de']]
 export const CLASES: [Clase, string][] = [['informacion', 'Información'], ['exito', 'Correcto'], ['aviso', 'Advertencia'], ['error', 'Error']]
 export const ENTRADAS: [Entrada, string][] = [['texto', 'Texto'], ['parrafo', 'Texto largo'], ['numero', 'Número'], ['fecha', 'Fecha'], ['lista', 'Elegir de una lista'], ['contrasena', 'Contraseña']]
 export const OPERACIONES: [Operacion, string][] = [['+', 'más'], ['-', 'menos'], ['*', 'por'], ['/', 'entre'], ['%', '% de']]
@@ -21,7 +25,7 @@ const ORDEN: [Operador, string][] = [['igual', 'es igual a'], ['distinto', 'es d
 const TEXTO: [Operador, string][] = [['contiene', 'contiene'], ['no_contiene', 'no contiene'], ['empieza', 'empieza por'], ['termina', 'termina en']]
 export const llevaValor = (o: Operador) => ![...SIN_VALOR, ...VALIDEZ, ...MARCA].some(([k]) => k === o)
 
-export const SISTEMA: [string, string][] = [['registro_nuevo', 'El registro es nuevo'], ['hay_cambios', 'Hay cambios sin guardar'], ['fecha', 'La fecha de hoy'], ['hora', 'La hora'], ['vuelta', 'La vuelta del bucle'], ['error', 'El error ocurrido']]
+export const SISTEMA: [string, string][] = [['registro_nuevo', 'El registro es nuevo'], ['hay_cambios', 'Hay cambios sin guardar'], ['fecha', 'La fecha de hoy'], ['hora', 'La hora'], ['vuelta', 'La vuelta del bucle'], ['error', 'El error ocurrido'], ['afectados', 'Registros cambiados'], ['tecla', 'La tecla pulsada'], ['soltado', 'Lo que se ha soltado'], ['usuario', 'El usuario que ha entrado'], ['nombre_usuario', 'El nombre del usuario'], ['rol', 'El rol del usuario']]
 
 /** Comparaciones que tienen sentido con un control. Sin él, las de una variable. */
 export function operadoresDe(c: Control | undefined): [Operador, string][] {
@@ -32,7 +36,7 @@ export function operadoresDe(c: Control | undefined): [Operador, string][] {
 }
 export function operadoresDeSistema(nombre: string): [Operador, string][] {
   if (nombre === 'registro_nuevo' || nombre === 'hay_cambios') return MARCA
-  return nombre === 'error' ? [...SIN_VALOR, ...ORDEN.slice(0, 2), ...TEXTO] : ORDEN
+  return ['error', 'tecla', 'soltado', 'usuario', 'nombre_usuario', 'rol'].includes(nombre) ? [...SIN_VALOR, ...ORDEN.slice(0, 2), ...TEXTO] : ORDEN
 }
 export function operadoresDeCampo(tipo: Tipo | undefined): [Operador, string][] {
   if (tipo === 'booleano') return MARCA
