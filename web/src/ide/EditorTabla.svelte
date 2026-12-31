@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enfocar } from '../nucleo/enfocar'
   import Icono from '../nucleo/Icono.svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { mensajeError } from '../nucleo/api'
@@ -156,8 +157,7 @@
   {#if !tabla}
     <form onsubmit={crear}>
       <h2>Tabla nueva</h2>
-      <!-- svelte-ignore a11y_autofocus -->
-      <label class="nombre">Nombre<input class="campo" id="tabla-nombre" bind:value={nombre} required autofocus placeholder="clientes" /></label>
+      <label class="nombre">Nombre<input class="campo" id="tabla-nombre" bind:value={nombre} required {@attach enfocar} placeholder="clientes" /></label>
       <table>
         <thead><tr><th>Campo</th><th>Tipo</th><th>Se relaciona con</th><th>Obligatorio</th><th>Clave</th><th></th></tr></thead>
         <tbody>

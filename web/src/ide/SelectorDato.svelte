@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enfocar } from '../nucleo/enfocar'
   import { variablesDe } from '../nucleo/acciones'
   import type { Control } from '../nucleo/modelo'
   import CampoValor from './CampoValor.svelte'
@@ -43,8 +44,7 @@
 
 {#if creando}
   <span class="nueva">
-    <!-- svelte-ignore a11y_autofocus -->
-    <input class="campo" aria-label="Nombre de la variable" placeholder="Nombre, por ejemplo total" autofocus aria-invalid={!!error} onchange={crear}
+    <input class="campo" aria-label="Nombre de la variable" placeholder="Nombre, por ejemplo total" {@attach enfocar} aria-invalid={!!error} onchange={crear}
       onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); crear(e) } else if (e.key === 'Escape') { e.stopPropagation(); creando = false } }} onblur={(e) => { if (!e.currentTarget.value.trim()) creando = false }} />
     {#if error}<small>{error}</small>{/if}
   </span>

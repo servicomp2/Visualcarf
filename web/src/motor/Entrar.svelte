@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enfocar } from '../nucleo/enfocar'
   import { invoke } from '@tauri-apps/api/core'
   import { mensajeError } from '../nucleo/api'
   import type { Usuario } from './usuarios'
@@ -34,8 +35,7 @@
   <form onsubmit={entrar}>
     <h1>{nombre}</h1>
     <p>{primero ? 'Crea el primer usuario. Podrá administrar a los demás.' : 'Entra con tu usuario.'}</p>
-    <!-- svelte-ignore a11y_autofocus -->
-    <label>Usuario<input class="campo" bind:value={usuario} required autofocus autocomplete="username" /></label>
+    <label>Usuario<input class="campo" bind:value={usuario} required {@attach enfocar} autocomplete="username" /></label>
     {#if primero}<label>Nombre<input class="campo" bind:value={persona} autocomplete="name" /></label>{/if}
     <label>Contraseña<input class="campo" type="password" bind:value={contrasena} required minlength={primero ? 6 : undefined} autocomplete={primero ? 'new-password' : 'current-password'} /></label>
     {#if primero}<label>Repite la contraseña<input class="campo" type="password" bind:value={repetida} required autocomplete="new-password" /></label>{/if}

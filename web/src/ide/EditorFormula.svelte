@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enfocar } from '../nucleo/enfocar'
   import { variablesDe } from '../nucleo/acciones'
   import Dialogo from '../nucleo/Dialogo.svelte'
   import { AYUDA, errorDeFormula } from '../nucleo/formula'
@@ -50,8 +51,7 @@
   <Dialogo titulo="Fórmula: {etiqueta}" ancho="760px" {alCerrar}>
     <div class="cuerpo">
       <div class="escribir"><span aria-hidden="true">=</span>
-        <!-- svelte-ignore a11y_autofocus -->
-        <textarea class="campo" rows="3" aria-label="Fórmula" autofocus spellcheck="false" bind:value={texto} bind:this={caja}></textarea>
+        <textarea class="campo" rows="3" aria-label="Fórmula" {@attach enfocar} spellcheck="false" bind:value={texto} bind:this={caja}></textarea>
       </div>
       <div class="signos">{#each ['+', '-', '*', '/', '%', '^', '&', '=', '<>', '<', '>', '<=', '>=', '(', ')', ';'] as s (s)}<button type="button" class="btn" onclick={() => insertar(s)}>{s}</button>{/each}</div>
       <p class={{ error }} role="status">{error ?? 'Los datos van entre llaves y los textos entre comillas. Pulsa abajo para insertarlos.'}</p>

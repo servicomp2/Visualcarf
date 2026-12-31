@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enfocar } from '../nucleo/enfocar'
   import Dialogo from '../nucleo/Dialogo.svelte'
   import { ide } from './estado.svelte'
 
@@ -15,8 +16,7 @@
 
 <Dialogo titulo="Guardar como control propio" ancho="440px" {alCerrar}>
   <form onsubmit={guardar}>
-    <!-- svelte-ignore a11y_autofocus -->
-    <label>Nombre<input class="campo" id="nombre-plantilla" bind:value={nombre} maxlength="40" required autofocus placeholder="Por ejemplo, Dirección completa" /></label>
+    <label>Nombre<input class="campo" id="nombre-plantilla" bind:value={nombre} maxlength="40" required {@attach enfocar} placeholder="Por ejemplo, Dirección completa" /></label>
     <p>{repetido ? 'Ya existe uno con ese nombre: se sustituirá.' : 'Aparecerá en «Mis controles», en la caja de herramientas, con sus propiedades y sus acciones.'}</p>
     <button class="btn principal">Guardar</button>
   </form>
