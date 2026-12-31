@@ -9,8 +9,8 @@ VCARF_MOTOR y VCARF_IDE indican otros ejecutables; tienen que ser los de desarro
 import json, os, shutil, sqlite3, subprocess, sys, time
 from pathlib import Path
 from e2e import RAIZ, TMP, CTRL, Navegador, crear_tabla
-from e2e_controles import MOTOR, c, poner, texto
-from e2e_logica import Editor, nota
+from e2e_controles import MOTOR, abrir, c, poner, texto
+from e2e_logica import Editor, nota, si
 
 TODAS = {"unir": "todas", "lista": []}
 donde = lambda campo, operador, valor="": {"unir": "todas", "lista": [{"control": campo, "operador": operador, "valor": valor}]}
@@ -239,7 +239,9 @@ def nuevos():
         c("webPagina", "web", 340, 250, 300, 100, direccion=""),
         c("divPartes", "divisor", 20, 360, 460, 100, vertical=True, division=200),
         c("btnIzq", "boton", 30, 370, 100, 32, "iad", texto="Izq", dentro={"id": "divPartes", "pagina": 0}),
-        c("btnDer", "boton", 240, 370, 100, texto="Der", dentro={"id": "divPartes", "pagina": 1}, ratonEntrar=ver("ratón")),
+        c("btnDer", "boton", 240, 370, 100, texto="Der", dentro={"id": "divPartes", "pagina": 1}, ratonEntrar=ver("ratón"), arrastrable=True),
+        c("lblDestino", "etiqueta", 500, 420, 160, texto="Suelta aquí", alSoltar=ver("soltado {soltado}")),
+        c("btnAbrir", "boton", 640, 20, 100, texto="Abrir", clic=[abrir("frmCierre")]),
         c("txtTecla", "texto", 500, 370, 160, tecla=ver("tecla {tecla}")),
         c("lblVe", "etiqueta", 20, 480, 500, texto="—"),
     ]
@@ -249,7 +251,12 @@ def nuevos():
     f = formulario("frm", "Controles", controles, base="frmBase")
     f["alto"] = 560
     base["alAbrirse"], base["controles"][0]["clic"] = [], [poner("txtTecla", "de la base")]
-    return proyecto([base, f], "frm", bandeja="cerrar")
+    # No deja cerrar hasta que se marca la casilla.
+    cierre = formulario("frmCierre", "Cierre", [c("chkListo", "casilla", 20, 20, texto="Listo"), c("lblCierre", "etiqueta", 20, 60, 200, texto="—"),
+                                               c("btnCierre", "boton", 20, 100, texto="Cerrar", clic=[{"tipo": "cerrar"}])],
+                        enMenu=False, alCerrarse=[si("chkListo", "no_marcado", "", [poner("lblCierre", "falta marcar"), {"tipo": "detener"}])],
+                        ventana={"apertura": "dentro"})
+    return proyecto([base, f, cierre], "frm", bandeja="cerrar")
 
 
 def usar_nuevos(n):
@@ -283,6 +290,14 @@ def usar_nuevos(n):
     antes = n.js(ancho)
     n.js("const b = document.querySelector('[data-nombre=divPartes] .barra-divisor'); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}))")
     n.cumple(f"{ancho} > {antes}", "el contenido sigue al divisor")
+    n.clic("[data-nombre=btnAbrir] button")
+    n.clic("[data-nombre=btnCierre] button")
+    texto(n, "lblCierre", "falta marcar")
+    n.clic(".dialogo .cerrar")
+    time.sleep(0.3)
+    n.clic("[data-nombre=chkListo] input")
+    n.clic("[data-nombre=btnCierre] button")
+    n.cumple("return !document.querySelector('[data-nombre=btnCierre]')", "el formulario se cierra")
     n.escribe("[data-nombre=txtTecla] input", "a")
     texto(n, "lblVe", "tecla a")
     x, y = n.centro(n.espera("[data-nombre=btnDer] button"))
@@ -292,6 +307,8 @@ def usar_nuevos(n):
     n.arrastra([x, y], [x + 60, y])
     n.cumple(f"{ancho} > {antes} + 50", "el divisor se arrastra")
     n.captura("d8-divisor")
+    n.arrastra(n.centro(n.espera("[data-nombre=btnDer] button")), n.centro(n.espera("[data-nombre=lblDestino]")))
+    texto(n, "lblVe", "soltado Der")
 
 
 def menu(n, titulo, opcion):
