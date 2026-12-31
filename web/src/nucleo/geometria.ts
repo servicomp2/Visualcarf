@@ -35,7 +35,6 @@ function bordes(c: Control, f: Base, eje: 'x' | 'y', nivel = 0): [Borde, Borde] 
 }
 
 /** Distancia desde el principio de la ventana o desde su final. */
-const enCss = (b: Borde) => (b.desde === 'inicio' ? `${b.n}px` : `calc(100% - ${b.n}px)`)
 
 /** Posición CSS de un control según sus anclas, dentro de la ventana o de su contenedor. */
 export function posicion(c: Control, f: Base): string {
@@ -44,7 +43,8 @@ export function posicion(c: Control, f: Base): string {
     const [a, b] = bordes(c, f, eje)
     if (a.desde === 'inicio' && b.desde === 'final') return `${ini}:${a.n}px;${fin}:${b.n}px`
     // Entre dos bordes del mismo lado, la medida puede no ser la del diseño: depende del divisor.
-    if (c.dentro && a.desde === b.desde) return `${ini}:${enCss(a)};${medida}:${Math.max(0, a.desde === 'inicio' ? b.n - a.n : a.n - b.n)}px`
+    if (c.dentro && a.desde === b.desde)
+      return a.desde === 'inicio' ? `${ini}:${a.n}px;${medida}:${Math.max(0, b.n - a.n)}px` : `${fin}:${b.n}px;${medida}:${Math.max(0, a.n - b.n)}px`
     const largo = eje === 'x' ? c.ancho : c.alto
     return a.desde === 'inicio' ? `${ini}:${a.n}px;${medida}:${largo}px` : `${fin}:${b.n}px;${medida}:${largo}px`
   }

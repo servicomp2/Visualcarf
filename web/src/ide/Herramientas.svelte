@@ -7,6 +7,7 @@
   let buscar = $state('')
   let cerradas = $state<string[]>([])
   const llano = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const propias = $derived((ide.proyecto?.plantillas ?? []).filter((p) => llano(p.nombre).includes(llano(buscar.trim()))))
   const grupos = $derived(PIEZAS.map((g) => ({ ...g, piezas: g.piezas.filter((p) => llano(p.nombre).includes(llano(buscar.trim()))) })).filter((g) => g.piezas.length))
 </script>
 
@@ -23,7 +24,18 @@
             onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); alColocar(d) } }}><Icono nombre={p.icono} />{p.nombre}</button>
         {/each}
       {/if}
-    {:else}<p>Ningún control coincide.</p>{/each}
+    {:else}{#if !propias.length}<p>Ningún control coincide.</p>{/if}{/each}
+    {#if propias.length}
+      <div class="categoria">Mis controles</div>
+      {#each propias as q (q.id)}
+        {const d = $derived({ que: 'plantilla', id: q.id } as const)}
+        <div class="propia">
+          <button class="pieza" disabled={!ide.formulario} data-plantilla={q.nombre} onpointerdown={(e) => alArrastrar(e, d)} ondblclick={() => alColocar(d)}
+            onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); alColocar(d) } }}><Icono nombre="estrella" />{q.nombre}</button>
+          <button class="quitar" title="Quitar de la caja" aria-label="Quitar {q.nombre}" onclick={() => ide.eliminarPlantilla(q)}><Icono nombre="cerrar" medida={10} /></button>
+        </div>
+      {/each}
+    {/if}
   </div>
 </div>
 
@@ -37,5 +49,10 @@
   .pieza:not(:disabled) { cursor: grab; }
   .pieza:hover:not(:disabled) { background: var(--resalte); }
   .pieza:disabled { opacity: 0.5; }
+  .propia { display: flex; }
+  .propia .pieza { flex: 1; min-width: 0; overflow: hidden; }
+  .quitar { width: 26px; border: 0; background: none; cursor: pointer; opacity: 0.6; }
+  .quitar:hover { background: var(--resalte); opacity: 1; }
+  div.categoria { padding-left: 22px; cursor: default; }
   p { padding: 8px 12px; color: var(--tenue); }
 </style>

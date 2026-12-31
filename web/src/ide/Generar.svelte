@@ -9,9 +9,10 @@
   let carpeta = $state('')
   let linux = $state(true)
   let windows = $state(true)
+  let instalador = $state(true)
   let error = $state('')
   let ocupado = $state(false)
-  let hechos = $state<{ ejecutable: string; bytes: number }[]>([])
+  let hechos = $state<{ ruta: string; bytes: number }[]>([])
   const mb = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 
   async function buscar() {
@@ -25,7 +26,10 @@
     ocupado = true
     try {
       for (const plataforma of [linux && 'linux', windows && 'windows'].filter(Boolean))
-        hechos.push(await invoke('exportar', { carpeta, archivo: aArchivo(ide.proyecto!.nombre), plataforma, proyecto: $state.snapshot(ide.proyecto) }))
+        {
+          const h = await invoke<{ ejecutable: string; bytes: number; instalador?: { ruta: string; bytes: number } }>('exportar', { instalador, carpeta, archivo: aArchivo(ide.proyecto!.nombre), plataforma, proyecto: $state.snapshot(ide.proyecto) })
+          hechos.push({ ruta: h.ejecutable, bytes: h.bytes }, ...(h.instalador ? [h.instalador] : []))
+        }
     } catch (e) {
       error = mensajeError(e)
     } finally {
@@ -41,6 +45,7 @@
       <label><input type="checkbox" bind:checked={linux} />Linux (64 bits)</label>
       <label><input type="checkbox" bind:checked={windows} />Windows (64 bits)</label>
     </fieldset>
+    <label class="instalador"><input type="checkbox" bind:checked={instalador} />Crear también el instalador<small>.deb para Linux y .exe para Windows, con acceso en el menú y opción de quitarla</small></label>
     <label class="carpeta">Guardar en
       <span><input class="campo" id="carpeta-salida" bind:value={carpeta} required /><button type="button" class="btn" onclick={buscar}>Elegir…</button></span>
     </label>
@@ -50,8 +55,8 @@
       <p>La primera vez, la aplicación pedirá la contraseña del servidor. No se incluye en el ejecutable.</p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#each hechos as h (h.ejecutable)}
-      <p class="hecho"><b>{mb.format(h.bytes / 1048576)} MB</b> {h.ejecutable}</p>
+    {#each hechos as h (h.ruta)}
+      <p class="hecho"><b>{mb.format(h.bytes / 1048576)} MB</b> {h.ruta}</p>
     {/each}
     <div class="botones"><button class="btn principal" disabled={ocupado || !(linux || windows)}>{ocupado ? 'Generando…' : 'Generar'}</button></div>
   </form>
@@ -62,6 +67,8 @@
   fieldset { display: flex; gap: 20px; margin: 0; padding: 0; border: 0; }
   legend { padding: 0 0 6px; font-weight: 500; }
   fieldset label { display: flex; align-items: center; gap: 7px; }
+  .instalador { display: grid; grid-template-columns: auto 1fr; gap: 0 7px; }
+  .instalador small { grid-column: 2; color: var(--tenue); }
   .carpeta { display: grid; gap: 4px; font-weight: 500; }
   .carpeta span { display: flex; gap: 8px; }
   .carpeta input { font-weight: 400; }

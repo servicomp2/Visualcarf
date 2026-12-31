@@ -3,9 +3,13 @@
   import { invoke } from '@tauri-apps/api/core'
   import { mensajeError } from '../nucleo/api'
   import { notar, preguntar } from '../nucleo/avisos.svelte'
-  import { columnasRejilla } from '../nucleo/generador'
-  import { crearControl, crearFormulario, type Columna, type Tabla, type Tipo } from '../nucleo/modelo'
-  import Rejilla from '../nucleo/Rejilla.svelte'
+  import { listasDe, recorrer } from '../nucleo/acciones'
+  import { columnasRejilla, detallesDe } from '../nucleo/generador'
+  import { untrack } from 'svelte'
+  import { aTitulo, crearControl, crearFormulario, type Columna, type Tabla, type Tipo } from '../nucleo/modelo'
+  import { claveDe } from '../nucleo/api'
+  import ControlVista from '../nucleo/ControlVista.svelte'
+  import { Detalle } from '../nucleo/detalle.svelte'
   import { ide } from './estado.svelte'
 
   let { tabla }: { tabla: Tabla | null } = $props()
@@ -25,9 +29,25 @@
   let error = $state('')
   let ocupado = $state(false)
 
-  const muestra = $derived(
-    tabla && crearControl(crearFormulario('f', 'f'), 'rejilla', 0, 0, { tabla: tabla.nombre, columnas: columnasRejilla(tabla, ide.tablas, 12) }),
-  )
+  /** Con clave, los registros se escriben aquí mismo; sin ella, solo se ven. */
+  const muestra = $derived.by(() => {
+    if (!tabla) return null
+    const columnas = columnasRejilla(tabla, ide.tablas, 100)
+    const vistas = new Set(columnas.map((c) => c.campo))
+    // Primero la clave; los textos largos, al final.
+    const resto = tabla.columnas.filter((c) => !vistas.has(c.nombre)).map((c) => ({ campo: c.nombre, titulo: aTitulo(c.nombre) }))
+    const claves = resto.filter((c) => tabla.columnas.find((k) => k.nombre === c.campo)!.clave)
+    return crearControl(crearFormulario('f', 'f'), 'rejilla', 0, 0, { tabla: tabla.nombre, columnas: [...claves, ...columnas, ...resto.filter((c) => !claves.includes(c))], editable: !!claveDe(tabla), buscador: true })
+  })
+  const detalle = new Detalle(() => muestra!, () => ide.tablas)
+  const releer = () => detalle.cargar({})
+  let espera: ReturnType<typeof setTimeout> | undefined
+  $effect(() => {
+    void [ide.refresco, detalle.pagina]
+    if (muestra?.editable) untrack(() => { if (!detalle.pendiente) releer() })
+  })
+  const hijas = $derived(tabla ? detallesDe(tabla, ide.tablas) : [])
+  let hija = $state('')
 
   async function hacer(orden: string, datos: Record<string, unknown>, despues?: () => void): Promise<boolean> {
     error = ''
@@ -73,9 +93,24 @@
             for (const r of [k.relacion, k.grafico?.relacion, ...(k.columnas ?? []).map((q) => q.relacion)])
               if (r?.tabla === t && r.mostrar === actual) r.mostrar = otro
             if (k.tabla !== t) continue
+            for (const c of ['enlace', 'mostrar', 'detalle', 'campoImagen', 'padre'] as const) if (k[c] === actual) k[c] = otro
+            for (const q of k.filtro?.lista ?? []) if (q.control === actual) q.control = otro
+            for (const q of k.columnas ?? []) {
+              if (q.formula) q.formula = q.formula.replaceAll(`{${actual}}`, `{${otro}}`)
+              if (q.copiar?.columna === actual) q.copiar.columna = otro
+            }
             for (const q of k.columnas ?? []) if (q.campo === actual) q.campo = otro
             if (k.grafico?.grupo === actual) k.grafico.grupo = otro
             if (k.grafico?.campo === actual) k.grafico.campo = otro
+          }
+        // Y las acciones que trabajan con esta tabla.
+        const p = ide.proyecto!
+        for (const l of [...p.formularios.flatMap((f) => listasDe(f).map((l) => l.acciones)), ...(p.procedimientos ?? []).map((q) => q.acciones)])
+          for (const { accion: a } of recorrer(l)) {
+            if (!('tabla' in a) || a.tabla !== t) continue
+            if ('filtro' in a) for (const q of a.filtro.lista) if (q.control === actual) q.control = otro
+            if ('valores' in a) for (const v of a.valores) if (v.nombre === actual) v.nombre = otro
+            if ('campo' in a && a.campo === actual) a.campo = otro
           }
       })
     })
@@ -149,7 +184,10 @@
     <header>
       <h2><Icono nombre="tabla" medida={20} /> {tabla.nombre}</h2>
       <button class="btn peligro" onclick={eliminar} disabled={ocupado}>Eliminar tabla</button>
-      <button class="btn principal" onclick={() => ide.generar(tabla!)} disabled={ocupado}><Icono nombre="formulario" />Generar pantallas</button>
+      {#if hijas.length}
+        <label class="hija">Con las líneas de<select class="campo" aria-label="Tabla de detalle" bind:value={hija}><option value="">Ninguna</option>{#each hijas as t (t.nombre)}<option>{t.nombre}</option>{/each}</select></label>
+      {/if}
+      <button class="btn principal" onclick={() => ide.generar(tabla!, hijas.find((t) => t.nombre === hija))} disabled={ocupado}><Icono nombre="formulario" />Generar pantallas</button>
       <button class="btn" onclick={() => (ide.creandoInforme = { tabla: tabla!.nombre })} disabled={ocupado}><Icono nombre="reporte" />Crear informe</button>
     </header>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -177,7 +215,9 @@
       </table>
     </form>
     <h3>Registros</h3>
-    <div class="datos">{#key tabla.nombre}<Rejilla control={muestra!} tablas={ide.tablas} refresco={ide.refresco} />{/key}</div>
+    <p class="nota">{muestra?.editable ? 'Escribe en la tabla para cambiar los datos. Cada fila se guarda al salir de ella.' : 'Esta tabla no tiene un campo clave: sus registros solo se pueden ver.'}</p>
+    <div class="datos">{#key tabla.nombre}<ControlVista control={muestra!} tablas={ide.tablas} refresco={ide.refresco} {detalle} alGuardarDetalle={() => ide.refresco++}
+      alBuscarDetalle={() => { clearTimeout(espera); espera = setTimeout(releer, 250) }} preguntarBorrar={() => preguntar('Eliminar registro', 'No se puede deshacer.', 'Eliminar', true)} />{/key}</div>
   {/if}
 </div>
 
@@ -198,6 +238,8 @@
   .centro { text-align: center; }
   .ayuda { margin: 12px 0; color: var(--tenue); }
   .botones { display: flex; justify-content: space-between; margin-top: 16px; }
+  .hija { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .nota { margin: -6px 0 8px; color: var(--tenue); font-size: 13px; }
   .datos { height: 340px; }
   .error { margin: 0 0 12px; }
   .cerrar:disabled { opacity: 0.3; cursor: default; }

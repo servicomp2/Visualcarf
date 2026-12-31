@@ -28,6 +28,9 @@ export class Detalle {
   #borradas: Valor[] = []
   #serie = 0
   #turno = 0
+  /** Cuenta lo que hace la persona, para no perderlo si llega una lectura pedida antes. */
+  #cambios = 0
+  #leido = ''
   constructor(
     private readonly control: () => Control,
     private readonly tablas: () => Tabla[],
@@ -54,27 +57,38 @@ export class Detalle {
   async cargar(filtro: Filtro | null) {
     const mio = ++this.#turno
     const t = this.tabla
-    if (!t || !filtro) return this.#poner([], 0)
+    const suyo = JSON.stringify(filtro)
+    const cambios = this.#cambios
+    const vale = () => mio === this.#turno && !(suyo === this.#leido && cambios !== this.#cambios)
+    if (!t || !filtro) {
+      this.#leido = suyo
+      return this.#poner([], 0)
+    }
     const clave = claveDe(t)?.nombre
     try {
       if (this.enlazado) {
         const l = await datos.todas(t.nombre, { ...filtro, orden: clave })
-        if (mio === this.#turno) this.#poner(l, l.length)
+        if (vale()) this.#poner(l, l.length)
+        else return
       } else {
         const r = await datos.listar(t.nombre, { ...filtro, buscar: this.buscar, orden: clave, limite: POR_PAGINA, desplazamiento: this.pagina * POR_PAGINA })
-        if (mio !== this.#turno) return
+        if (!vale()) return
         this.#poner(r.filas, r.total)
         if (this.pagina && !r.filas.length) this.pagina = Math.max(0, Math.ceil(r.total / POR_PAGINA) - 1)
       }
+      this.#leido = suyo
     } catch (e) {
       if (mio === this.#turno) this.error = mensajeError(e)
     }
   }
   #poner(l: Fila[], total: number) {
-    this.filas = l.map((f) => ({ n: ++this.#serie, original: f, valores: { ...f }, tocada: false, error: '' }))
+    // Las que siguen conservan su número: así no se pierde la celda en la que se está.
+    const clave = claveDe(this.tabla)?.nombre
+    const antes = new Map(this.filas.filter((f) => clave && f.original).map((f) => [String(f.original![clave!]), f.n]))
+    this.filas = l.map((f) => ({ n: (clave && antes.get(String(f[clave]))) || ++this.#serie, original: f, valores: { ...f }, tocada: false, error: '' }))
     this.total = total
     this.#borradas = []
-    this.elegida = null
+    if (!this.filas.some((f) => f.n === this.elegida)) this.elegida = null
     this.error = ''
   }
 
@@ -124,6 +138,7 @@ export class Detalle {
       if (tipo === 'booleano') f.valores[c.campo] = esSi(c.inicial ?? '')
       else if (c.inicial) f.valores[c.campo] = c.inicial.startsWith('=') ? evaluar(c.inicial, this.fuera) : tipo === 'fecha' && c.inicial === 'hoy' ? fechaDeHoy() : c.inicial
     }
+    this.#cambios++
     this.filas.push(f)
     this.elegida = f.n
     return this.filas.at(-1)!
@@ -131,10 +146,12 @@ export class Detalle {
   quitar(f: FilaDetalle) {
     const clave = claveDe(this.tabla)?.nombre
     if (f.original && clave) this.#borradas.push(f.original[clave])
+    this.#cambios++
     this.filas = this.filas.filter((o) => o.n !== f.n)
     if (this.elegida === f.n) this.elegida = null
   }
   async cambiar(f: FilaDetalle, campo: string, v: Valor) {
+    this.#cambios++
     f.valores[campo] = v
     f.tocada = true
     f.error = ''

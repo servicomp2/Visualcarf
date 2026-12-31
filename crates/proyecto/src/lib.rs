@@ -10,6 +10,8 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 #[cfg(feature = "iconos")]
+pub mod instaladores;
+#[cfg(feature = "iconos")]
 mod windows;
 
 const MARCA: &[u8; 16] = b"VCARF-PROYECTO-1";

@@ -1,14 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
-import { cambiarControles, listasDeControl } from '../nucleo/acciones'
+import { cambiarControles, listasDe, listasDeControl, numerar, recorrer, renombrarEnTextos } from '../nucleo/acciones'
 import { datos, mensajeError } from '../nucleo/api'
 import { avisar, notar, preguntar } from '../nucleo/avisos.svelte'
-import { agregarCampo, agregarCampos, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
+import { agregarCampo, agregarCampos, agregarDetalle, contextoDe, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
 import { ajustar, contenedorEn, encajar } from '../nucleo/geometria'
 import {
   aArchivo, CATALOGO, colocar, conContenido, crearControl, crearFormulario, nombreLibre, nuevoId, PIEZAS,
-  type Conexion, type Control, type Formulario, type Proyecto, type Tabla,
+  type Conexion, type Control, type Formulario, type Plantilla, type Procedimiento, type Proyecto, type Tabla,
 } from '../nucleo/modelo'
 import { anchoUtil, citasDe, elementosDe, ordenarSecciones, type Elemento, type Informe, type Seccion } from '../nucleo/reporte'
+import { depuracion } from './depuracion.svelte'
 import { aTitulo, nombreInforme, piezaInforme } from './informes'
 import { paso } from './preferencias.svelte'
 import { aplicarAlProyecto, columnaDe, comprobar, tablaDe, type Operacion } from './plan'
@@ -16,6 +17,7 @@ import { aplicarAlProyecto, columnaDe, comprobar, tablaDe, type Operacion } from
 /** Lo que se arrastra desde la caja de controles o desde las tablas. */
 export type Arrastre =
   | { que: 'control'; pieza: string }
+  | { que: 'plantilla'; id: string }
   | { que: 'tabla'; tabla: string }
   | { que: 'campo'; tabla: string; campo: string }
   /** En los informes: un elemento, un campo (o uno de su tabla relacionada) y un dato que se cita. */
@@ -23,7 +25,7 @@ export type Arrastre =
   | { que: 'dato'; campo: string; relacion?: string }
   | { que: 'cita'; cita: string }
 
-export type Vista = { que: 'formulario'; id: string } | { que: 'informe'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | null
+export type Vista = { que: 'formulario'; id: string } | { que: 'informe'; id: string } | { que: 'procedimiento'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | null
 
 class Estado {
   proyecto = $state<Proyecto | null>(null)
@@ -43,6 +45,8 @@ class Estado {
   /** Menú abierto en su editor. */
   editandoMenu = $state<string | null>(null)
   probando = $state(false)
+  /** Se está poniendo nombre a un control propio. */
+  guardandoPlantilla = $state(false)
   #atras = $state.raw<string[]>([])
   #adelante = $state.raw<string[]>([])
   #guardado = $state('')
@@ -61,6 +65,13 @@ class Estado {
     const v = this.vista
     return v?.que === 'formulario' ? (this.proyecto?.formularios.find((f) => f.id === v.id) ?? null) : null
   })
+  procedimiento = $derived.by<Procedimiento | null>(() => {
+    const v = this.vista
+    return v?.que === 'procedimiento' ? (this.proyecto?.procedimientos?.find((q) => q.id === v.id) ?? null) : null
+  })
+  /** Lo que pueden usar las acciones que se editan: el formulario o, en un procedimiento, solo sus datos. */
+  contexto = $derived<Formulario>(this.formulario ?? contextoDe(this.procedimiento))
+  parametros = $derived<string[]>(this.procedimiento?.parametros ?? [])
   informe = $derived.by<Informe | null>(() => {
     const v = this.vista
     return v?.que === 'informe' ? (this.proyecto?.informes?.find((i) => i.id === v.id) ?? null) : null
@@ -101,7 +112,7 @@ class Estado {
   /** Quita las pestañas de lo que ya no existe. */
   #limpiarPestanas() {
     const existe = (v: NonNullable<Vista>) =>
-      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'informe' ? this.proyecto?.informes?.some((i) => i.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
+      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'informe' ? this.proyecto?.informes?.some((i) => i.id === v.id) : v.que === 'procedimiento' ? this.proyecto?.procedimientos?.some((q) => q.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
     this.abiertas = this.abiertas.filter(existe)
     if (this.vista && !existe(this.vista)) this.vista = this.abiertas.at(-1) ?? null
   }
@@ -221,14 +232,17 @@ class Estado {
     return this.guardar()
   }
 
-  async ejecutar() {
+  async ejecutar(depurar = true) {
     if (!(await this.preparar())) return
     try {
-      await invoke('ejecutar', { ruta: this.ruta, proyecto: $state.snapshot(this.proyecto) })
+      const p = $state.snapshot(this.proyecto) as Proyecto
+      depuracion.empezar(depurar ? numerar(p) : [])
+      await invoke('ejecutar', { ruta: this.ruta, proyecto: p, depurar })
       this.probando = true
       const mirar = async () => {
         this.probando = await invoke<boolean>('prueba_activa').catch(() => false)
         if (this.probando) setTimeout(mirar, 1000)
+        else depuracion.terminar()
       }
       setTimeout(mirar, 1000)
     } catch (e) {
@@ -239,6 +253,7 @@ class Estado {
   async detener() {
     await invoke('prueba_detener')
     this.probando = false
+    depuracion.terminar()
   }
 
   // ---- Formularios ----
@@ -273,10 +288,78 @@ class Estado {
     this.mostrar({ que: 'formulario', id: copia.id })
   }
 
-  generar(t: Tabla) {
+  // ---- Procedimientos y variables ----
+
+  nuevoProcedimiento() {
+    const p = this.proyecto!
+    const usados = new Set((p.procedimientos ?? []).map((q) => q.nombre.toLowerCase()))
+    let nombre = 'Procedimiento1'
+    for (let n = 2; usados.has(nombre.toLowerCase()); n++) nombre = `Procedimiento${n}`
+    this.cambiar(() => {
+      const q: Procedimiento = { id: nuevoId(), nombre, parametros: [], acciones: [] }
+      p.procedimientos = [...(p.procedimientos ?? []), q]
+      this.mostrar({ que: 'procedimiento', id: q.id })
+    })
+  }
+  /** Dónde se usa un procedimiento. */
+  usosDe(id: string): string[] {
+    const p = this.proyecto!
+    const lo = (l: Parameters<typeof recorrer>[0]) => [...recorrer(l)].some(({ accion: a }) => a.tipo === 'llamar' && a.procedimiento === id)
+    return [
+      ...p.formularios.filter((f) => listasDe(f).some((l) => lo(l.acciones))).map((f) => f.nombre),
+      ...(p.procedimientos ?? []).filter((q) => q.id !== id && lo(q.acciones)).map((q) => q.nombre),
+    ]
+  }
+  async eliminarProcedimiento(q: Procedimiento) {
+    const p = this.proyecto!
+    const usos = this.usosDe(q.id)
+    const texto = usos.length ? `Se usa en ${usos.join(', ')}, que dejarán de funcionar.` : 'No se usa en ningún sitio.'
+    if (!(await preguntar(`Eliminar «${q.nombre}»`, `${texto} Puedes deshacerlo.`, 'Eliminar', true))) return
+    this.cambiar(() => {
+      p.procedimientos = p.procedimientos?.filter((o) => o.id !== q.id)
+      this.#limpiarPestanas()
+    })
+  }
+  /** Cambia el nombre de una variable de la aplicación en todos los sitios que la citan. */
+  renombrarGlobal(antes: string, ahora: string) {
+    this.cambiar(() => {
+      const texto = JSON.stringify($state.snapshot(this.proyecto)).replaceAll(`"@$${antes}"`, () => `"@$${ahora}"`).replaceAll(`{$${antes}}`, () => `{$${ahora}}`)
+      this.proyecto = JSON.parse(texto)
+      this.proyecto!.variables!.find((v) => v.nombre === antes)!.nombre = ahora
+    })
+  }
+
+  // ---- Controles propios ----
+
+  guardarPlantilla(nombre: string) {
+    const f = this.formulario
+    if (!f || !this.seleccion.length) return
+    const ids = conContenido(f, this.seleccion)
+    const controles = $state.snapshot(f.controles.filter((c) => ids.has(c.id) && !CATALOGO[c.tipo].bandeja && !['menu', 'barra_herramientas', 'barra_estado'].includes(c.tipo))) as Control[]
+    if (!controles.length) return notar('Elige controles que se vean en el formulario.', 'error')
+    const [x, y] = [Math.min(...controles.map((c) => c.x)), Math.min(...controles.map((c) => c.y))]
+    for (const c of controles) {
+      c.x -= x
+      c.y -= y
+      if (c.dentro && !ids.has(c.dentro.id)) delete c.dentro
+    }
     const p = this.proyecto!
     this.cambiar(() => {
-      const nuevos = generarPantallas(p, t, this.tablas)
+      const antes = p.plantillas?.find((q) => q.nombre.toLowerCase() === nombre.toLowerCase())
+      if (antes) antes.controles = controles
+      else p.plantillas = [...(p.plantillas ?? []), { id: nuevoId(), nombre, controles }]
+    })
+    notar(`«${nombre}» está en la caja de herramientas`)
+  }
+  async eliminarPlantilla(q: Plantilla) {
+    if (!(await preguntar(`Quitar «${q.nombre}»`, 'Los formularios que ya lo usan no cambian.', 'Quitar', true))) return
+    this.cambiar(() => (this.proyecto!.plantillas = this.proyecto!.plantillas?.filter((o) => o.id !== q.id)))
+  }
+
+  generar(t: Tabla, detalle?: Tabla) {
+    const p = this.proyecto!
+    this.cambiar(() => {
+      const nuevos = generarPantallas(p, t, this.tablas, detalle)
       p.formularios.push(...nuevos)
       this.mostrar({ que: 'formulario', id: nuevos[0].id })
     })
@@ -402,6 +485,7 @@ class Estado {
     const dato = d
     const t = this.tablas.find((t) => t.nombre === (r.tabla ?? origen))
     const col = dato.que === 'dato' ? t?.columnas.find((c) => c.nombre === dato.campo) : undefined
+    if (dato.que === 'plantilla') return
     let extra: Partial<Elemento> & Pick<Elemento, 'tipo'>
     let medida = { ancho: 140, alto: 20 }
     let numerico = false
@@ -590,9 +674,33 @@ class Estado {
       })
       return
     }
+    if (d.que === 'plantilla') {
+      const q = this.proyecto!.plantillas?.find((o) => o.id === d.id)
+      if (!q) return
+      this.cambiar(() => {
+        this.#insertar(f, $state.snapshot(q.controles) as Control[], px, py)
+        this.reubicar([...this.seleccion])
+        const puestos = f.controles.filter((c) => this.seleccion.includes(c.id))
+        f.ancho = Math.max(f.ancho, ...puestos.map((c) => c.x + c.ancho))
+        f.alto = Math.max(f.alto, ...puestos.map((c) => c.y + c.alto))
+      })
+      return
+    }
     if (d.que !== 'tabla' && d.que !== 'campo') return
     const t = this.tablas.find((t) => t.nombre === d.tabla)
     if (!t) return
+    // Una tabla que depende de la del formulario se añade como sus líneas.
+    if (d.que === 'tabla' && f.tabla && t.nombre !== f.tabla && t.columnas.some((c) => c.referencia === f.tabla)) {
+      this.cambiar(() => {
+        const c = agregarDetalle(f, t, this.tablas, px, py)
+        c.anclas = { izquierda: true, derecha: false, arriba: true, abajo: false }
+        f.ancho = Math.max(f.ancho, c.x + c.ancho + 24)
+        f.alto = Math.max(f.alto, c.y + c.alto + 24)
+        this.seleccion = [c.id]
+        this.reubicar([c.id])
+      })
+      return
+    }
     if (f.tabla && f.tabla !== t.nombre) {
       notar(`Este formulario ya trabaja con «${f.tabla}». Para mostrar «${t.nombre}», usa una Tabla de datos.`, 'error')
       return
@@ -665,12 +773,20 @@ class Estado {
     const f = this.formulario
     if (!f || !this.#copiados.length) return
     this.cambiar(() => {
+      const nuevos = this.#insertar(f, this.#copiados, 16, 16)
+      this.#copiados = nuevos.map((c) => structuredClone($state.snapshot(c)) as Control)
+    })
+  }
+  /** Añade copias con identificadores y nombres propios, y las deja elegidas. */
+  #insertar(f: Formulario, originales: Control[], dx: number, dy: number): Control[] {
       const nuevos: Control[] = []
-      const id = new Map(this.#copiados.map((o) => [o.id, nuevoId()]))
-      for (const o of this.#copiados) {
+      const id = new Map(originales.map((o) => [o.id, nuevoId()]))
+      const nombres: [string, string][] = []
+      for (const o of originales) {
         if (['menu', 'barra_herramientas', 'barra_estado'].includes(o.tipo) && f.controles.some((c) => c.tipo === o.tipo)) continue
         const bandeja = CATALOGO[o.tipo].bandeja
-        const c: Control = { ...structuredClone(o), id: id.get(o.id)!, nombre: nombreLibre(f, o.nombre), x: o.x + (bandeja ? 0 : 16), y: o.y + (bandeja ? 0 : 16) }
+        const c: Control = { ...structuredClone(o), id: id.get(o.id)!, nombre: nombreLibre(f, o.nombre), x: o.x + (bandeja ? 0 : dx), y: o.y + (bandeja ? 0 : dy) }
+        if (c.nombre !== o.nombre) nombres.push([o.nombre, c.nombre])
         const padre = o.dentro && (id.get(o.dentro.id) ?? f.controles.find((k) => k.id === o.dentro!.id)?.id)
         if (padre) c.dentro = { ...o.dentro!, id: padre }
         else delete c.dentro
@@ -680,9 +796,11 @@ class Estado {
         f.controles.push(c)
         nuevos.push(c)
       }
-      this.#copiados = nuevos.map((c) => structuredClone($state.snapshot(c)) as Control)
+      // Las copias se citan entre ellas, no a los originales.
+      const solo = { ...f, controles: nuevos, alAbrirse: undefined, antesGuardar: undefined, alGuardar: undefined, alCerrarse: undefined, alError: undefined }
+      for (const [antes, ahora] of nombres) renombrarEnTextos(solo, antes, ahora)
       this.seleccion = nuevos.filter((c) => !nuevos.some((o) => o.id === c.dentro?.id)).map((c) => c.id)
-    })
+      return nuevos
   }
 
   /** Orden de dibujo, que también es el de tabulación. */

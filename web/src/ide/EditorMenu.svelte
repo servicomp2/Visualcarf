@@ -137,7 +137,7 @@
           <p>Al pulsarlo se abren sus elementos.</p>
         {:else}
           <h3>Al pulsar</h3>
-          <Acciones acciones={e.acciones} titulo="{e.texto}: al pulsar" alCambiar={(a) => (e.acciones = a)} />
+          <Acciones acciones={e.acciones} titulo="{e.texto}: al pulsar" lugar={{ formulario: ide.formulario!.id, control: control.id, elemento: e.id, evento: 'clic' }} alCambiar={(a) => (e.acciones = a)} />
         {/if}
       {:else if !e}
         <p>Elige un elemento de la lista para cambiarlo.</p>

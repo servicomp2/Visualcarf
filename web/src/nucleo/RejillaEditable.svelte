@@ -25,6 +25,11 @@
 
   let cuerpo = $state<HTMLElement>()
   let guardando = new Set<number>()
+  /** Lo que se teclea se respeta hasta salir de la celda: «10,0» puede acabar siendo «10,05». */
+  let escrito = $state<{ n: number; campo: string; texto: string } | null>(null)
+  const COMA = (1.5).toLocaleString().charAt(1)
+  const deNumero = (v: Valor) => { const s = String(v ?? ''); return (s.includes('.') ? s.replace(/\.?0+$/, '') : s).replace('.', COMA) }
+  const aDecimal = (s: string) => (s.includes(',') ? s.replaceAll('.', '').replace(',', '.') : s).trim()
   const paginas = $derived(d.enlazado ? 1 : Math.max(1, Math.ceil(d.total / POR_PAGINA)))
   const numerica = (k: ColumnaRejilla) => !k.relacion && (['entero', 'decimal'].includes(d.tipo(k.campo) ?? '') || (!!k.formula && !d.tipo(k.campo)))
   const fija = (k: ColumnaRejilla) => !!k.formula || !!k.soloLectura || !!d.tabla?.columnas.find((o) => o.nombre === k.campo)?.automatica
@@ -127,8 +132,9 @@
                 {:else if quieta}
                   <input type="text" aria-label={etiqueta} readonly value={numerica(k) ? mostrar(v, 'decimal') : mostrar(v, tipo)} />
                 {:else}
-                  <input type="text" aria-label={etiqueta} inputmode={numerica(k) ? 'decimal' : undefined} value={numerica(k) && String(v ?? '').includes('.') ? String(v).replace(/\.?0+$/, '') : String(v ?? '')}
-                    oninput={(e) => { const s = texto(e); poner(f, k.campo, (numerica(k) ? s.trim().replace(',', '.') : s) || null) }} />
+                  <input type="text" aria-label={etiqueta} inputmode={numerica(k) ? 'decimal' : undefined} value={escrito?.n === f.n && escrito.campo === k.campo ? escrito.texto : numerica(k) ? deNumero(v) : String(v ?? '')}
+                    onblur={() => (escrito = null)}
+                    oninput={(e) => { const s = texto(e); escrito = { n: f.n, campo: k.campo, texto: s }; poner(f, k.campo, (numerica(k) ? aDecimal(s) : s) || null) }} />
                 {/if}
               </td>
             {/each}

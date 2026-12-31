@@ -2,12 +2,13 @@
   import { relacionDe } from '../nucleo/generador'
   import Icono from '../nucleo/Icono.svelte'
   import { aTitulo, CATALOGO, type Control, type Formulario } from '../nucleo/modelo'
-  import { renombrarEnTextos } from '../nucleo/acciones'
+  import { renombrarEnTextos, type Evento } from '../nucleo/acciones'
   import Acciones from './Acciones.svelte'
   import { ide } from './estado.svelte'
   import { eventosControl, eventosFormulario, filasControl, filasFormulario, type Fila } from './filas'
   import { elegirIcono, elegirImagen } from './imagen'
   import CampoValor from './CampoValor.svelte'
+  import EditorColumnas from './EditorColumnas.svelte'
   import DatosInforme from './DatosInforme.svelte'
   import EditorCondiciones from './EditorCondiciones.svelte'
   import { citas, comparables, filasElemento, filasInforme, filasSeccion, nombreElemento } from './informes'
@@ -39,7 +40,7 @@
     const [base, ...otras] = ide.elegidos.map(de)
     if (!otras.length) return base
     // Con varios elegidos, solo lo que todos comparten y tiene sentido igualar.
-    return base.filter((x) => !['nombre', 'orden', 'columnas', 'elementos', 'reglas'].includes(x.id) && otras.every((l) => l.some((y) => y.id === x.id)))
+    return base.filter((x) => !['nombre', 'orden', 'columnas', 'elementos', 'reglas', 'filtro', 'enlace', 'calculo'].includes(x.id) && otras.every((l) => l.some((y) => y.id === x.id)))
   })
   const grupos = $derived.by(() => {
     if (pref.orden === 'alfabetico') return [['', [...filas].sort((a, b) => a.nombre.localeCompare(b.nombre))]] as [string, Fila<any>[]][]
@@ -55,6 +56,7 @@
   }
   const mezcla = (x: Fila<any>) => varios && objetos.some((o) => JSON.stringify(x.leer(o)) !== JSON.stringify(x.leer(primero)))
 
+  let columnas = $state(false)
   let errorNombre = $state('')
   function renombrar(e: Event & { currentTarget: HTMLInputElement }) {
     const n = e.currentTarget.value.trim()
@@ -66,7 +68,8 @@
       ide.cambiar(() => {
         // Las acciones citan los controles por su nombre: {txtNombre}.
         if (ide.elegidos.length) renombrarEnTextos(f, primero.nombre, n)
-        primero.nombre = n
+        if (!inf && !ide.elegidos.length) f.nombre = n
+        else primero.nombre = n
       })
   }
   $effect(() => {
@@ -140,7 +143,7 @@
             {:else if x.tipo === 'parrafo'}
               <textarea class="campo" {id} rows="2" value={v ?? ''} oninput={(e) => poner(x, e.currentTarget.value)}></textarea>
             {:else if x.tipo === 'lineas'}
-              <textarea class="campo" {id} rows="4" value={(v ?? []).join('\n')} onchange={(e) => poner(x, [...new Set(e.currentTarget.value.split('\n').map((s) => s.trim()).filter(Boolean))])}></textarea>
+              <textarea class="campo" {id} rows="4" value={(v ?? []).join('\n')} onchange={(e) => poner(x, [...new Set(e.currentTarget.value.split('\n').map((s) => (primero.tipo === 'arbol' ? s.trimEnd() : s.trim())).filter((s) => s.trim()))])}></textarea>
             {:else if x.tipo === 'numero'}
               <input class="campo" {id} inputmode="decimal" value={mezcla(x) ? '' : (v ?? '')} placeholder={x.vacio} onchange={(e) => numero(x, e)}
                 onkeydown={(e) => { if (e.key === 'Enter') numero(x, e) }} />
@@ -192,9 +195,14 @@
                     {:else}<span>{k.nombre}</span>{/if}
                   </div>
                 {/each}
+                <button class="btn" onclick={() => (columnas = true)}><Icono nombre="editar" />Orden, medida y fórmulas…</button>
               </div>
             {:else if x.tipo === 'acciones'}
-              <Acciones acciones={v} titulo="{(primero as Control).nombre}: {x.nombre.toLowerCase()}" alCambiar={(a) => poner(x, a)} />
+              <Acciones acciones={v} titulo="{(primero as Control).nombre}: {x.nombre.toLowerCase()}" lugar={{ formulario: f.id, control: ide.elegidos.length ? primero.id : undefined, evento: x.id as Evento }} alCambiar={(a) => poner(x, a)} />
+            {:else if x.tipo === 'formula'}
+              <div class="amplio"><CampoValor valor={v ?? ''} etiqueta={x.nombre} alCambiar={(t) => poner(x, t)} /></div>
+            {:else if x.tipo === 'condiciones_tabla'}
+              <div class="amplio"><EditorCondiciones condiciones={v} tabla={primero.tabla ?? ''} alCambiar={(c) => poner(x, c)} /></div>
             {:else if x.tipo === 'reglas'}
               <Reglas control={primero} reglas={v} alCambiar={(l) => poner(x, l)} />
             {:else if x.tipo === 'citado'}
@@ -215,6 +223,7 @@
       <p class="nada">{inf ? 'Los elementos elegidos no comparten propiedades.' : 'Este control no tiene eventos.'}</p>
     {/each}
   </div>
+  {#if columnas && primero.columnas}<EditorColumnas control={primero as Control} alCerrar={() => (columnas = false)} />{/if}
   {#if pref.descripcion}<div class="descripcion">{#if descrita}<b>{descrita.nombre}</b><p>{descrita.ayuda}</p>{/if}</div>{/if}
 </div>
 
@@ -243,8 +252,8 @@
   .color input.sin { opacity: 0.4; }
   .color button, .imagen button:not(.btn) { flex: none; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
   .imagen img { width: 22px; height: 22px; margin-left: 5px; object-fit: contain; }
-  .fila:is(.columnas, .acciones, .reglas, .anclas, .citado, .condiciones, .filtro, .resaltes, .grupos, .orden, .parametros) { grid-template-columns: 1fr; }
-  .fila:is(.columnas, .acciones, .reglas, .anclas, .citado, .condiciones, .filtro, .resaltes, .grupos, .orden, .parametros) > label { border-right: 0; }
+  .fila:is(.columnas, .acciones, .reglas, .anclas, .citado, .formula, .condiciones_tabla, .condiciones, .filtro, .resaltes, .grupos, .orden, .parametros) { grid-template-columns: 1fr; }
+  .fila:is(.columnas, .acciones, .reglas, .anclas, .citado, .formula, .condiciones_tabla, .condiciones, .filtro, .resaltes, .grupos, .orden, .parametros) > label { border-right: 0; }
   .amplio { min-width: 0; padding: 2px 8px 8px; }
   .fila.acciones > label { font-weight: 500; }
   .fila.reglas > :global(.reglas) { padding: 4px 8px 8px; }

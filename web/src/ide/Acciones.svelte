@@ -1,12 +1,18 @@
 <script lang="ts">
-  import { mover, type Ruta } from '../nucleo/acciones'
+  import { mover, type Ruta, type Sitio } from '../nucleo/acciones'
   import Dialogo from '../nucleo/Dialogo.svelte'
   import Icono from '../nucleo/Icono.svelte'
   import type { Accion } from '../nucleo/modelo'
+  import { depuracion } from './depuracion.svelte'
   import ListaAcciones from './ListaAcciones.svelte'
 
   /** `alCambiar` recibe la lista entera ya cambiada. */
-  let { acciones, alCambiar, titulo = 'Acciones' }: { acciones: Accion[]; alCambiar: (a: Accion[]) => void; titulo?: string } = $props()
+  let { acciones, alCambiar, titulo = 'Acciones', lugar }: { acciones: Accion[]; alCambiar: (a: Accion[]) => void; titulo?: string; lugar?: Omit<Sitio, 'n'> } = $props()
+  const parada = $derived.by(() => {
+    const s = depuracion.donde
+    const si = !!s && !!lugar && s.formulario === lugar.formulario && s.procedimiento === lugar.procedimiento && s.control === lugar.control && s.elemento === lugar.elemento && s.evento === lugar.evento
+    return si ? s.n : ''
+  })
   let grande = $state(false)
 
   function editar(cambio: (raiz: Accion[]) => void) {
@@ -18,7 +24,7 @@
 </script>
 
 {#snippet lista()}
-  <ListaAcciones lista={acciones} ruta={[]} {editar} {alMover} />
+  <ListaAcciones lista={acciones} ruta={[]} {editar} {alMover} {parada} />
 {/snippet}
 
 <div class="acciones">

@@ -7,9 +7,11 @@ mod ia;
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::io::{BufRead, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use vcarf_datos::Conexion;
@@ -18,6 +20,15 @@ use vcarf_puente::Abierta;
 /// Aplicación en prueba, para no dejar varias abiertas.
 #[derive(Default)]
 struct EnPrueba(Mutex<Option<Child>>);
+
+/// Conversación con la aplicación que se depura. El número distingue una prueba de la siguiente.
+#[derive(Default)]
+struct Depurada {
+    entrada: Mutex<Option<ChildStdin>>,
+    prueba: AtomicU32,
+}
+/// La que usa el motor en `depurar.rs`.
+const MARCA_DEPURAR: &str = "@vcarf ";
 
 fn escribir(ruta: &Path, contenido: &[u8]) -> Result<(), String> {
     // Se escribe aparte y se renombra: un corte de luz no debe dañar el proyecto.
@@ -164,7 +175,7 @@ fn motor(app: &AppHandle, plataforma: &str, proyecto: &Value) -> Result<PathBuf,
 }
 
 #[tauri::command]
-fn ejecutar(app: AppHandle, prueba: State<'_, EnPrueba>, ruta: String, proyecto: Value) -> Result<(), String> {
+fn ejecutar(app: AppHandle, prueba: State<'_, EnPrueba>, depurada: State<'_, Depurada>, ruta: String, proyecto: Value, depurar: bool) -> Result<(), String> {
     let local = if cfg!(windows) { "windows" } else { "linux" };
     let motor = motor(&app, local, &proyecto)?;
     let mut actual = prueba.0.lock().unwrap();
@@ -172,13 +183,44 @@ fn ejecutar(app: AppHandle, prueba: State<'_, EnPrueba>, ruta: String, proyecto:
         let _ = anterior.kill();
         let _ = anterior.wait();
     }
-    let hijo = Command::new(motor)
-        .arg("--proyecto")
-        .arg(&ruta)
-        .spawn()
-        .map_err(|e| format!("No se pudo iniciar la aplicación: {e}"))?;
+    let numero = depurada.prueba.fetch_add(1, Ordering::SeqCst) + 1;
+    *depurada.entrada.lock().unwrap() = None;
+    let mut orden = Command::new(motor);
+    orden.arg("--proyecto").arg(&ruta);
+    if depurar {
+        orden.arg("--depurar").stdin(Stdio::piped()).stdout(Stdio::piped());
+    }
+    let mut hijo = orden.spawn().map_err(|e| format!("No se pudo iniciar la aplicación: {e}"))?;
+    if let Some(salida) = hijo.stdout.take() {
+        *depurada.entrada.lock().unwrap() = hijo.stdin.take();
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let sigue = || app.state::<Depurada>().prueba.load(Ordering::SeqCst) == numero;
+            // Se lee hasta el final aunque ya haya otra prueba: con la tubería llena, la aplicación se pararía.
+            for linea in std::io::BufReader::new(salida).split(b'\n').map_while(Result::ok) {
+                let texto = String::from_utf8_lossy(&linea);
+                let Some(m) = texto.strip_prefix(MARCA_DEPURAR).and_then(|m| serde_json::from_str::<Value>(m).ok()) else { continue };
+                if sigue() {
+                    let _ = app.emit("depurar", m);
+                }
+            }
+            if sigue() {
+                let _ = app.emit("depurar", json!({ "fin": true }));
+            }
+        });
+    }
     *actual = Some(hijo);
     Ok(())
+}
+
+/// Seguir, dar un paso, pausar o consultar un dato en la aplicación que se depura.
+#[tauri::command]
+fn depurar_orden(depurada: State<'_, Depurada>, orden: String, texto: String) -> Result<(), String> {
+    let mut entrada = depurada.entrada.lock().unwrap();
+    let e = entrada.as_mut().ok_or("La aplicación no se está depurando.")?;
+    writeln!(e, "{}", json!({ "orden": orden, "texto": texto }))
+        .and_then(|_| e.flush())
+        .map_err(|_| "La aplicación ya se ha cerrado.".to_string())
 }
 
 #[tauri::command]
@@ -207,6 +249,7 @@ async fn exportar(
     archivo: String,
     plataforma: String,
     proyecto: Value,
+    instalador: bool,
 ) -> Result<Value, String> {
     if archivo.is_empty() || !archivo.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err("El nombre del ejecutable no es válido.".into());
@@ -215,7 +258,7 @@ async fn exportar(
     let destino = Path::new(&carpeta).join(format!("{archivo}-{plataforma}"));
     std::fs::create_dir_all(&destino).map_err(|e| format!("No se pudo crear la carpeta: {e}"))?;
     let windows = plataforma == "windows";
-    let ejecutable = destino.join(if windows { format!("{archivo}.exe") } else { archivo });
+    let ejecutable = destino.join(if windows { format!("{archivo}.exe") } else { archivo.clone() });
     let mut bytes = vcarf_proyecto::empaquetar(&motor, &proyecto, &ejecutable)
         .map_err(|e| format!("No se pudo generar el ejecutable: {e}"))?;
     if windows {
@@ -226,7 +269,17 @@ async fn exportar(
     // Las licencias de los componentes obligan a repartirlas con la aplicación.
     std::fs::copy(recurso(&app, "terceros-motor.txt")?, destino.join("LICENCIAS-DE-TERCEROS.txt"))
         .map_err(|e| format!("No se pudieron copiar las licencias: {e}"))?;
-    Ok(json!({ "ejecutable": ejecutable.to_string_lossy(), "bytes": bytes }))
+    if !instalador {
+        return Ok(json!({ "ejecutable": ejecutable.to_string_lossy(), "bytes": bytes }));
+    }
+    let base = windows.then(|| motor.parent().and_then(Path::parent).unwrap_or(Path::new("")).join("instalador.exe"));
+    let paquete = vcarf_proyecto::instaladores::crear(base.as_deref(), &destino, Path::new(&carpeta), &archivo, &proyecto)
+        .map_err(|e| format!("No se pudo crear el instalador: {e}"))?;
+    let pesa = std::fs::metadata(&paquete).map(|m| m.len()).unwrap_or_default();
+    Ok(json!({
+        "ejecutable": ejecutable.to_string_lossy(), "bytes": bytes,
+        "instalador": { "ruta": paquete.to_string_lossy(), "bytes": pesa },
+    }))
 }
 
 fn main() {
@@ -241,6 +294,7 @@ fn main() {
         .manage(actualizar::Descargada::default())
         .manage(Abierta::default())
         .manage(EnPrueba::default())
+        .manage(Depurada::default())
         .manage(ia::Claves::default())
         .invoke_handler(tauri::generate_handler![
             elegir_proyecto,
@@ -253,6 +307,7 @@ fn main() {
             conectar,
             desconectar,
             ejecutar,
+            depurar_orden,
             prueba_activa,
             prueba_detener,
             exportar,
@@ -277,6 +332,13 @@ fn main() {
             vcarf_puente::ordenes::datos_insertar,
             vcarf_puente::ordenes::datos_actualizar,
             vcarf_puente::ordenes::datos_eliminar,
+            vcarf_puente::ordenes::datos_calcular,
+            vcarf_puente::ordenes::datos_iniciar,
+            vcarf_puente::ordenes::datos_terminar,
+            vcarf_puente::respaldos::respaldo_crear,
+            vcarf_puente::respaldos::respaldo_elegir,
+            vcarf_puente::respaldos::respaldo_restaurar,
+            vcarf_puente::respaldos::archivo_elegir,
             vcarf_puente::informes::informe_guardar,
             vcarf_puente::informes::informe_imprimir,
             vcarf_puente::ordenes::tabla_crear,

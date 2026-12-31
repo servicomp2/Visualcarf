@@ -11,7 +11,10 @@ license = "Apache-2.0"
 editpe = { version = "0.2.4", optional = true, default-features = false, features = ["images"] }
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 base64 = { version = "0.22", optional = true }
+# Instaladores de las aplicaciones.
+flate2 = { version = "1", optional = true }
+tar = { version = "0.4", optional = true, default-features = false }
 serde_json = "1"
 
 [features]
-iconos = ["dep:editpe", "dep:image", "dep:base64"]
+iconos = ["dep:editpe", "dep:image", "dep:base64", "dep:flate2", "dep:tar"]

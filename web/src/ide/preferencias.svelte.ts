@@ -7,6 +7,8 @@ const INICIALES = {
   cuadricula: 8,
   mostrarCuadricula: true,
   ajustar: true,
+  /** Líneas que alinean los controles al arrastrarlos. */
+  guias: true,
   /** Minutos entre guardados automáticos; 0, desactivado. */
   autoguardar: 0,
   orden: 'categorias' as 'categorias' | 'alfabetico',

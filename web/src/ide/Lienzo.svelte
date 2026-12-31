@@ -239,7 +239,7 @@
     const o = (id: string, texto: string, icono: string | undefined, atajo: string | undefined, activo = true): Opcion => ({ id, texto, icono, atajo, activo })
     return [
       o('cortar', 'Cortar', 'cortar', 'Ctrl+X', hay), o('copiar', 'Copiar', 'copiar', 'Ctrl+C', hay), o('pegar', 'Pegar', 'pegar', 'Ctrl+V', ide.hayCopiados), o('eliminar', 'Eliminar', 'eliminar', 'Supr', hay),
-      o('s1', '-', undefined, undefined), o('frente', 'Traer al frente', 'al_frente', undefined, hay), o('fondo', 'Enviar al fondo', 'al_fondo', undefined, hay),
+      o('s1', '-', undefined, undefined), o('frente', 'Traer al frente', 'al_frente', undefined, hay), o('fondo', 'Enviar al fondo', 'al_fondo', undefined, hay), o('propio', 'Guardar como control propio…', 'estrella', undefined, hay),
       o('s2', '-', undefined, undefined), o('eventos', 'Eventos', 'eventos', undefined), o('propiedades', 'Propiedades', 'propiedades', 'F4'),
     ]
   })
@@ -250,7 +250,7 @@
     }
     const que: Record<string, () => unknown> = {
       cortar: () => (ide.copiar(), ide.eliminarElegidos()), copiar: () => ide.copiar(), pegar: () => ide.pegar(), eliminar: () => ide.eliminarElegidos(),
-      frente: () => ide.apilar('frente'), fondo: () => ide.apilar('fondo'), eventos: () => ver('eventos'), propiedades: () => ver('propiedades'),
+      frente: () => ide.apilar('frente'), fondo: () => ide.apilar('fondo'), propio: () => (ide.guardandoPlantilla = true), eventos: () => ver('eventos'), propiedades: () => ver('propiedades'),
     }
     que[o.id]?.()
   }

@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Prueba de datos y lógica avanzada: líneas de detalle, tabla editable, otras tablas, transacciones, procedimientos,
+variables de la aplicación, usuarios, copias de seguridad, controles nuevos, depurador e instaladores.
+
+Uso: xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_datos.py [carpeta para las capturas]
+VCARF_PARTE=app usa una aplicación de facturas; VCARF_PARTE=controles, los controles nuevos; VCARF_PARTE=ide, el IDE.
+VCARF_MOTOR y VCARF_IDE indican otros ejecutables; tienen que ser los de desarrollo, que guardan sin preguntar.
+"""
+import json, os, shutil, sqlite3, subprocess, sys, time
+from pathlib import Path
+from e2e import RAIZ, TMP, CTRL, Navegador
+from e2e_controles import MOTOR, c, poner, texto
+from e2e_logica import nota, si
+
+TODAS = {"unir": "todas", "lista": []}
+donde = lambda campo, operador, valor="": {"unir": "todas", "lista": [{"control": campo, "operador": operador, "valor": valor}]}
+asigna = lambda **k: [{"nombre": n, "valor": v} for n, v in k.items()]
+llamar = lambda id, control="", **k: {"tipo": "llamar", "procedimiento": id, "datos": asigna(**k), "control": control}
+
+
+def base():
+    con = sqlite3.connect(TMP / "datos.db")
+    con.executescript("""
+        CREATE TABLE productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, precio REAL, existencia INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO productos (nombre, precio, existencia) VALUES ('Pan', 2.5, 10), ('Queso', 10, 3), ('Vino', 20.25, 0);
+        CREATE TABLE facturas (id INTEGER PRIMARY KEY, cliente TEXT NOT NULL, total REAL);
+        CREATE TABLE lineas (id INTEGER PRIMARY KEY, factura INTEGER NOT NULL REFERENCES facturas(id), producto INTEGER NOT NULL REFERENCES productos(id), cantidad REAL, precio REAL, importe REAL);
+        CREATE TABLE zonas (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, dentro INTEGER REFERENCES zonas(id));
+        INSERT INTO zonas (nombre, dentro) VALUES ('Norte', NULL), ('Puerto', 1), ('Sur', NULL);
+    """)
+    con.close()
+
+
+def filas(sql):
+    con = sqlite3.connect(TMP / "datos.db")
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+
+def hay(sql, esperado, seg=8):
+    """Espera a que la base tenga lo que se acaba de guardar."""
+    fin = time.time() + seg
+    while (v := filas(sql)) != esperado:
+        assert time.time() < fin, f"{sql}: {v} en lugar de {esperado}"
+        time.sleep(0.05)
+
+
+def proyecto(formularios, inicio, **k):
+    return {"formato": 1, "id": "e2e-datos", "nombre": "Facturas", "version": "1.2.0", "tema": {"acento": "#005961", "modo": "claro"}, "conexion": {"motor": "sqlite", "archivo": "datos.db"},
+            "inicio": inicio, "formularios": formularios, **k}
+
+
+def formulario(id, titulo, controles, tabla=None, **k):
+    return {"id": id, "nombre": id, "titulo": titulo, "ancho": 760, "alto": 520, "enMenu": True, "tabla": tabla, "controles": controles, **k}
+
+
+def facturas():
+    boton = lambda id, x, y, *acciones, **k: c(id, "boton", x, y, 130, 32, texto=id, clic=list(acciones), **k)
+    columnas = [
+        {"campo": "producto", "titulo": "Producto", "relacion": {"tabla": "productos", "mostrar": "nombre"}, "ancho": 180},
+        {"campo": "cantidad", "titulo": "Cantidad", "inicial": "1"},
+        {"campo": "precio", "titulo": "Precio", "copiar": {"columna": "producto", "campo": "precio"}},
+        {"campo": "importe", "titulo": "Importe", "formula": "={cantidad} * {precio}"},
+    ]
+    ficha = formulario("frmFactura", "Factura", [
+        c("txtCliente", "texto", 20, 20, 240, campo="cliente", obligatorio=True),
+        c("numTotal", "numero", 280, 20, 120, campo="total", calculo="=REDONDEAR(SUMA({tblLineas.importe}) * (1 + {$iva} / 100); 2)"),
+        c("tblLineas", "rejilla", 20, 70, 700, 220, tabla="lineas", enlace="factura", editable=True, buscador=False, columnas=columnas),
+        boton("Guardar", 20, 310, {"tipo": "guardar"}), boton("Nueva", 160, 310, {"tipo": "nuevo"}), boton("Borrar", 300, 310, {"tipo": "eliminar"}),
+        # Todo o nada: descuenta lo vendido; si algo queda en negativo, se deshace entero.
+        boton("Descontar", 440, 310, {"tipo": "transaccion", "acciones": [
+            {"tipo": "por_cada", "tabla": "lineas", "filtro": donde("factura", "igual", "1"), "acciones": [
+                {"tipo": "cambiar_registros", "tabla": "productos", "filtro": donde("id", "igual", "{lineas.producto}"), "valores": asigna(existencia="={productos.existencia} - {lineas.cantidad}")}]},
+            {"tipo": "buscar", "tabla": "productos", "filtro": donde("existencia", "menor", "0"), "entonces": [poner("@malo", "{productos.nombre}"), {"tipo": "abrir", "formulario": "no-existe"}], "sino": []},
+            poner("lblEstado", "descontado")], "error": [poner("lblEstado", "sin existencias de {malo}")]}),
+        boton("Contar", 580, 310, {"tipo": "cuenta", "tabla": "lineas", "filtro": TODAS, "calculo": "sumar", "campo": "importe", "control": "@s"}, llamar("p-iva", "@con", base="{s}"), poner("lblEstado", "{s} y {con}")),
+        boton("Alta", 20, 360, {"tipo": "crear_registro", "tabla": "productos", "valores": asigna(nombre="Té", precio="={$iva} / 4", existencia="5"), "control": "@$ultimo"}, poner("lblEstado", "n.º {$ultimo}")),
+        boton("Detalle", 160, 360, {"tipo": "abrir", "formulario": "frmProducto", "clave": "2", "datos": asigna(lblNota="desde {txtCliente}")}),
+        boton("Limpiar", 300, 360, {"tipo": "borrar_registros", "tabla": "productos", "filtro": donde("nombre", "igual", "Té")}, poner("lblEstado", "quitados {afectados}")),
+        boton("Fallar", 440, 360, {"tipo": "transaccion", "acciones": [{"tipo": "borrar_registros", "tabla": "facturas", "filtro": TODAS}], "error": [nota("No se puede", "error")]}),
+        boton("Respaldar", 580, 360, {"tipo": "respaldar"}), boton("Restaurar", 580, 400, {"tipo": "restaurar"}),
+        boton("Usuarios", 20, 400, {"tipo": "usuarios"}), boton("Sesion", 160, 400, {"tipo": "cerrar_sesion"}),
+        c("lblEstado", "etiqueta", 20, 450, 500, texto="—"),
+    ], "facturas")
+    producto = formulario("frmProducto", "Producto", [c("txtNombre", "texto", 20, 20, campo="nombre"), c("lblNota", "etiqueta", 20, 60, 300, texto=""), c("btnListo", "boton", 20, 100, texto="Listo", clic=[{"tipo": "guardar"}, {"tipo": "cerrar"}])], "productos",
+                          enMenu=False, ventana={"borde": "fija", "minimizar": False, "maximizar": False, "estado": "normal", "siempreEncima": False, "rotulo": "ambos", "apertura": "dentro", "modal": True}, alCerrarse=[poner("@$cerrado", "sí")])
+    return proyecto([ficha, producto], "frmFactura",
+                    variables=[{"nombre": "iva", "inicial": "16"}, {"nombre": "ultimo", "inicial": ""}, {"nombre": "cerrado", "inicial": "no"}],
+                    procedimientos=[{"id": "p-iva", "nombre": "ConIva", "parametros": ["base"], "acciones": [{"tipo": "devolver", "valor": "=REDONDEAR({base} * (1 + {$iva} / 100); 2)"}]}],
+                    roles=[{"id": "caja", "nombre": "Caja", "formularios": {"frmFactura": ["ver", "crear"], "frmProducto": []}, "informes": {}}])
+
+
+def celda(n, fila, columna):
+    return f"[data-nombre=tblLineas] tbody tr:nth-child({fila}) [data-columna={columna}] input"
+
+
+def boton(n, t):
+    n.clic("[data-nombre] button", t)
+
+
+def etiqueta(n, t, valor, selector="input"):
+    """Escribe en el campo de una etiqueta de los formularios propios del motor."""
+    n.js("document.querySelectorAll('[data-e2e]').forEach(e => e.removeAttribute('data-e2e'))")
+    n.cumple(f"const l = [...document.querySelectorAll('label')].find(l => l.firstChild.textContent.trim() === '{t}'); l?.querySelector('{selector}')?.setAttribute('data-e2e', '1'); return !!l", f"el campo {t}")
+    if selector == "select":
+        n.elige("[data-e2e]", valor)
+    else:
+        n.escribe("[data-e2e]", valor)
+
+
+def usar_app(n):
+    # La primera vez se crea quien administra.
+    for t, v in (("Usuario", "jefa"), ("Nombre", "Marta"), ("Contraseña", "secreta1"), ("Repite la contraseña", "secreta1")):
+        etiqueta(n, t, v)
+    n.captura("d1-primero")
+    n.clic("button", "Crear y entrar")
+    n.espera("[data-nombre=txtCliente] input")
+
+    n.escribe("[data-nombre=txtCliente] input", "Ana")
+    # Primera línea: al elegir el producto llega su precio y se calcula el importe.
+    n.clic("[data-nombre=tblLineas] button", "Agregar fila")
+    n.escribe(celda(n, 1, "producto"), "Que")
+    n.clic(".opciones-combo [role=option]", "Queso")
+    n.cumple(f"return document.querySelector(`{celda(n, 1, 'precio')}`).value === '10'", "el precio viene del producto")
+    n.escribe(celda(n, 1, "cantidad"), "2")
+    n.cumple(f"return document.querySelector(`{celda(n, 1, 'importe')}`).value.startsWith('20')", "el importe se calcula")
+    n.cumple("return document.querySelector('[data-nombre=numTotal] input').value.replace(',', '.') === '23.2'", "el total suma las líneas con el IVA")
+    n.clic("[data-nombre=tblLineas] button", "Agregar fila")
+    n.escribe(celda(n, 2, "producto"), "Pan")
+    n.clic(".opciones-combo [role=option]", "Pan")
+    n.cumple("return document.querySelector('[data-nombre=numTotal] input').value.replace(',', '.') === '26.1'", "el total sigue a las líneas")
+    n.captura("d2-factura")
+    boton(n, "Guardar")
+    n.espera(".nota .exito span")
+    hay("SELECT cliente, total FROM facturas", [("Ana", 26.1)])
+    hay("SELECT factura, producto, cantidad, precio, importe FROM lineas", [(1, 2, 2, 10, 20), (1, 1, 1, 2.5, 2.5)])
+
+    # Los ceros intermedios no se pierden al teclear.
+    n.escribe(celda(n, 1, "precio"), "10,05")
+    n.escribe(celda(n, 1, "precio"), "10")
+    # Cambiar una línea y quitar otra se guarda con la factura.
+    n.escribe(celda(n, 1, "cantidad"), "3")
+    n.clic("[data-nombre=tblLineas] tbody tr:nth-child(2) .accion button")
+    boton(n, "Guardar")
+    n.cumple("return document.querySelector('[data-nombre=numTotal] input').value.replace(',', '.') === '34.8'", "el total baja y sube")
+    hay("SELECT cantidad, importe FROM lineas", [(3, 30)])
+
+    boton(n, "Descontar")
+    texto(n, "lblEstado", "descontado")
+    assert filas("SELECT existencia FROM productos WHERE id = 2") == [(0,)]
+    boton(n, "Descontar")
+    texto(n, "lblEstado", "sin existencias de Queso")
+    assert filas("SELECT existencia FROM productos WHERE id = 2") == [(0,)], "la transacción no se deshizo"
+    boton(n, "Contar")
+    texto(n, "lblEstado", "30 y 34.8")
+    boton(n, "Alta")
+    texto(n, "lblEstado", "n.º 4")
+    assert filas("SELECT nombre, precio, existencia FROM productos WHERE id = 4") == [("Té", 4, 5)]
+    boton(n, "Fallar")
+    n.espera(".nota .error span", "No se puede")
+    assert len(filas("SELECT 1 FROM facturas")) == 1
+
+    # Otro formulario, con su registro y un dato.
+    boton(n, "Detalle")
+    n.espera("[data-nombre=lblNota]")
+    texto(n, "lblNota", "desde Ana")
+    n.cumple("return document.querySelector('[data-nombre=txtNombre] input').value === 'Queso'", "abre el registro pedido")
+    n.escribe("[data-nombre=txtNombre] input", "Queso duro")
+    boton(n, "Listo")
+    n.espera("[data-nombre=txtCliente] input")
+    hay("SELECT nombre FROM productos WHERE id = 2", [("Queso duro",)])
+
+    # La copia devuelve lo que se borre después.
+    boton(n, "Respaldar")
+    n.cumple("return [...document.querySelectorAll('.nota .exito')].some(e => e.textContent.includes('Copia guardada'))", "avisa de la copia")
+    copias = list(Path(os.environ["VCARF_GUARDAR_EN"]).iterdir())
+    assert len(copias) == 1 and copias[0].stat().st_size > 100, copias
+    boton(n, "Limpiar")
+    texto(n, "lblEstado", "quitados 1")
+    boton(n, "Restaurar")
+    n.captura("d3-restaurar")
+    n.clic(".dialogo button.peligro, .dialogo .botones .principal")
+    n.cumple("return [...document.querySelectorAll('.nota .exito')].some(e => e.textContent.includes('Copia restaurada'))", "avisa al restaurar")
+    hay("SELECT COUNT(*) FROM productos", [(4,)])
+
+    # Un usuario con menos permisos.
+    n.espera("[data-nombre] button", "Usuarios")
+    boton(n, "Usuarios")
+    n.clic("button", "Usuario nuevo")
+    etiqueta(n, "Usuario", "luis")
+    etiqueta(n, "Contraseña", "secreta2")
+    etiqueta(n, "Rol", "caja", "select")
+    n.captura("d4-usuario")
+    n.clic(".botones button", "Guardar")
+    n.espera("td", "luis")
+    n.captura("d5-usuarios")
+    n.clic(".dialogo header button")
+    boton(n, "Sesion")
+    etiqueta(n, "Usuario", "luis")
+    etiqueta(n, "Contraseña", "mala")
+    n.clic("button", "Entrar")
+    n.espera("[role=alert]")
+    etiqueta(n, "Contraseña", "secreta2")
+    n.clic("button", "Entrar")
+    n.espera("[data-nombre=txtCliente] input")
+    boton(n, "Detalle")
+    n.espera(".dialogo p, .nota .error span, .nota .aviso span")
+    n.captura("d6-sin-permiso")
+    assert not n.busca("[data-nombre=lblNota]"), "el rol no puede ver ese formulario"
+    claves = [f[0] for f in filas("SELECT name FROM sqlite_master WHERE name LIKE '%usuarios%' AND type = 'table'")]
+    guardada = str(filas(f"SELECT * FROM {claves[0]}"))
+    assert "secreta" not in guardada and "$argon2" in guardada, guardada
+
+
+def ejecutar(p, usar, nombre):
+    ruta = TMP / f"{nombre}.vcarf"
+    ruta.write_text(json.dumps(p))
+    n = Navegador(MOTOR, ["--proyecto", str(ruta)])
+    try:
+        usar(n)
+    except BaseException:
+        n.captura(f"fallo-{nombre}")
+        raise
+    finally:
+        n.cerrar()
+
+
+def nuevos():
+    ver = lambda t: [poner("lblVe", t)]
+    controles = [
+        c("arbZonas", "arbol", 20, 20, 200, 160, tabla="zonas", mostrar="nombre", padre="dentro", elegirFila=ver("árbol {arbZonas.nombre}")),
+        c("visProductos", "vista_lista", 240, 20, 240, 160, tabla="productos", mostrar="nombre", detalle="precio", modo="tarjetas", icono="caja", filtro=donde("precio", "mayor", "3"), elegirFila=ver("lista {visProductos.nombre}")),
+        c("casColores", "casillas", 500, 20, 160, 100, opciones=["Rojo", "Verde", "Azul"], cambio=ver("casillas {casColores}")),
+        c("cmbCiudad", "combo", 500, 130, 160, opciones=["Caracas", "Mérida"], cambio=ver("combo {cmbCiudad}")),
+        c("txtRico", "texto_rico", 20, 200, 300, 140, cambio=ver("rico {txtRico}")),
+        c("arcFoto", "archivo", 340, 200, 300, tipos=["png"], cambio=ver("archivo")),
+        c("webPagina", "web", 340, 250, 300, 100, direccion=""),
+        c("divPartes", "divisor", 20, 360, 460, 100, vertical=True, division=200),
+        c("btnIzq", "boton", 30, 370, 100, 32, "iad", texto="Izq", dentro={"id": "divPartes", "pagina": 0}),
+        c("btnDer", "boton", 240, 370, 100, texto="Der", dentro={"id": "divPartes", "pagina": 1}, ratonEntrar=ver("ratón")),
+        c("txtTecla", "texto", 500, 370, 160, tecla=ver("tecla {tecla}")),
+        c("lblVe", "etiqueta", 20, 480, 500, texto="—"),
+    ]
+    return proyecto([formulario("frm", "Controles", controles)], "frm")
+
+
+def usar_nuevos(n):
+    n.espera("[data-nombre=arbZonas] [role=treeitem]")
+    assert n.js("return [...document.querySelectorAll('[data-nombre=arbZonas] [role=treeitem]')].map(e => [e.textContent.trim(), e.ariaLevel])") == [["Norte", "1"], ["Puerto", "2"], ["Sur", "1"]]
+    n.captura("d7-controles")
+    n.clic("[data-nombre=arbZonas] [role=treeitem]:nth-child(2)")
+    texto(n, "lblVe", "árbol Puerto")
+    n.clic("[data-nombre=arbZonas] [role=treeitem]:nth-child(1) button")
+    n.cumple("return document.querySelectorAll('[data-nombre=arbZonas] [role=treeitem]').length === 2", "la rama se pliega")
+    n.clic("[data-nombre=visProductos] [role=option] b", "Vino")
+    texto(n, "lblVe", "lista Vino")
+    assert n.js("return document.querySelectorAll('[data-nombre=visProductos] [role=option]').length") == 2
+    n.clic("[data-nombre=casColores] label:nth-of-type(3)")
+    n.clic("[data-nombre=casColores] label:nth-of-type(1)")
+    texto(n, "lblVe", "casillas Rojo; Azul")
+    n.escribe("[data-nombre=cmbCiudad] input", "mer")
+    n.clic(".opciones-combo [role=option]", "Mérida")
+    texto(n, "lblVe", "combo Mérida")
+    n.clic("[data-nombre=txtRico] [role=textbox]")
+    n.js("document.execCommand('insertText', false, 'Hola'); document.execCommand('selectAll')")
+    n.clic("[data-nombre=txtRico] [role=toolbar] button:nth-child(1)")
+    n.cumple("return !!document.querySelector('[data-nombre=txtRico] [role=textbox] :is(b, strong)')", "la negrita se aplica")
+    texto(n, "lblVe", "rico <b>Hola</b>")
+    # El divisor se mueve también con el teclado.
+    ancho = "return document.querySelector('[data-nombre=btnIzq]').getBoundingClientRect().width"
+    antes = n.js(ancho)
+    n.js("const b = document.querySelector('[data-nombre=divPartes] .barra-divisor'); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}))")
+    n.cumple(f"{ancho} > {antes}", "el contenido sigue al divisor")
+    n.escribe("[data-nombre=txtTecla] input", "a")
+    texto(n, "lblVe", "tecla a")
+    x, y = n.centro(n.espera("[data-nombre=btnDer] button"))
+    n.raton([{"type": "pointerMove", "duration": 0, "x": 5, "y": 5}, {"type": "pointerMove", "duration": 40, "x": x, "y": y}])
+    texto(n, "lblVe", "ratón")
+    x, y = n.centro(n.espera("[data-nombre=divPartes] .barra-divisor"))
+    n.arrastra([x, y], [x + 60, y])
+    n.cumple(f"{ancho} > {antes} + 50", "el divisor se arrastra")
+    n.captura("d8-divisor")
+
+
+if __name__ == "__main__":
+    os.environ["VCARF_GUARDAR_EN"] = str(TMP / "salida")
+    (TMP / "salida").mkdir()
+    parte = os.environ.get("VCARF_PARTE")
+    try:
+        if parte in (None, "app"):
+            base()
+            ejecutar(facturas(), usar_app, "facturas")
+            print("Facturas con líneas, transacciones, procedimientos, usuarios y copias: correcto")
+        if parte in (None, "controles"):
+            (TMP / "datos.db").unlink(missing_ok=True)
+            base()
+            ejecutar(nuevos(), usar_nuevos, "controles")
+            print("Controles nuevos: correcto")
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)

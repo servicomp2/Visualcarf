@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
@@ -18,6 +19,10 @@
   import Asistente from './Asistente.svelte'
   import Configuracion, { type Seccion } from './Configuracion.svelte'
   import EditorMenu from './EditorMenu.svelte'
+  import Depuracion from './Depuracion.svelte'
+  import { depuracion } from './depuracion.svelte'
+  import EditorProcedimiento from './EditorProcedimiento.svelte'
+  import GuardarPlantilla from './GuardarPlantilla.svelte'
   import EditorTabla from './EditorTabla.svelte'
   import { ide, type Alinear, type Arrastre, type Vista } from './estado.svelte'
   import Explorador from './Explorador.svelte'
@@ -45,6 +50,22 @@
   const ventana = getCurrentWindow()
   actualizar.iniciar()
   seguirPreferencias()
+  depuracion.iniciar()
+
+  // Al pararse la aplicación, se enseña la acción en la que está.
+  $effect(() => {
+    const s = depuracion.donde
+    if (!s) return
+    untrack(async () => {
+      ide.mostrar(s.procedimiento ? { que: 'procedimiento', id: s.procedimiento } : { que: 'formulario', id: s.formulario! })
+      if (s.control) ide.seleccion = [s.control]
+      pref.propiedades = true
+      ide.pestanaPropiedades = 'eventos'
+      ventana.setFocus().catch(() => {})
+      await tick()
+      document.querySelector('.accion.aqui')?.scrollIntoView({ block: 'center' })
+    })
+  })
 
   $effect(() => {
     ventana.setTitle(p ? `${ide.sucio ? '• ' : ''}${p.nombre} - VisualCarf` : 'VisualCarf').catch(() => {})
@@ -82,7 +103,7 @@
       ocupado = false
     }
   }
-  const ejecutar = () => unaVez(() => ide.ejecutar())
+  const ejecutar = () => (depuracion.parada ? depuracion.pedir('seguir') : ide.probando && depuracion.activa ? ventana.setFocus() : unaVez(() => ide.ejecutar()))
   const generar = () => unaVez(async () => {
     if (await ide.preparar()) dialogo = 'generar'
   })
@@ -125,7 +146,7 @@
     while (n < Math.min(f.ancho, f.alto) - 48 && f.controles.some((c) => Math.abs(c.x - n) < 8 && Math.abs(c.y - n) < 8)) n += 16
     ide.soltar(dato, n, n)
   }
-  const rotulo = (d: Arrastre) => (d.que === 'control' ? PIEZAS.flatMap((g) => g.piezas).find((q) => q.id === d.pieza)!.nombre : d.que === 'tabla' ? d.tabla : d.que === 'elemento' ? piezaInforme(d.pieza)!.nombre : d.que === 'cita' ? d.cita : d.que === 'dato' ? (d.relacion ?? d.campo) : d.campo)
+  const rotulo = (d: Arrastre) => (d.que === 'control' ? PIEZAS.flatMap((g) => g.piezas).find((q) => q.id === d.pieza)!.nombre : d.que === 'tabla' ? d.tabla : d.que === 'plantilla' ? (p?.plantillas?.find((q) => q.id === d.id)?.nombre ?? '') : d.que === 'elemento' ? piezaInforme(d.pieza)!.nombre : d.que === 'cita' ? d.cita : d.que === 'dato' ? (d.relacion ?? d.campo) : d.campo)
 
   const ALINEAR: [Alinear, string, string][] = [
     ['izquierda', 'Alinear a la izquierda', 'alinear_izquierda'], ['centro_h', 'Centrar en horizontal', 'centrar_h'], ['derecha', 'Alinear a la derecha', 'alinear_derecha'],
@@ -149,6 +170,7 @@
     return {
       formulario: { texto: 'Formulario nuevo', icono: 'formulario', atajo: 'Ctrl+N', hacer: () => ide.nuevoFormulario() },
       informe: { texto: 'Informe nuevo', icono: 'reporte', hacer: () => (ide.creandoInforme = {}) },
+      procedimiento: { texto: 'Procedimiento nuevo', icono: 'procedimiento', hacer: () => ide.nuevoProcedimiento() },
       tabla: { texto: 'Tabla nueva', icono: 'tabla', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'tabla_nueva' }) },
       guardar: { texto: 'Guardar', icono: 'guardar', atajo: 'Ctrl+S', activo: ide.sucio, hacer: guardar },
       cerrar: { texto: 'Cerrar proyecto', icono: 'inicio', hacer: () => ide.cerrar() },
@@ -167,12 +189,21 @@
       errores: { texto: 'Lista de errores', marcado: errores, hacer: () => (errores = !errores) },
       asistente: { texto: 'Asistente', icono: 'asistente', marcado: asistente, hacer: () => (asistente = !asistente) },
       cuadricula: { texto: 'Cuadrícula', icono: 'cuadricula', marcado: pref.mostrarCuadricula, hacer: () => (pref.mostrarCuadricula = !pref.mostrarCuadricula) },
+      guias: { texto: 'Guías de alineación', marcado: pref.guias, hacer: () => (pref.guias = !pref.guias) },
+      propio: { texto: 'Guardar como control propio…', icono: 'estrella', activo: !!ide.formulario && uno, hacer: () => (ide.guardandoPlantilla = true) },
       frente: { texto: 'Traer al frente', icono: 'al_frente', activo: uno, hacer: () => ide.apilar('frente') },
       fondo: { texto: 'Enviar al fondo', icono: 'al_fondo', activo: uno, hacer: () => ide.apilar('fondo') },
       ...Object.fromEntries(ALINEAR.map(([k, texto, icono]) => [`al-${k}`, { texto, icono, activo: n > 1, hacer: () => ide.alinear(k) }])),
       aplicacion: { texto: 'Propiedades de la aplicación', icono: 'propiedades', hacer: () => (configurar = 'aplicacion') },
+      variables: { texto: 'Variables de la aplicación', icono: 'variable', hacer: () => (configurar = 'variables') },
+      usuarios: { texto: 'Usuarios y permisos', icono: 'usuarios', hacer: () => (configurar = 'usuarios') },
       conexion: { texto: 'Conexión con la base de datos', icono: 'base', hacer: () => (configurar = 'conexion') },
-      ejecutar: { texto: 'Ejecutar', icono: 'ejecutar', atajo: 'F5', activo: !ocupado, hacer: ejecutar },
+      ejecutar: { texto: depuracion.parada ? 'Continuar' : 'Ejecutar', icono: 'ejecutar', atajo: 'F5', activo: !ocupado, hacer: ejecutar },
+      sin_depurar: { texto: 'Ejecutar sin depurar', atajo: 'Ctrl+F5', activo: !ocupado, hacer: () => unaVez(() => ide.ejecutar(false)) },
+      pausar: { texto: 'Pausar en la siguiente acción', icono: 'pausa', activo: depuracion.activa && !depuracion.parada, hacer: () => depuracion.pedir('pausar') },
+      paso: { texto: 'Paso a paso', icono: 'paso', atajo: 'F8', activo: !!depuracion.parada, hacer: () => depuracion.pedir('paso') },
+      sobre: { texto: 'Paso sin entrar en procedimientos', icono: 'paso_sobre', atajo: 'Mayús+F8', activo: !!depuracion.parada, hacer: () => depuracion.pedir('sobre') },
+      depuracion: { texto: 'Depuración y salida', icono: 'depurar', marcado: depuracion.abierta, hacer: () => (depuracion.abierta = !depuracion.abierta) },
       detener: { texto: 'Detener', icono: 'detener', atajo: 'Mayús+F5', activo: ide.probando, hacer: () => ide.detener() },
       generar: { texto: 'Generar aplicación', icono: 'generar', activo: !ocupado, hacer: generar },
       configuracion: { texto: 'Configuración', icono: 'ajustes', hacer: () => (configurar = 'entorno') },
@@ -181,12 +212,12 @@
     }
   })
   const MENUS: [string, string[]][] = [
-    ['Archivo', ['formulario', 'informe', 'tabla', '-', 'guardar', 'cerrar', '-', 'salir']],
+    ['Archivo', ['formulario', 'informe', 'procedimiento', 'tabla', '-', 'guardar', 'cerrar', '-', 'salir']],
     ['Editar', ['deshacer', 'rehacer', '-', 'cortar', 'copiar', 'pegar', 'duplicar', 'eliminar', '-', 'todo']],
-    ['Ver', ['herramientas', 'explorador', 'propiedades', 'errores', 'asistente', '-', 'cuadricula']],
-    ['Formato', [...ALINEAR.slice(0, 6).map(([k]) => `al-${k}`), '-', 'al-ancho', 'al-alto', '-', 'al-repartir_h', 'al-repartir_v', '-', 'frente', 'fondo']],
-    ['Proyecto', ['aplicacion', 'conexion', '-', 'generar']],
-    ['Depurar', ['ejecutar', 'detener', '-', 'errores']],
+    ['Ver', ['herramientas', 'explorador', 'propiedades', 'errores', 'depuracion', 'asistente', '-', 'cuadricula', 'guias']],
+    ['Formato', [...ALINEAR.slice(0, 6).map(([k]) => `al-${k}`), '-', 'al-ancho', 'al-alto', '-', 'al-repartir_h', 'al-repartir_v', '-', 'frente', 'fondo', '-', 'propio']],
+    ['Proyecto', ['aplicacion', 'variables', 'usuarios', 'conexion', '-', 'generar']],
+    ['Depurar', ['ejecutar', 'sin_depurar', 'detener', '-', 'pausar', 'paso', 'sobre', '-', 'depuracion', 'errores']],
     ['Herramientas', ['asistente', 'configuracion']],
     ['Ayuda', ['buscar_version', 'acerca']],
   ]
@@ -194,7 +225,7 @@
     id: texto, texto, activo: true,
     hijos: l.map((k, i) => (k === '-' ? { id: `s${i}`, texto: '-', activo: true } : { id: k, activo: true, ...ordenes[k] })),
   })))
-  const BARRA = ['formulario', 'informe', 'tabla', 'guardar', '-', 'cortar', 'copiar', 'pegar', '-', 'deshacer', 'rehacer', '-', '*ejecutar', 'detener', '*generar', '-', ...ALINEAR.map(([k]) => `al-${k}`), '-', 'frente', 'fondo']
+  const BARRA = ['formulario', 'informe', 'tabla', 'guardar', '-', 'cortar', 'copiar', 'pegar', '-', 'deshacer', 'rehacer', '-', '*ejecutar', 'pausar', 'paso', 'sobre', 'detener', '*generar', '-', ...ALINEAR.map(([k]) => `al-${k}`), '-', 'frente', 'fondo']
 
   const avisosProyecto = $derived(errores && p ? revisar(p, ide.tablas) : [])
   /** «frmClientes.btnNuevo: …» lleva a ese control. */
@@ -202,23 +233,26 @@
     const [, form, control] = /^([^.:\s]+)(?:\.([^:\s]+))?/.exec(t) ?? []
     const i = p!.informes?.find((i) => i.nombre === form)
     if (i) return ide.mostrar({ que: 'informe', id: i.id })
+    const q = p!.procedimientos?.find((q) => q.nombre === form)
+    if (q) return ide.mostrar({ que: 'procedimiento', id: q.id })
     const f = p!.formularios.find((f) => f.nombre === form)
     if (!f) return
     ide.mostrar({ que: 'formulario', id: f.id })
     const c = f.controles.find((c) => c.nombre === control)
     if (c) ide.seleccion = [c.id]
   }
-  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'informe' ? (p!.informes?.find((i) => i.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : 'Tabla nueva')
+  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'informe' ? (p!.informes?.find((i) => i.id === v.id)?.nombre ?? '') : v.que === 'procedimiento' ? (p!.procedimientos?.find((q) => q.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : 'Tabla nueva')
   const clave = (v: Vista) => JSON.stringify(v)
 
   function tecla(e: KeyboardEvent) {
     if (e.key === 'F5') e.preventDefault()
-    if (!p || dialogo || configurar || acerca || ide.editandoMenu || ide.creandoInforme) return
+    if (!p || dialogo || configurar || acerca || ide.editandoMenu || ide.creandoInforme || ide.guardandoPlantilla) return
     const hacer = (k: string) => {
       e.preventDefault()
       if (ordenes[k].activo !== false) ordenes[k].hacer()
     }
-    if (e.key === 'F5') return hacer(e.shiftKey ? 'detener' : 'ejecutar')
+    if (e.key === 'F5') return hacer(e.shiftKey ? 'detener' : e.ctrlKey ? 'sin_depurar' : 'ejecutar')
+    if (e.key === 'F8') return hacer(e.shiftKey ? 'sobre' : 'paso')
     if (e.key === 'F4' && !e.altKey) {
       e.preventDefault()
       pref.propiedades = true
@@ -283,7 +317,7 @@
             {#each ide.abiertas as v (clave(v))}
               <div class={['documento', { activo: clave(v) === clave(vista) }]}>
                 <button role="tab" aria-selected={clave(v) === clave(vista)} onclick={() => ide.mostrar(v)} onauxclick={(e) => { if (e.button === 1) ide.cerrarPestana(v) }}>
-                  <Icono nombre={v.que === 'formulario' ? 'formulario' : v.que === 'informe' ? 'reporte' : 'tabla'} medida={14} />{nombreVista(v)}
+                  <Icono nombre={v.que === 'formulario' ? 'formulario' : v.que === 'informe' ? 'reporte' : v.que === 'procedimiento' ? 'procedimiento' : 'tabla'} medida={14} />{nombreVista(v)}
                 </button>
                 <button class="equis" aria-label="Cerrar {nombreVista(v)}" onclick={() => ide.cerrarPestana(v)}><Icono nombre="cerrar" medida={10} /></button>
               </div>
@@ -295,6 +329,8 @@
             {#key ide.formulario.id}<Lienzo bind:this={lienzo} />{/key}
           {:else if ide.informe}
             {#key ide.informe.id}<LienzoInforme bind:this={lienzoInforme} />{/key}
+          {:else if ide.procedimiento}
+            {#key ide.procedimiento.id}<EditorProcedimiento procedimiento={ide.procedimiento} />{/key}
           {:else if vista?.que === 'tabla_nueva'}
             <EditorTabla tabla={null} />
           {:else if tabla}
@@ -309,6 +345,9 @@
             </div>
           {/if}
         </main>
+        {#if depuracion.abierta}
+          <section class="errores depura">{@render panel('Depuración y salida', () => (depuracion.abierta = false))}<Depuracion /></section>
+        {/if}
         {#if errores}
           <section class="errores">
             {@render panel(`Lista de errores (${avisosProyecto.length})`, () => (errores = false))}
@@ -334,7 +373,7 @@
     </div>
 
     <footer class={{ probando: ide.probando }}>
-      <span>{ide.probando ? 'Aplicación en marcha' : ide.sucio ? 'Cambios sin guardar' : 'Listo'}</span>
+      <span>{depuracion.parada ? 'Aplicación en pausa' : ide.probando ? 'Aplicación en marcha' : ide.sucio ? 'Cambios sin guardar' : 'Listo'}</span>
       <button onclick={() => (configurar = 'conexion')}>{p.conexion ? MOTORES[p.conexion.motor].nombre : 'Sin base de datos'}: {ide.conectado ? 'conectado' : 'sin conexión'}</button>
       <span class="hueco"></span>
       {#if ide.informe}
@@ -349,6 +388,7 @@
   {#if ide.arrastre}<div class="fantasma" style="left:{ide.arrastre.x + 12}px;top:{ide.arrastre.y + 12}px">{rotulo(ide.arrastre.dato)}</div>{/if}
 
   {#if ide.creandoInforme}<AsistenteInforme tabla={ide.creandoInforme.tabla} alCerrar={() => (ide.creandoInforme = null)} />{/if}
+  {#if ide.guardandoPlantilla}<GuardarPlantilla alCerrar={() => (ide.guardandoPlantilla = false)} />{/if}
   {#if dialogo === 'generar'}<Generar alCerrar={() => (dialogo = null)} />{/if}
   {#if ide.editandoMenu}
     {const c = $derived(ide.formulario?.controles.find((c) => c.id === ide.editandoMenu))}
@@ -399,6 +439,7 @@
   .nada { height: 100%; display: grid; place-content: center; gap: 16px; text-align: center; }
   .nada div { display: flex; justify-content: center; gap: 8px; }
   .errores { flex: none; display: flex; flex-direction: column; height: 150px; border-top: 1px solid var(--linea); background: var(--superficie); font-size: 13px; }
+  .errores.depura { height: 230px; }
   .errores div { flex: 1; overflow: auto; }
   .errores div button, .errores p { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 10px; border: 0; background: none; text-align: left; }
   .errores div button:hover { background: var(--resalte); }

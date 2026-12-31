@@ -5089,6 +5089,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vcarf-instalador"
+version = "0.0.3"
+dependencies = [
+ "embed-resource",
+ "flate2",
+ "serde_json",
+ "tar",
+ "windows",
+]
+
+[[package]]
 name = "vcarf-motor"
 version = "0.0.3"
 dependencies = [
@@ -5113,8 +5124,10 @@ version = "0.0.3"
 dependencies = [
  "base64 0.22.1",
  "editpe",
+ "flate2",
  "image",
  "serde_json",
+ "tar",
 ]
 
 [[package]]

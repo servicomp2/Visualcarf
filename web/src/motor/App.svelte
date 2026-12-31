@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core'
   import { emit, listen } from '@tauri-apps/api/event'
   import { getCurrentWindow } from '@tauri-apps/api/window'
+  import { numerar } from '../nucleo/acciones'
   import { aplicarTema, claveDe, datos, mensajeError } from '../nucleo/api'
   import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
@@ -77,6 +78,7 @@
       document.title = p.nombre
       aplicarTema(document.documentElement, p.tema)
       depurar = await crearDepurador()
+      if (depurar) numerar(p)
       await abrirGlobales()
       secundaria = await invoke('ventana_inicial')
       if (secundaria) return await entrar(!!p.conexion)
@@ -163,7 +165,7 @@
 
   function abrir(id: string, registro: Fila | null, inicio?: Record<string, string>) {
     const formulario = proyecto!.formularios.find((f) => f.id === id)
-    if (!formulario) return
+    if (!formulario) throw new Error('Ese formulario ya no existe.')
     if (!permisosDe(proyecto!, usuario, id).includes('ver')) return notar('No tienes permiso para ver esta pantalla.', 'error')
     if (ventanaDe(formulario).apertura === 'ventana')
       invoke('ventana_abrir', { formulario: id, registro: $state.snapshot(registro), inicio: inicio ?? null }).catch((e) => notar(mensajeError(e), 'error'))

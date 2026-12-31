@@ -1,5 +1,6 @@
 // Cambios que propone la IA. Se comprueban enteros sobre una copia antes de tocar nada.
 import { EVENTOS_CONTROL, EVENTOS_FORMULARIO, listasDe, ramas, recorrer } from '../nucleo/acciones'
+import { errorDeFormula } from '../nucleo/formula'
 import { DE_APLICACION } from '../nucleo/iconos'
 import { contenedorEn, encajar, redimensionar } from '../nucleo/geometria'
 import { CURSORES, eventosControl } from './filas'
@@ -7,11 +8,11 @@ import { informeDesdeTabla, sumables } from '../nucleo/asistenteInforme'
 import { PAPELES, type Papel } from '../nucleo/reporte'
 import { MODOS } from './informes'
 import { operadoresDeRegla } from './logica'
-import { campoVisible, columnasRejilla, generarPantallas, relacionDe } from '../nucleo/generador'
+import { campoVisible, columnasRejilla, contextoDe, detallesDe, generarPantallas, relacionDe } from '../nucleo/generador'
 import {
   CATALOGO, crearControl, crearFormulario,
   colocar, conContenido, nuevoId, ventanaDe,
-  type Accion, type Aspecto, type Clase, type Columna, type Condiciones, type Control, type ElementoMenu, type Entrada, type FormaGrafico, type Formato, type ModoInforme, type Formulario, type Operacion as Operacion_, type Operador, type Proyecto, type Tabla, type Tipo, type TipoControl, type Ventana,
+  type Accion, type Aspecto, type Clase, type Columna, type Condiciones, type Control, type ElementoMenu, type Entrada, type FormaGrafico, type Formato, type ModoInforme, type Formulario, type Operacion as Operacion_, type Operador, type Procedimiento, type Proyecto, type Tabla, type Tipo, type TipoControl, type Ventana,
 } from '../nucleo/modelo'
 
 interface CampoPlan {
@@ -42,13 +43,17 @@ export interface AccionPlan {
   unir?: Condiciones['unir']
   condiciones?: CondicionPlan[]
   opciones?: string[]
+  /** Campos que se escriben, o datos que se pasan a un formulario o a un procedimiento. */
+  valores?: { nombre: string; valor: string }[]
+  calculo?: 'contar' | 'sumar' | 'promedio' | 'minimo' | 'maximo'
+  campo?: string
 }
 type EventoPlan = (typeof EVENTOS_CONTROL)[number] | (typeof EVENTOS_FORMULARIO)[number]
 
 export type Operacion =
   | { op: 'crear_tabla'; nombre: string; campos: CampoPlan[] }
   | { op: 'agregar_campo'; tabla: string; campo: CampoPlan }
-  | { op: 'generar_pantallas'; tabla: string }
+  | { op: 'generar_pantallas'; tabla: string; detalle: string }
   | { op: 'crear_formulario'; nombre: string; titulo: string; tabla: string; en_menu: boolean; ancho: number; alto: number }
   | {
       op: 'agregar_control'
@@ -71,6 +76,11 @@ export type Operacion =
       mascara: string
       opciones: string[]
       intervalo: number
+      /** Tabla en la que se escribe. */
+      editable: boolean
+      /** Campo que une sus registros con el del formulario. */
+      enlace: string
+      calculo: string
       elementos: { grupo: string; texto: string; icono: string; atajo: string; acciones: AccionPlan[] }[]
       grafico: { forma: FormaGrafico; grupo: string; periodo: '' | 'dia' | 'mes' | 'anio'; calculo: 'contar' | 'sumar' | 'promedio' | 'minimo' | 'maximo'; campo: string }
     }
@@ -81,6 +91,8 @@ export type Operacion =
   | { op: 'poner_acciones'; formulario: string; control: string; evento: EventoPlan; acciones: AccionPlan[] }
   | { op: 'cambiar_validacion'; formulario: string; control: string; obligatorio: boolean; aviso_vacio: string; aviso_invalido: string; reglas: { operador: Operador; valor: string; texto: string }[] }
   | { op: 'crear_informe'; nombre: string; titulo: string; tabla: string; campos: string[]; grupos: { campo: string; periodo: '' | 'dia' | 'mes' | 'anio' }[]; totales: string[]; papel: Papel; horizontal: boolean }
+  | { op: 'crear_procedimiento'; nombre: string; datos: string[]; acciones: AccionPlan[] }
+  | { op: 'crear_variable'; nombre: string; inicial: string }
   | { op: 'cambiar_tema'; acento: string; modo: 'claro' | 'oscuro' | 'sistema' }
 
 /** Las que cambian la base de datos y, por tanto, no se pueden deshacer. */
@@ -90,7 +102,7 @@ export function describir(o: Operacion): string {
   switch (o.op) {
     case 'crear_tabla': return `Crear la tabla «${o.nombre}» con ${o.campos.map((c) => c.nombre + (c.relacion ? ` (de ${c.relacion})` : '')).join(', ')}`
     case 'agregar_campo': return `Añadir el campo «${o.campo.nombre}» a «${o.tabla}»`
-    case 'generar_pantallas': return `Crear el listado y la ficha de «${o.tabla}»`
+    case 'generar_pantallas': return `Crear el listado y la ficha de «${o.tabla}»${o.detalle ? `, con las líneas de «${o.detalle}»` : ''}`
     case 'crear_formulario': return `Crear el formulario «${o.titulo}»`
     case 'agregar_control': return `Poner en «${o.formulario}»: ${CATALOGO[o.tipo]?.nombre ?? o.tipo}${o.texto ? ` «${o.texto}»` : o.campo ? ` para ${o.campo}` : ''}`
     case 'cambiar_control': return `Ajustar «${o.control}» en «${o.formulario}»`
@@ -100,11 +112,14 @@ export function describir(o: Operacion): string {
     case 'poner_acciones': return `${o.acciones.length ? 'Definir' : 'Quitar'} lo que pasa en «${o.control || o.formulario}»: ${NOMBRE_EVENTO[o.evento] ?? o.evento}`
     case 'cambiar_validacion': return `Cambiar cómo se comprueba «${o.control}» en «${o.formulario}»`
     case 'crear_informe': return `Crear el informe «${o.titulo}» de «${o.tabla}» con ${o.campos.join(', ')}${o.grupos.length ? `, agrupado por ${o.grupos.map((g) => g.campo).join(' y ')}` : ''}`
+    case 'crear_procedimiento': return `Crear el procedimiento «${o.nombre}»${o.datos.length ? `, que recibe ${o.datos.join(', ')}` : ''}`
+    case 'crear_variable': return `Crear la variable «${o.nombre}» de la aplicación`
     case 'cambiar_tema': return `Cambiar los colores de la aplicación (${o.acento}, ${o.modo})`
     default: return 'Cambio desconocido'
   }
 }
 
+const NOMBRE = /^[\p{L}_][\p{L}\p{N}_]*$/u
 const igual = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 export function columnaDe(c: CampoPlan, tablas: Tabla[], propia: string): Columna {
@@ -152,7 +167,8 @@ function medida(n: number, minimo: number, que: string): number {
 }
 const NOMBRE_EVENTO: Record<EventoPlan, string> = {
   clic: 'al pulsar', dobleClic: 'al hacer doble clic', cambio: 'al cambiar', entrar: 'al entrar', salir: 'al salir', siVacio: 'si queda vacío', siInvalido: 'si no es válido', siValido: 'si es válido',
-  alAbrirse: 'al abrirse', antesGuardar: 'antes de guardar', alGuardar: 'después de guardar', alError: 'si ocurre un error',
+  tecla: 'al pulsar una tecla', ratonEntrar: 'al entrar el ratón', ratonSalir: 'al salir el ratón', ratonMover: 'al mover el ratón', elegirFila: 'al elegir un registro', alSoltar: 'al soltar algo encima',
+  alAbrirse: 'al abrirse', alCerrarse: 'al cerrarse', antesGuardar: 'antes de guardar', alGuardar: 'después de guardar', alError: 'si ocurre un error',
 }
 const en = <T extends string>(lista: readonly T[], v: string): v is T => (lista as readonly string[]).includes(v)
 
@@ -161,7 +177,8 @@ function acciones(p: Proyecto, f: Formulario, tablas: Tabla[], plan: AccionPlan[
   let i = 0
   const dato = (n: string) => {
     if (!n.startsWith('@')) return control(f, n).id
-    if (!/^@[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}\p{N}_]+)?$/u.test(n)) throw new Error(`«${n}» no es un nombre de variable válido.`)
+    if (!/^@\$?[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}\p{N}_]+)?$/u.test(n)) throw new Error(`«${n}» no es un nombre de variable válido.`)
+    if (n.startsWith('@$') && !p.variables?.some((v) => v.nombre === n.slice(2))) throw new Error(`La variable de la aplicación «${n.slice(2)}» no existe.`)
     return n
   }
   const condiciones = (a: AccionPlan, de: (n: string) => string): Condiciones => ({
@@ -189,10 +206,53 @@ function acciones(p: Proyecto, f: Formulario, tablas: Tabla[], plan: AccionPlan[
     if (b.fin === 'sino') throw new Error('Hay un «sino» repetido.')
     return [a.lista, b.lista]
   }
+  const valores = (a: AccionPlan) => (a.valores ?? []).map((v) => ({ nombre: v.nombre, valor: v.valor }))
+  /** Las acciones que trabajan con los registros de una tabla. */
+  const enTabla = (a: AccionPlan) => {
+    const t = tabla(tablas, a.tabla ?? '')
+    for (const v of a.valores ?? []) existeCampo(t, v.nombre)
+    return { t, filtro: condiciones(a, (n) => existeCampo(t, n).nombre) }
+  }
   function una(a: AccionPlan): Accion {
     const titulo = a.titulo || undefined
     switch (a.tipo) {
-      case 'abrir': return { tipo: a.tipo, formulario: formulario(p, a.formulario).id }
+      case 'abrir': return { tipo: a.tipo, formulario: formulario(p, a.formulario).id, ...(a.valor && { clave: a.valor }), ...(a.valores?.length && { datos: valores(a) }) }
+      case 'crear_registro': {
+        const { t } = enTabla(a)
+        if (!a.valores?.length) throw new Error(`Falta qué se escribe en el registro de «${t.nombre}».`)
+        return { tipo: a.tipo, tabla: t.nombre, valores: valores(a), control: a.control ? dato(a.control) : '' }
+      }
+      case 'cambiar_registros': {
+        const { t, filtro } = enTabla(a)
+        if (!a.valores?.length) throw new Error(`Falta qué se cambia en «${t.nombre}».`)
+        return { tipo: a.tipo, tabla: t.nombre, filtro, valores: valores(a) }
+      }
+      case 'borrar_registros': {
+        const { t, filtro } = enTabla(a)
+        return { tipo: a.tipo, tabla: t.nombre, filtro }
+      }
+      case 'buscar': {
+        const { t, filtro } = enTabla(a)
+        const [entonces, sino] = bloque(true)
+        return { tipo: a.tipo, tabla: t.nombre, filtro, entonces, sino }
+      }
+      case 'cuenta': {
+        const { t, filtro } = enTabla(a)
+        const calculo = a.calculo ?? 'contar'
+        if (calculo !== 'contar') existeCampo(t, a.campo ?? '')
+        return { tipo: a.tipo, tabla: t.nombre, filtro, calculo, campo: calculo === 'contar' ? '' : a.campo!, control: dato(a.control) }
+      }
+      case 'transaccion': {
+        const [hacer, error] = bloque(true)
+        return { tipo: a.tipo, acciones: hacer, error }
+      }
+      case 'llamar': {
+        const q = p.procedimientos?.find((q) => igual(q.nombre, a.formulario))
+        if (!q) throw new Error(`No existe el procedimiento «${a.formulario}».`)
+        for (const v of a.valores ?? []) if (!q.parametros.includes(v.nombre)) throw new Error(`«${q.nombre}» no recibe «${v.nombre}».`)
+        return { tipo: a.tipo, procedimiento: q.id, datos: valores(a), control: a.control ? dato(a.control) : '' }
+      }
+      case 'devolver': return { tipo: a.tipo, valor: a.texto }
       case 'informe': {
         const r = p.informes?.find((r) => igual(r.nombre, a.formulario))
         if (!r) throw new Error(`No existe el informe «${a.formulario}».`)
@@ -242,10 +302,14 @@ function acciones(p: Proyecto, f: Formulario, tablas: Tabla[], plan: AccionPlan[
 function aplanar(lista: Accion[], dato: (id: string) => string, form: (id: string) => string): object[] {
   return lista.flatMap((a) => {
     const c: Record<string, unknown> = { ...a }
-    if ('control' in a) c.control = dato(a.control)
+    delete c.pausa
+    if ('control' in a) c.control = a.control && dato(a.control)
     if ('formulario' in a) c.formulario = form(a.formulario)
     if (a.tipo === 'informe') Object.assign(c, { informe: undefined, modo: undefined, formulario: form(a.informe), valor: a.modo })
-    const deCampos = a.tipo === 'por_cada' || a.tipo === 'informe'
+    if (a.tipo === 'abrir') Object.assign(c, { clave: undefined, datos: undefined, valor: a.clave, valores: a.datos })
+    if (a.tipo === 'llamar') Object.assign(c, { procedimiento: undefined, datos: undefined, formulario: form(a.procedimiento), valores: a.datos })
+    if (a.tipo === 'devolver') Object.assign(c, { valor: undefined, texto: a.valor })
+    const deCampos = 'filtro' in a
     const k = deCampos ? a.filtro : 'condiciones' in a ? a.condiciones : null
     if (k) Object.assign(c, { filtro: undefined, unir: k.unir, condiciones: k.lista.map((q) => ({ dato: deCampos ? q.control : dato(q.control), operador: q.operador, valor: q.valor })) })
     if (a.tipo === 'poner' || a.tipo === 'sumar') Object.assign(c, { valor: undefined, texto: a.valor })
@@ -277,9 +341,12 @@ function existeCampo(t: Tabla, campo: string): Columna {
 /** Aplica al proyecto una operación que no toca la base de datos. */
 export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): void {
   switch (o.op) {
-    case 'generar_pantallas':
-      p.formularios.push(...generarPantallas(p, tabla(tablas, o.tabla), tablas))
+    case 'generar_pantallas': {
+      const detalle = o.detalle ? tabla(tablas, o.detalle) : undefined
+      if (detalle && !detallesDe(tabla(tablas, o.tabla), tablas).includes(detalle)) throw new Error(`«${o.detalle}» no tiene un campo relacionado con «${o.tabla}».`)
+      p.formularios.push(...generarPantallas(p, tabla(tablas, o.tabla), tablas, detalle))
       return
+    }
     case 'crear_formulario': {
       if (!o.nombre.trim()) throw new Error('Falta el nombre de un formulario.')
       if (p.formularios.some((f) => igual(f.nombre, o.nombre))) throw new Error(`Ya existe el formulario «${o.nombre}».`)
@@ -304,8 +371,23 @@ export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): v
         const validos = o.tipo === 'boton' ? ['normal', 'principal', 'peligro'] : ['normal', 'titulo', 'secundario']
         extra.estilo = validos.includes(o.estilo) ? o.estilo : 'normal'
       }
-      const conOpciones = ['lista', 'lista_visible', 'opciones'].includes(o.tipo)
+      const conOpciones = ['lista', 'lista_visible', 'opciones', 'combo', 'casillas'].includes(o.tipo)
       if (o.tipo === 'texto') Object.assign(extra, { formato: o.formato, ...(o.formato === 'mascara' && { mascara: o.mascara || '000' }) })
+      if (o.tipo === 'web') extra.direccion = o.texto
+      if (o.tipo === 'arbol' || o.tipo === 'vista_lista') {
+        if (o.tabla) {
+          const t = tabla(tablas, o.tabla)
+          Object.assign(extra, { tabla: t.nombre, mostrar: campoVisible(t), padre: t.columnas.find((c) => c.referencia === t.nombre)?.nombre, ...(o.abrir && { alAbrir: formulario(p, o.abrir).id }) })
+          if (o.tipo === 'arbol') delete extra.opciones
+        } else if (o.tipo === 'vista_lista') throw new Error('La vista de lista necesita una tabla.')
+        else if (o.opciones.length) extra.opciones = o.opciones
+      }
+      if (o.calculo) {
+        if (!ficha.dato) throw new Error(`«${ficha.nombre}» no puede llevar un cálculo.`)
+        const mal = errorDeFormula(o.calculo)
+        if (mal) throw new Error(mal)
+        extra.calculo = o.calculo
+      }
       if (o.tipo === 'pestanas' && o.opciones.length) extra.paginas = o.opciones
       if (o.tipo === 'temporizador') extra.intervalo = Math.max(10, Math.round(o.intervalo) || 1000)
       if (ficha.dato && o.campo) {
@@ -320,7 +402,11 @@ export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): v
       else if (conOpciones && !extra.relacion && o.tabla) extra.relacion = { tabla: o.tabla, mostrar: campoVisible(tabla(tablas, o.tabla)) }
       if (o.tipo === 'rejilla') {
         const t = tabla(tablas, o.tabla)
-        Object.assign(extra, { tabla: t.nombre, columnas: columnasRejilla(t, tablas), ...(o.abrir && { alAbrir: formulario(p, o.abrir).id }) })
+        Object.assign(extra, { tabla: t.nombre, columnas: columnasRejilla(o.enlace ? { ...t, columnas: t.columnas.filter((c) => c.nombre !== o.enlace) } : t, tablas), ...(o.abrir && { alAbrir: formulario(p, o.abrir).id }), ...(o.editable && { editable: true }) })
+        if (o.enlace) {
+          if (!f.tabla) throw new Error(`«${f.nombre}» no tiene tabla: no hay registro al que unir las líneas.`)
+          extra.enlace = existeCampo(t, o.enlace).nombre
+        }
       }
       if (o.tipo === 'grafico') {
         const t = tabla(tablas, o.tabla)
@@ -429,6 +515,21 @@ export function aplicarAlProyecto(p: Proyecto, tablas: Tabla[], o: Operacion): v
       p.informes = [...(p.informes ?? []), informeDesdeTabla({ nombre: o.nombre, titulo: o.titulo || o.nombre, tabla: t, campos, grupos, totales: o.totales.filter((n) => campos.includes(n)), papel: o.papel, horizontal: o.horizontal, acento: p.tema.acento }, tablas)]
       return
     }
+    case 'crear_variable':
+      if (!NOMBRE.test(o.nombre)) throw new Error(`«${o.nombre}» no es un nombre de variable válido.`)
+      if (p.variables?.some((v) => igual(v.nombre, o.nombre))) throw new Error(`Ya existe la variable «${o.nombre}».`)
+      p.variables = [...(p.variables ?? []), { nombre: o.nombre, inicial: o.inicial }]
+      return
+    case 'crear_procedimiento': {
+      if (!NOMBRE.test(o.nombre)) throw new Error(`«${o.nombre}» no es un nombre de procedimiento válido.`)
+      if (p.procedimientos?.some((q) => igual(q.nombre, o.nombre))) throw new Error(`Ya existe el procedimiento «${o.nombre}».`)
+      for (const d of o.datos) if (!NOMBRE.test(d)) throw new Error(`«${d}» no es un nombre de dato válido.`)
+      const q: Procedimiento = { id: nuevoId(), nombre: o.nombre, parametros: [...new Set(o.datos)], acciones: [] }
+      // Se añade antes de leer sus acciones: puede llamarse a sí mismo.
+      p.procedimientos = [...(p.procedimientos ?? []), q]
+      p.procedimientos.at(-1)!.acciones = acciones(p, contextoDe(q), tablas, o.acciones)
+      return
+    }
     case 'cambiar_tema':
       if (!/^#[0-9a-f]{6}$/i.test(o.acento)) throw new Error(`«${o.acento}» no es un color válido.`)
       p.tema = { acento: o.acento, modo: o.modo }
@@ -463,7 +564,7 @@ export function comprobar(p: Proyecto, tablas: Tabla[], plan: Operacion[]): Proy
 
 /** Lo que se envía a la IA: estructura, nunca registros ni datos de conexión. */
 export function contexto(p: Proyecto, tablas: Tabla[], abierto: string | null) {
-  const nombre = (id: string | undefined) => [...p.formularios, ...(p.informes ?? [])].find((f) => f.id === id)?.nombre ?? ''
+  const nombre = (id: string | undefined) => [...p.formularios, ...(p.informes ?? []), ...(p.procedimientos ?? [])].find((f) => f.id === id)?.nombre ?? ''
   const deControl = (f: Formulario, id: string) => f.controles.find((c) => c.id === id)?.nombre ?? ''
   const lista = (f: Formulario, l: Accion[]) => aplanar(l, (id) => (id.startsWith('@') ? id : deControl(f, id)), nombre)
   /** Lo que pasa en cada evento de un control o del formulario. */
@@ -482,12 +583,16 @@ export function contexto(p: Proyecto, tablas: Tabla[], abierto: string | null) {
       campos: t.columnas.map((c) => ({ nombre: c.nombre, tipo: c.tipo, ...(c.clave && { clave: true }), ...(c.obligatoria && { obligatorio: true }), ...(c.referencia && { relacion: c.referencia }) })),
     })),
     informes: p.informes?.map((i) => ({ nombre: i.nombre, titulo: i.titulo, tabla: i.tabla, grupos: i.grupos.map((g) => g.campo), se_piden: i.parametros.map((q) => q.nombre) })),
+    variables: p.variables?.map((v) => v.nombre),
+    procedimientos: p.procedimientos?.map((q) => ({ nombre: q.nombre, datos: q.parametros, acciones: lista(contextoDe(q), q.acciones) })),
+    con_usuarios: !!p.roles?.length,
     formularios: p.formularios.map((f) => ({
       nombre: f.nombre, titulo: f.titulo, tabla: f.tabla, en_menu: f.enMenu, ancho: f.ancho, alto: f.alto,
       ventana: { borde: ventanaDe(f).borde, minimizar: ventanaDe(f).minimizar, maximizar: ventanaDe(f).maximizar },
       eventos: eventos(f),
       controles: f.controles.map((c) => ({
         nombre: c.nombre, tipo: c.tipo, x: c.x, y: c.y, ancho: c.ancho, alto: c.alto, visible: c.visible, texto: c.texto, campo: c.campo, tabla: c.tabla,
+        editable: c.editable, enlace: c.enlace, calculo: c.calculo, columnas: c.editable ? c.columnas?.map((k) => ({ campo: k.campo, formula: k.formula })) : undefined,
         abre: c.alAbrir && nombre(c.alAbrir),
         dentro_de: c.dentro && deControl(f, c.dentro.id),
         aspecto: c.aspecto, cursor: c.cursor, formato: c.formato === 'libre' ? undefined : c.formato, opciones: c.opciones?.length ? c.opciones : undefined, intervalo: c.intervalo,

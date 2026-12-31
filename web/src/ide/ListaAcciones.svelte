@@ -20,8 +20,10 @@
     /** Hace un cambio sobre una copia de la lista entera. */
     editar: (cambio: (raiz: Accion[]) => void) => void
     alMover: (ruta: Ruta, d: 1 | -1) => void
+    /** Número de la acción en la que está parada la aplicación. */
+    parada?: string
   }
-  let { lista, ruta, prefijo = '', bucles = [], editar, alMover }: Props = $props()
+  let { lista, ruta, prefijo = '', bucles = [], editar, alMover, parada = '' }: Props = $props()
   const p = $derived(ide.proyecto!)
   const f = $derived(ide.contexto)
 
@@ -101,7 +103,7 @@
     {const n = $derived(`${prefijo}${i + 1}`)}
     {const cuerpo = $derived(ramas(a))}
     {const interior = $derived((a.tipo === 'por_cada' || a.tipo === 'buscar') && a.tabla ? [...bucles.filter((t) => t !== a.tabla), a.tabla] : bucles)}
-    <div class={['accion', { bloque: cuerpo.length, pausa: a.pausa }]} data-accion={n}>
+    <div class={['accion', { bloque: cuerpo.length, pausa: a.pausa, aqui: parada === n }]} data-accion={n}>
       <div class="cabeza">
         <button type="button" class="punto" aria-pressed={!!a.pausa} title="Pausar aquí al depurar" aria-label="Pausar en la acción {n}" onclick={() => en(i, { pausa: a.pausa ? undefined : true })}></button>
         <span class="n">{n}</span>
@@ -201,7 +203,7 @@
       {#each cuerpo as r (r.clave)}
         <div class="rama" data-rama={r.clave}>
           <span class="titulo">{r.titulo}</span>
-          <ListaAcciones lista={r.lista} ruta={[...ruta, i, r.clave]} prefijo="{n}{cuerpo.length > 1 ? 'ab'[cuerpo.indexOf(r)] : ''}." bucles={interior} {editar} {alMover} />
+          <ListaAcciones lista={r.lista} ruta={[...ruta, i, r.clave]} prefijo="{n}{cuerpo.length > 1 ? 'ab'[cuerpo.indexOf(r)] : ''}." bucles={interior} {editar} {alMover} {parada} />
         </div>
       {/each}
     </div>
@@ -219,6 +221,7 @@
   .punto:is(:hover, :focus-visible)::after { opacity: 1; }
   .punto[aria-pressed='true']::after { opacity: 1; border-color: var(--error); background: var(--error); }
   .pausa > .cabeza { background: color-mix(in srgb, var(--error) 12%, transparent); border-radius: 3px; }
+  .aqui > .cabeza { outline: 2px solid var(--i-ambar); border-radius: 3px; background: color-mix(in srgb, var(--i-ambar) 25%, transparent); }
   .ojo { color: var(--error); font-size: 12px; }
   .n { flex: none; min-width: 16px; padding-right: 3px; color: var(--tenue); font-size: 12px; }
   .cabeza select { flex: 1; min-width: 0; }

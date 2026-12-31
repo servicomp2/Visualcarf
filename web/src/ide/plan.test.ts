@@ -12,14 +12,14 @@ const proyecto = (): Proyecto => ({
 const campo = (nombre: string, tipo: 'texto' | 'decimal' | 'fecha' | 'entero' = 'texto', relacion = '') => ({ nombre, tipo, obligatorio: false, relacion })
 const control = (o: object): Operacion => ({
   op: 'agregar_control', formulario: 'frmPanel', tipo: 'boton', nombre: '', x: 24, y: 24, ancho: 120, alto: 32, texto: '', campo: '', tabla: '', estilo: 'normal',
-  estirar: false, abrir: '', acciones: [], formato: 'libre', mascara: '', opciones: [], intervalo: 0, elementos: [], grafico: { forma: 'barras', grupo: '', periodo: '', calculo: 'contar', campo: '' }, ...o,
+  estirar: false, abrir: '', acciones: [], formato: 'libre', mascara: '', opciones: [], intervalo: 0, editable: false, enlace: '', calculo: '', elementos: [], grafico: { forma: 'barras', grupo: '', periodo: '', calculo: 'contar', campo: '' }, ...o,
 }) as Operacion
 const plan: Operacion[] = [
   { op: 'crear_tabla', nombre: 'clientes', campos: [campo('nombre'), campo('id', 'entero')] },
   { op: 'crear_tabla', nombre: 'ventas', campos: [campo('cliente', 'texto', 'clientes'), campo('fecha', 'fecha'), campo('total', 'decimal')] },
   { op: 'agregar_campo', tabla: 'clientes', campo: { ...campo('correo'), obligatorio: true } },
-  { op: 'generar_pantallas', tabla: 'clientes' },
-  { op: 'generar_pantallas', tabla: 'ventas' },
+  { op: 'generar_pantallas', tabla: 'clientes', detalle: '' },
+  { op: 'generar_pantallas', tabla: 'ventas', detalle: '' },
   { op: 'crear_formulario', nombre: 'frmPanel', titulo: 'Resumen', tabla: '', en_menu: true, ancho: 400, alto: 300 },
   control({ tipo: 'grafico', x: 24, y: 24, ancho: 600, alto: 280, texto: 'Por mes', tabla: 'ventas', grafico: { forma: 'lineas', grupo: 'fecha', periodo: 'mes', calculo: 'sumar', campo: 'total' } }),
   control({ y: 320, texto: 'Nueva venta', estilo: 'principal', acciones: [{ tipo: 'abrir', formulario: 'frmVentasFicha', control: '', texto: '' }] }),
@@ -45,7 +45,7 @@ describe('plan de la IA', () => {
   })
   it('rechaza el plan entero si un paso no es posible', () => {
     const malos: [Operacion, RegExp][] = [
-      [{ op: 'generar_pantallas', tabla: 'nada' }, /Paso 10.*no existe/],
+      [{ op: 'generar_pantallas', tabla: 'nada', detalle: '' }, /Paso 10.*no existe/],
       [{ op: 'crear_tabla', nombre: 'x; drop', campos: [] }, /válido/],
       [{ op: 'crear_tabla', nombre: 'Ventas', campos: [] }, /Ya existe/],
       [control({ tipo: 'texto', campo: 'nombre' }), /no tiene tabla/],
@@ -131,6 +131,37 @@ describe('plan de la IA', () => {
     ] as [AccionPlan[], string][])
       expect(() => comprobar(proyecto(), [], [...base, poner(malas)])).toThrow(motivo)
     expect(() => comprobar(proyecto(), [], [...base, poner([], 'siVacio')])).toThrow('siVacio')
+  })
+
+  it('crea procedimientos, variables y líneas de detalle, y los lee igual', () => {
+    const a = (tipo: string, extra: object = {}) => ({ tipo, formulario: '', control: '', texto: '', ...extra }) as AccionPlan
+    const tabla = (nombre: string, campos: [string, string, string?][]) => ({ op: 'crear_tabla', nombre, campos: campos.map(([nombre, tipo, relacion]) => ({ nombre, tipo, obligatorio: false, relacion: relacion ?? '' })) }) as Operacion
+    const acciones = [
+      a('transaccion'),
+      a('crear_registro', { tabla: 'productos', valores: [{ nombre: 'nombre', valor: '{nombre}' }], control: '@$ultimo' }),
+      a('buscar', { tabla: 'productos', condiciones: [{ dato: 'nombre', operador: 'igual', valor: '{nombre}' }] }), a('devolver', { texto: '{productos.precio}' }), a('sino'), a('devolver', { texto: '0' }), a('fin'),
+      a('sino'), a('mensaje', { texto: '{error}', clase: 'error' }), a('fin'),
+    ]
+    const base = [
+      tabla('productos', [['nombre', 'texto'], ['precio', 'decimal']]), tabla('facturas', [['fecha', 'fecha'], ['total', 'decimal']]),
+      tabla('lineas', [['factura', 'entero', 'facturas'], ['producto', 'entero', 'productos'], ['cantidad', 'decimal'], ['precio', 'decimal'], ['importe', 'decimal']]),
+      { op: 'crear_variable', nombre: 'ultimo', inicial: '0' },
+      { op: 'crear_procedimiento', nombre: 'Alta', datos: ['nombre'], acciones },
+      { op: 'generar_pantallas', tabla: 'facturas', detalle: 'lineas' },
+    ] as Operacion[]
+    const p = comprobar(proyecto(), [], base)
+    const ficha = p.formularios.find((f) => f.tabla === 'facturas')!
+    const lineas = ficha.controles.find((c) => c.editable)!
+    expect(lineas).toMatchObject({ tabla: 'lineas', enlace: 'factura' })
+    expect(lineas.columnas!.find((k) => k.campo === 'importe')!.formula).toBe('={cantidad} * {precio}')
+    expect(lineas.columnas!.find((k) => k.campo === 'precio')!.copiar).toEqual({ columna: 'producto', campo: 'precio' })
+    expect(ficha.controles.find((c) => c.campo === 'total')!.calculo).toBe(`=SUMA({${lineas.nombre}.importe})`)
+    const leido = contexto(p, [], null).procedimientos![0]
+    const otra = comprobar(proyecto(), [], [...base.slice(0, 4), { op: 'crear_procedimiento', nombre: 'Alta', datos: ['nombre'], acciones: JSON.parse(JSON.stringify(leido.acciones)) }])
+    expect(contexto(otra, [], null).procedimientos![0]).toEqual(leido)
+    for (const [malas, motivo] of [[[a('llamar', { formulario: 'Nada' })], 'Nada'], [[a('poner', { control: '@$nada' })], 'nada'], [[a('crear_registro', { tabla: 'productos', valores: [{ nombre: 'zz', valor: '' }] })], 'zz']] as [AccionPlan[], string][])
+      expect(() => comprobar(proyecto(), [], [...base, { op: 'crear_procedimiento', nombre: 'Otro', datos: [], acciones: malas }])).toThrow(motivo)
+    expect(() => comprobar(proyecto(), [], [...base.slice(0, 3), { op: 'generar_pantallas', tabla: 'productos', detalle: 'facturas' }])).toThrow('relacionado')
   })
 
   it('el esquema coincide con los controles que existen', () => {

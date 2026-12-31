@@ -5,7 +5,7 @@ import { esFormula, evaluar } from './formula'
 import { aNumero, Fallo, fechaDeHoy, probar, redondo } from './valores'
 export { aNumero, Fallo, fechaDeHoy, probar }
 import type { Datos, Lote } from './api'
-import type { Accion, Asignacion, Procedimiento, Clase, Condicion, Condiciones, Control, Dato, ElementoMenu, Entrada, Fila, Formulario, Valor } from './modelo'
+import type { Accion, Asignacion, Procedimiento, Clase, Condicion, Condiciones, Control, Dato, ElementoMenu, Entrada, Fila, Formulario, Proyecto, Valor } from './modelo'
 
 // ---- Estructura ----
 
@@ -88,6 +88,37 @@ export function renombrarEnTextos(f: Formulario, antes: string, ahora: string) {
     if (c.calculo) c.calculo = ir(c.calculo) as string
     if (c.direccion) c.direccion = ir(c.direccion) as string
   }
+}
+
+/** Cambia el nombre de una variable o de un dato de un procedimiento en sus acciones. */
+export function renombrarVariable(lista: Accion[], antes: string, ahora: string): Accion[] {
+  const texto = JSON.stringify(lista)
+  return JSON.parse(texto.replaceAll(`"@${antes}"`, `"@${ahora}"`).replaceAll(`{${antes}}`, `{${ahora}}`))
+}
+
+/** Lugar de una acción en el proyecto. `n` es el número que se lee en su editor: «2a.1». */
+export interface Sitio {
+  formulario?: string
+  procedimiento?: string
+  control?: string
+  elemento?: string
+  evento?: Evento
+  n: string
+}
+/** Numera todas las acciones. El IDE y la aplicación lo hacen igual, y así se entienden al depurar. */
+export function numerar(p: Proyecto): Sitio[] {
+  const sitios: Sitio[] = []
+  const ir = (lista: Accion[], donde: Omit<Sitio, 'n'>, prefijo = '') =>
+    lista.forEach((a, i) => {
+      const n = `${prefijo}${i + 1}`
+      a.sitio = sitios.length
+      sitios.push({ ...donde, n })
+      const r = ramas(a)
+      r.forEach((rama, k) => ir(rama.lista, donde, `${n}${r.length > 1 ? 'ab'[k] : ''}.`))
+    })
+  for (const f of p.formularios) for (const l of listasDe(f)) ir(l.acciones, { formulario: f.id, control: l.control?.id, elemento: l.elemento?.id, evento: l.evento })
+  for (const q of p.procedimientos ?? []) ir(q.acciones, { procedimiento: q.id })
+  return sitios
 }
 
 // ---- Edición ----

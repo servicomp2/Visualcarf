@@ -10,17 +10,28 @@ fn error(que: &str, e: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("{que}: {e}"))
 }
 
+/// El icono del proyecto, si tiene uno propio.
+pub fn icono(proyecto: &Value) -> io::Result<Option<image::DynamicImage>> {
+    let Some(datos) = proyecto["icono"].as_str().and_then(|i| i.split_once(";base64,")) else { return Ok(None) };
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(datos.1)
+        .map_err(|e| error("El icono de la aplicación no es válido", e))?;
+    image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+        .map(Some)
+        .map_err(|e| error("El icono de la aplicación no es válido", e))
+}
+pub fn por_omision() -> image::DynamicImage {
+    image::load_from_memory(include_bytes!("../../../marca/iconos/128x128@2x.png")).expect("el icono de VisualCarf es un PNG")
+}
+
 pub fn personalizar(exe: &Path, proyecto: &Value) -> io::Result<()> {
     let bytes = std::fs::read(exe)?;
     let mut imagen = Image::parse(bytes).map_err(|e| error("El motor de Windows no es válido", e))?;
     let mut recursos = imagen.resource_directory().cloned().unwrap_or_default();
 
-    if let Some(datos) = proyecto["icono"].as_str().and_then(|i| i.split_once(";base64,")) {
-        let png = base64::engine::general_purpose::STANDARD
-            .decode(datos.1)
-            .map_err(|e| error("El icono de la aplicación no es válido", e))?;
-        let dibujo = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-            .map_err(|e| error("El icono de la aplicación no es válido", e))?;
+    // El instalador no trae icono: sin uno propio, lleva el de VisualCarf, como la aplicación.
+    let sin_icono = recursos.get_main_icon().ok().flatten().is_none();
+    if let Some(dibujo) = icono(proyecto)?.or_else(|| sin_icono.then(por_omision)) {
         recursos.remove_main_icon().map_err(|e| error("No se pudo cambiar el icono", e))?;
         recursos.set_main_icon(&dibujo).map_err(|e| error("No se pudo cambiar el icono", e))?;
     }

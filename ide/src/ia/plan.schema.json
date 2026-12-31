@@ -131,11 +131,16 @@
               },
               "tabla": {
                 "type": "string"
+              },
+              "detalle": {
+                "type": "string",
+                "description": "Tabla con las líneas de cada registro, como las de una factura, o vacío"
               }
             },
             "required": [
               "op",
-              "tabla"
+              "tabla",
+              "detalle"
             ],
             "additionalProperties": false
           },
@@ -225,7 +230,15 @@
                   "menu",
                   "menu_contextual",
                   "barra_herramientas",
-                  "barra_estado"
+                  "barra_estado",
+                  "combo",
+                  "casillas",
+                  "arbol",
+                  "vista_lista",
+                  "texto_rico",
+                  "archivo",
+                  "web",
+                  "divisor"
                 ]
               },
               "nombre": {
@@ -319,12 +332,25 @@
                         "fin",
                         "romper",
                         "continuar",
-                        "detener"
+                        "detener",
+                        "crear_registro",
+                        "cambiar_registros",
+                        "borrar_registros",
+                        "buscar",
+                        "cuenta",
+                        "transaccion",
+                        "llamar",
+                        "devolver",
+                        "respaldar",
+                        "restaurar",
+                        "usuarios",
+                        "cambiar_clave",
+                        "cerrar_sesion"
                       ]
                     },
                     "formulario": {
                       "type": "string",
-                      "description": "Formulario que se abre, o vacío"
+                      "description": "Formulario, informe o procedimiento, o vacío"
                     },
                     "control": {
                       "type": "string",
@@ -336,7 +362,7 @@
                     },
                     "valor": {
                       "type": "string",
-                      "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar o valor inicial de pedir; si no, vacío"
+                      "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar, valor inicial de pedir o clave del registro que abre «abrir»; si no, vacío"
                     },
                     "titulo": {
                       "type": "string",
@@ -377,7 +403,7 @@
                     },
                     "tabla": {
                       "type": "string",
-                      "description": "Tabla que recorre por_cada, o vacío"
+                      "description": "Tabla de por_cada, buscar, cuenta y las acciones con registros, o vacío"
                     },
                     "unir": {
                       "type": "string",
@@ -389,7 +415,7 @@
                     },
                     "condiciones": {
                       "type": "array",
-                      "description": "Solo si, mientras y por_cada",
+                      "description": "Solo si, mientras, por_cada, buscar, cuenta, informe, cambiar_registros y borrar_registros",
                       "items": {
                         "type": "object",
                         "properties": {
@@ -437,6 +463,41 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "valores": {
+                      "type": "array",
+                      "description": "Campos y valores de crear_registro y cambiar_registros, o datos que se pasan con llamar y abrir",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "nombre": {
+                            "type": "string"
+                          },
+                          "valor": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "nombre",
+                          "valor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "calculo": {
+                      "type": "string",
+                      "description": "Solo cuenta",
+                      "enum": [
+                        "contar",
+                        "sumar",
+                        "promedio",
+                        "minimo",
+                        "maximo"
+                      ]
+                    },
+                    "campo": {
+                      "type": "string",
+                      "description": "Solo cuenta: campo que se calcula, o vacío"
                     }
                   },
                   "required": [
@@ -452,7 +513,10 @@
                     "tabla",
                     "unir",
                     "condiciones",
-                    "opciones"
+                    "opciones",
+                    "valores",
+                    "calculo",
+                    "campo"
                   ],
                   "additionalProperties": false
                 }
@@ -537,6 +601,18 @@
                 "type": "integer",
                 "description": "Milisegundos del temporizador; si no, 0"
               },
+              "editable": {
+                "type": "boolean",
+                "description": "Solo «rejilla»: se escribe en ella; si no, false"
+              },
+              "enlace": {
+                "type": "string",
+                "description": "Solo «rejilla»: campo que la une al registro del formulario, o vacío"
+              },
+              "calculo": {
+                "type": "string",
+                "description": "Fórmula que da su valor, por ejemplo ={cantidad} * {precio}, o vacío"
+              },
               "elementos": {
                 "type": "array",
                 "description": "Elementos de menu, menu_contextual o barra_herramientas",
@@ -605,12 +681,25 @@
                               "fin",
                               "romper",
                               "continuar",
-                              "detener"
+                              "detener",
+                              "crear_registro",
+                              "cambiar_registros",
+                              "borrar_registros",
+                              "buscar",
+                              "cuenta",
+                              "transaccion",
+                              "llamar",
+                              "devolver",
+                              "respaldar",
+                              "restaurar",
+                              "usuarios",
+                              "cambiar_clave",
+                              "cerrar_sesion"
                             ]
                           },
                           "formulario": {
                             "type": "string",
-                            "description": "Formulario que se abre, o vacío"
+                            "description": "Formulario, informe o procedimiento, o vacío"
                           },
                           "control": {
                             "type": "string",
@@ -622,7 +711,7 @@
                           },
                           "valor": {
                             "type": "string",
-                            "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar o valor inicial de pedir; si no, vacío"
+                            "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar, valor inicial de pedir o clave del registro que abre «abrir»; si no, vacío"
                           },
                           "titulo": {
                             "type": "string",
@@ -663,7 +752,7 @@
                           },
                           "tabla": {
                             "type": "string",
-                            "description": "Tabla que recorre por_cada, o vacío"
+                            "description": "Tabla de por_cada, buscar, cuenta y las acciones con registros, o vacío"
                           },
                           "unir": {
                             "type": "string",
@@ -675,7 +764,7 @@
                           },
                           "condiciones": {
                             "type": "array",
-                            "description": "Solo si, mientras y por_cada",
+                            "description": "Solo si, mientras, por_cada, buscar, cuenta, informe, cambiar_registros y borrar_registros",
                             "items": {
                               "type": "object",
                               "properties": {
@@ -723,6 +812,41 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "valores": {
+                            "type": "array",
+                            "description": "Campos y valores de crear_registro y cambiar_registros, o datos que se pasan con llamar y abrir",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "nombre": {
+                                  "type": "string"
+                                },
+                                "valor": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "nombre",
+                                "valor"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "calculo": {
+                            "type": "string",
+                            "description": "Solo cuenta",
+                            "enum": [
+                              "contar",
+                              "sumar",
+                              "promedio",
+                              "minimo",
+                              "maximo"
+                            ]
+                          },
+                          "campo": {
+                            "type": "string",
+                            "description": "Solo cuenta: campo que se calcula, o vacío"
                           }
                         },
                         "required": [
@@ -738,7 +862,10 @@
                           "tabla",
                           "unir",
                           "condiciones",
-                          "opciones"
+                          "opciones",
+                          "valores",
+                          "calculo",
+                          "campo"
                         ],
                         "additionalProperties": false
                       }
@@ -776,7 +903,10 @@
               "mascara",
               "opciones",
               "intervalo",
-              "elementos"
+              "elementos",
+              "editable",
+              "enlace",
+              "calculo"
             ],
             "additionalProperties": false
           },
@@ -986,9 +1116,16 @@
                   "siVacio",
                   "siInvalido",
                   "siValido",
+                  "tecla",
+                  "ratonEntrar",
+                  "ratonSalir",
+                  "ratonMover",
+                  "elegirFila",
+                  "alSoltar",
                   "alAbrirse",
                   "antesGuardar",
                   "alGuardar",
+                  "alCerrarse",
                   "alError"
                 ]
               },
@@ -1038,12 +1175,25 @@
                         "fin",
                         "romper",
                         "continuar",
-                        "detener"
+                        "detener",
+                        "crear_registro",
+                        "cambiar_registros",
+                        "borrar_registros",
+                        "buscar",
+                        "cuenta",
+                        "transaccion",
+                        "llamar",
+                        "devolver",
+                        "respaldar",
+                        "restaurar",
+                        "usuarios",
+                        "cambiar_clave",
+                        "cerrar_sesion"
                       ]
                     },
                     "formulario": {
                       "type": "string",
-                      "description": "Formulario que se abre, o vacío"
+                      "description": "Formulario, informe o procedimiento, o vacío"
                     },
                     "control": {
                       "type": "string",
@@ -1055,7 +1205,7 @@
                     },
                     "valor": {
                       "type": "string",
-                      "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar o valor inicial de pedir; si no, vacío"
+                      "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar, valor inicial de pedir o clave del registro que abre «abrir»; si no, vacío"
                     },
                     "titulo": {
                       "type": "string",
@@ -1096,7 +1246,7 @@
                     },
                     "tabla": {
                       "type": "string",
-                      "description": "Tabla que recorre por_cada, o vacío"
+                      "description": "Tabla de por_cada, buscar, cuenta y las acciones con registros, o vacío"
                     },
                     "unir": {
                       "type": "string",
@@ -1108,7 +1258,7 @@
                     },
                     "condiciones": {
                       "type": "array",
-                      "description": "Solo si, mientras y por_cada",
+                      "description": "Solo si, mientras, por_cada, buscar, cuenta, informe, cambiar_registros y borrar_registros",
                       "items": {
                         "type": "object",
                         "properties": {
@@ -1156,6 +1306,41 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "valores": {
+                      "type": "array",
+                      "description": "Campos y valores de crear_registro y cambiar_registros, o datos que se pasan con llamar y abrir",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "nombre": {
+                            "type": "string"
+                          },
+                          "valor": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "nombre",
+                          "valor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "calculo": {
+                      "type": "string",
+                      "description": "Solo cuenta",
+                      "enum": [
+                        "contar",
+                        "sumar",
+                        "promedio",
+                        "minimo",
+                        "maximo"
+                      ]
+                    },
+                    "campo": {
+                      "type": "string",
+                      "description": "Solo cuenta: campo que se calcula, o vacío"
                     }
                   },
                   "required": [
@@ -1171,7 +1356,10 @@
                     "tabla",
                     "unir",
                     "condiciones",
-                    "opciones"
+                    "opciones",
+                    "valores",
+                    "calculo",
+                    "campo"
                   ],
                   "additionalProperties": false
                 }
@@ -1340,6 +1528,293 @@
               "totales",
               "papel",
               "horizontal"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "crear_procedimiento"
+                ]
+              },
+              "nombre": {
+                "type": "string"
+              },
+              "datos": {
+                "type": "array",
+                "description": "Nombres de los datos que recibe",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "acciones": {
+                "type": "array",
+                "description": "Lo que hace",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tipo": {
+                      "type": "string",
+                      "enum": [
+                        "guardar",
+                        "validar",
+                        "nuevo",
+                        "eliminar",
+                        "cerrar",
+                        "salir",
+                        "primero",
+                        "anterior",
+                        "siguiente",
+                        "ultimo",
+                        "refrescar",
+                        "abrir",
+                        "informe",
+                        "mostrar",
+                        "ocultar",
+                        "activar",
+                        "desactivar",
+                        "enfocar",
+                        "marcar_error",
+                        "poner",
+                        "sumar",
+                        "calcular",
+                        "mensaje",
+                        "notificar",
+                        "notificar_sistema",
+                        "pedir",
+                        "esperar",
+                        "si",
+                        "preguntar",
+                        "repetir",
+                        "mientras",
+                        "por_cada",
+                        "intentar",
+                        "sino",
+                        "fin",
+                        "romper",
+                        "continuar",
+                        "detener",
+                        "crear_registro",
+                        "cambiar_registros",
+                        "borrar_registros",
+                        "buscar",
+                        "cuenta",
+                        "transaccion",
+                        "llamar",
+                        "devolver",
+                        "respaldar",
+                        "restaurar",
+                        "usuarios",
+                        "cambiar_clave",
+                        "cerrar_sesion"
+                      ]
+                    },
+                    "formulario": {
+                      "type": "string",
+                      "description": "Formulario, informe o procedimiento, o vacío"
+                    },
+                    "control": {
+                      "type": "string",
+                      "description": "Control o @variable sobre el que actúa, o vacío"
+                    },
+                    "texto": {
+                      "type": "string",
+                      "description": "Mensaje, pregunta, valor de poner y sumar, o primer valor de calcular; si no, vacío"
+                    },
+                    "valor": {
+                      "type": "string",
+                      "description": "Segundo valor de calcular, veces de repetir, milisegundos de esperar, valor inicial de pedir o clave del registro que abre «abrir»; si no, vacío"
+                    },
+                    "titulo": {
+                      "type": "string",
+                      "description": "Título de mensajes, preguntas y notificaciones, o vacío"
+                    },
+                    "clase": {
+                      "type": "string",
+                      "description": "Aspecto del mensaje",
+                      "enum": [
+                        "informacion",
+                        "exito",
+                        "aviso",
+                        "error"
+                      ]
+                    },
+                    "operacion": {
+                      "type": "string",
+                      "description": "Solo calcular; % es el tanto por ciento",
+                      "enum": [
+                        "+",
+                        "-",
+                        "*",
+                        "/",
+                        "%"
+                      ]
+                    },
+                    "entrada": {
+                      "type": "string",
+                      "description": "Solo pedir",
+                      "enum": [
+                        "texto",
+                        "parrafo",
+                        "numero",
+                        "fecha",
+                        "contrasena",
+                        "lista"
+                      ]
+                    },
+                    "tabla": {
+                      "type": "string",
+                      "description": "Tabla de por_cada, buscar, cuenta y las acciones con registros, o vacío"
+                    },
+                    "unir": {
+                      "type": "string",
+                      "description": "Cuántas condiciones deben cumplirse",
+                      "enum": [
+                        "todas",
+                        "alguna"
+                      ]
+                    },
+                    "condiciones": {
+                      "type": "array",
+                      "description": "Solo si, mientras, por_cada, buscar, cuenta, informe, cambiar_registros y borrar_registros",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "dato": {
+                            "type": "string",
+                            "description": "Control o @variable; en por_cada, campo de la tabla"
+                          },
+                          "operador": {
+                            "type": "string",
+                            "enum": [
+                              "vacio",
+                              "no_vacio",
+                              "valido",
+                              "no_valido",
+                              "marcado",
+                              "no_marcado",
+                              "igual",
+                              "distinto",
+                              "mayor",
+                              "mayor_igual",
+                              "menor",
+                              "menor_igual",
+                              "contiene",
+                              "no_contiene",
+                              "empieza",
+                              "termina"
+                            ]
+                          },
+                          "valor": {
+                            "type": "string",
+                            "description": "Con qué se compara, o vacío"
+                          }
+                        },
+                        "required": [
+                          "dato",
+                          "operador",
+                          "valor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "opciones": {
+                      "type": "array",
+                      "description": "Solo pedir una lista",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "valores": {
+                      "type": "array",
+                      "description": "Campos y valores de crear_registro y cambiar_registros, o datos que se pasan con llamar y abrir",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "nombre": {
+                            "type": "string"
+                          },
+                          "valor": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "nombre",
+                          "valor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "calculo": {
+                      "type": "string",
+                      "description": "Solo cuenta",
+                      "enum": [
+                        "contar",
+                        "sumar",
+                        "promedio",
+                        "minimo",
+                        "maximo"
+                      ]
+                    },
+                    "campo": {
+                      "type": "string",
+                      "description": "Solo cuenta: campo que se calcula, o vacío"
+                    }
+                  },
+                  "required": [
+                    "tipo",
+                    "formulario",
+                    "control",
+                    "texto",
+                    "valor",
+                    "titulo",
+                    "clase",
+                    "operacion",
+                    "entrada",
+                    "tabla",
+                    "unir",
+                    "condiciones",
+                    "opciones",
+                    "valores",
+                    "calculo",
+                    "campo"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "op",
+              "nombre",
+              "datos",
+              "acciones"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "crear_variable"
+                ]
+              },
+              "nombre": {
+                "type": "string"
+              },
+              "inicial": {
+                "type": "string",
+                "description": "Valor al empezar, o vacío"
+              }
+            },
+            "required": [
+              "op",
+              "nombre",
+              "inicial"
             ],
             "additionalProperties": false
           },

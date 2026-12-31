@@ -34,7 +34,8 @@ def main():
     destino.mkdir(parents=True, exist_ok=True)
     for programa, paquete, extra in (("ide", "visualcarf", []), ("motor", "vcarf-motor", ["--no-default-features", "--features", "sqlite,postgres,mariadb"])):
         todos = list(npm)
-        for clave in crates(paquete, *extra):
+        # Las licencias de la aplicación cubren también su instalador.
+        for clave in sorted({*crates(paquete, *extra), *(crates("vcarf-instalador") if programa == "motor" else [])}):
             p = fichas[clave]
             assert p["license"] or p["license_file"], f"{clave} no declara licencia"
             todos.append((p["name"], p["version"], p["license"] or "ver texto", textos(Path(p["manifest_path"]).parent)))

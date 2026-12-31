@@ -11,7 +11,7 @@
   interface Props {
     alArrastrar: (e: PointerEvent, d: Arrastre) => void
     alColocar: (d: Arrastre) => void
-    alConfigurar: (que: 'aplicacion' | 'conexion') => void
+    alConfigurar: (que: 'aplicacion' | 'conexion' | 'variables') => void
   }
   let { alArrastrar, alColocar, alConfigurar }: Props = $props()
   const p = $derived(ide.proyecto!)
@@ -51,6 +51,7 @@
   <div class="barra" role="toolbar">
     <button title="Formulario nuevo" aria-label="Formulario nuevo" onclick={() => ide.nuevoFormulario()}><Icono nombre="formulario" /></button>
     <button title="Informe nuevo" aria-label="Informe nuevo" onclick={() => (ide.creandoInforme = {})}><Icono nombre="reporte" /></button>
+    <button title="Procedimiento nuevo" aria-label="Procedimiento nuevo" onclick={() => ide.nuevoProcedimiento()}><Icono nombre="procedimiento" /></button>
     <button title="Tabla nueva" aria-label="Tabla nueva" disabled={!ide.conectado} onclick={() => ide.mostrar({ que: 'tabla_nueva' })}><Icono nombre="tabla" /></button>
     <button title="Volver a leer las tablas" aria-label="Actualizar" disabled={!ide.conectado} onclick={() => ide.leerTablas().catch((e) => notar(mensajeError(e), 'error'))}><Icono nombre="actualizar" /></button>
     <button title="Propiedades de la aplicación" aria-label="Propiedades de la aplicación" onclick={() => alConfigurar('aplicacion')}><Icono nombre="propiedades" /></button>
@@ -74,6 +75,13 @@
           onkeydown={(e) => { if (e.key === 'Delete') ide.eliminarInforme(i) }}
           oncontextmenu={(e) => { e.preventDefault(); menuInforme = { i, x: e.clientX, y: e.clientY } }}><Icono nombre="reporte" /><span>{i.nombre}</span></button>
       {:else}<p>Todavía no hay informes.</p>{/each}
+    </details>
+    <details open class="procedimientos">
+      <summary><Icono nombre="abrir" />Procedimientos</summary>
+      {#each p.procedimientos ?? [] as q (q.id)}
+        <button class="item" aria-current={ide.procedimiento?.id === q.id} title="Supr: eliminar" onclick={() => ide.mostrar({ que: 'procedimiento', id: q.id })} onkeydown={(e) => { if (e.key === 'Delete') ide.eliminarProcedimiento(q) }}><Icono nombre="procedimiento" /><span>{q.nombre}</span></button>
+      {/each}
+      <button class="item" ondblclick={() => alConfigurar('variables')} onkeydown={(e) => { if (e.key === 'Enter') alConfigurar('variables') }} title="Doble clic para editarlas"><Icono nombre="variable" /><span>Variables de la aplicación ({p.variables?.length ?? 0})</span></button>
     </details>
     <details open class="tablas">
       <summary><Icono nombre="base" />{p.conexion ? MOTORES[p.conexion.motor].nombre : 'Base de datos'}</summary>
@@ -125,7 +133,7 @@
   summary::-webkit-details-marker { display: none; }
   summary::before { content: '▸'; flex: none; width: 12px; color: var(--tenue); text-align: center; }
   details[open] > summary::before { content: '▾'; }
-  .formularios > .item, .informes > .item { padding-left: 24px; }
+  .formularios > .item, .informes > .item, .procedimientos > .item { padding-left: 24px; }
   .tablas > details { padding-left: 14px; }
   .campo-tabla { padding-left: 34px; color: var(--tenue); cursor: grab; }
   .conectar { padding-left: 24px; color: var(--acento); }

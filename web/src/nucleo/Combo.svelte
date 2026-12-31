@@ -21,6 +21,8 @@
   let { valor, tablas, relacion, opciones = [], activo = true, soloLectura = false, invalido = false, etiqueta, ayuda, estilo = '', refresco = 0, celda = false, alCambiar }: Props = $props()
 
   const MAXIMO = 50
+  /** Se busca sin distinguir mayúsculas ni acentos. */
+  const llano = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const id = $props.id()
   let entrada = $state<HTMLInputElement>()
   let abierta = $state(false)
@@ -56,8 +58,8 @@
     const mio = ++turno
     marcada = 0
     if (!relacion) {
-      const t = texto.toLocaleLowerCase()
-      lista = opciones.filter((o) => o.toLocaleLowerCase().includes(t)).map((o) => ({ valor: o, texto: o }))
+      const t = llano(texto)
+      lista = opciones.filter((o) => llano(o).includes(t)).map((o) => ({ valor: o, texto: o }))
       return
     }
     if (!clave) return
@@ -71,12 +73,16 @@
       if (mio === turno) error = mensajeError(e)
     }
   }
-  function abrir(texto = '') {
-    if (!activo || soloLectura || !entrada) return
+  function colocar() {
+    if (!entrada) return
     const c = entrada.getBoundingClientRect()
     const alto = 230
     const arriba = c.bottom + alto > innerHeight && c.top > innerHeight - c.bottom
     sitio = `left:${c.left}px;width:${Math.max(c.width, 160)}px;${arriba ? `bottom:${innerHeight - c.top + 2}px` : `top:${c.bottom + 2}px`};max-height:${Math.min(alto, (arriba ? c.top : innerHeight - c.bottom) - 8)}px`
+  }
+  function abrir(texto = '') {
+    if (!activo || soloLectura || !entrada) return
+    colocar()
     abierta = true
     buscar(texto)
   }
@@ -116,7 +122,7 @@
         abrir()
       } else marcada = Math.max(0, Math.min(lista.length - 1, marcada + (e.key === 'ArrowDown' ? 1 : -1)))
     } else if (e.key === 'Enter' && abierta) {
-      if (lista[marcada] && (relacion || escrito === null || lista[marcada].texto.toLocaleLowerCase().startsWith(escrito.toLocaleLowerCase()))) elegir(lista[marcada])
+      if (lista[marcada] && (relacion || escrito === null || llano(lista[marcada].texto).startsWith(llano(escrito)))) elegir(lista[marcada])
       else confirmar()
     } else if (e.key === 'Escape' && abierta) cerrar()
     else return
@@ -128,7 +134,8 @@
   }
 </script>
 
-<svelte:window onresize={() => abierta && cerrar()} />
+<!-- La lista va suelta sobre la ventana: sigue a su caja si algo se mueve. -->
+<svelte:window onresize={() => abierta && colocar()} onscrollcapture={() => abierta && colocar()} />
 <div class={['combo', { celda, invalido }]}>
   <input class={celda ? 'en-celda' : 'campo'} bind:this={entrada} type="text" role="combobox" autocomplete="off" aria-expanded={abierta} aria-controls="{id}-lista" aria-label={etiqueta} aria-invalid={invalido}
     aria-activedescendant={abierta && lista.length ? `${id}-${marcada}` : undefined}

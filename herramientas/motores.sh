@@ -20,6 +20,11 @@ compilar() {
     fi
     echo "$plataforma/$variante: $(stat -c %s "$salida/$programa") bytes"
   done
+  # Instala en Windows las aplicaciones creadas.
+  if [ "$plataforma" = windows ]; then
+    CARGO_TARGET_DIR=target/motor-windows cargo build -q --release -p vcarf-instalador --target "$triple" -j "${TAREAS:-4}"
+    cp "target/motor-windows/$triple/release/vcarf-instalador.exe" salida/motores/windows-x64/instalador.exe
+  fi
 }
 
 (cd web && npx vite build --mode motor --logLevel warn)

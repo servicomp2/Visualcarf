@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/datos", "crates/informes", "crates/proyecto", "crates/puente", "ide", "motor"]
+members = ["crates/datos", "crates/informes", "crates/instalador", "crates/proyecto", "crates/puente", "ide", "motor"]
 default-members = ["crates/datos", "crates/informes", "crates/proyecto", "crates/puente"]
 
 [workspace.package]

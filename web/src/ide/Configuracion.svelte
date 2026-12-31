@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Seccion = 'entorno' | 'disenador' | 'aplicacion' | 'conexion' | 'actualizaciones'
+  export type Seccion = 'entorno' | 'disenador' | 'aplicacion' | 'variables' | 'usuarios' | 'conexion' | 'actualizaciones'
 </script>
 
 <script lang="ts">
@@ -11,6 +11,8 @@
   import type { Conexion, Proyecto } from '../nucleo/modelo'
   import { actualizar } from './actualizar.svelte'
   import CamposConexion from './CamposConexion.svelte'
+  import ConfigUsuarios from './ConfigUsuarios.svelte'
+  import ConfigVariables from './ConfigVariables.svelte'
   import { ide } from './estado.svelte'
   import icono from './icono.svg'
   import { elegirIcono } from './imagen'
@@ -21,7 +23,7 @@
   const p = $derived(ide.proyecto)
   const SECCIONES: { grupo: string; lista: [Seccion, string, string][] }[] = [
     { grupo: 'VisualCarf', lista: [['entorno', 'Entorno', 'ajustes'], ['disenador', 'Diseñador', 'cuadricula'], ['actualizaciones', 'Actualizaciones', 'actualizar']] },
-    { grupo: 'Este proyecto', lista: [['aplicacion', 'Aplicación', 'proyecto'], ['conexion', 'Base de datos', 'base']] },
+    { grupo: 'Este proyecto', lista: [['aplicacion', 'Aplicación', 'proyecto'], ['variables', 'Variables', 'variable'], ['usuarios', 'Usuarios y permisos', 'usuarios'], ['conexion', 'Base de datos', 'base']] },
   ]
 
   const deProyecto = (c: Conexion | null | undefined): Conexion => (!c ? { motor: 'sqlite', archivo: 'datos.db' } : c.motor === 'sqlite' ? c : { ...c, contrasena: '' })
@@ -49,7 +51,7 @@
   <label class="marca"><input type="checkbox" checked={valor} onchange={(e) => al(e.currentTarget.checked)} />{texto}</label>
 {/snippet}
 
-<Dialogo titulo="Configuración" ancho="760px" {alCerrar}>
+<Dialogo titulo="Configuración" ancho="860px" {alCerrar}>
   <div class="ajustes">
     <nav aria-label="Secciones">
       {#each SECCIONES as g (g.grupo)}
@@ -83,7 +85,8 @@
         <label>Tamaño de la cuadrícula
           <select class="campo" id="pref-cuadricula" bind:value={pref.cuadricula}>{#each [4, 5, 8, 10, 16, 20] as n (n)}<option value={n}>{n} píxeles</option>{/each}</select>
         </label>
-        <p>Mantén pulsada la tecla Alt al arrastrar para mover o estirar píxel a píxel.</p>
+        {@render marca('Guías de alineación al arrastrar', pref.guias, (v) => (pref.guias = v))}
+        <p>Mantén pulsada la tecla Alt al arrastrar para mover o estirar píxel a píxel, sin guías.</p>
       {:else if actual === 'actualizaciones'}
         <p>Versión instalada: {actualizar.version}</p>
         {#if actualizar.configurada}
@@ -123,6 +126,8 @@
           </select>
         </label>
         <label>Color principal<span class="color"><input type="color" value={p.tema.acento} oninput={(e) => { const v = e.currentTarget.value; cambiar((p) => (p.tema.acento = v), 'acento') }} /></span></label>
+      {:else if actual === 'variables' && p}<ConfigVariables />
+      {:else if actual === 'usuarios' && p}<ConfigUsuarios />
       {:else if actual === 'conexion'}
         <form onsubmit={conectar}>
           <CamposConexion bind:conexion />
