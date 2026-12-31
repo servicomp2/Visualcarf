@@ -1,6 +1,18 @@
 # Cambios
 
 ## Sin publicar
+- Controles nuevos: árbol, vista de lista con iconos, lista de casillas, lista con búsqueda, texto con formato, divisor, página
+  web y selector de archivo. Eventos nuevos: al pulsar una tecla, al mover el ratón, al elegir una fila, al soltar encima y al
+  cerrarse el formulario.
+- Guías que alinean los controles al moverlos y estirarlos. Un grupo de controles se puede guardar como control propio.
+- Fichas con sus líneas, como una factura: tabla que se edita, precios que se traen solos, importes y totales con fórmulas.
+- Acciones sobre cualquier tabla: crear, cambiar, borrar, buscar y calcular. «Todo o nada» deshace lo hecho si algo falla.
+- Procedimientos con datos y resultado, variables de toda la aplicación, fórmulas con funciones y datos al abrir otro formulario.
+- Depurador visual: la aplicación se detiene en la acción que elijas y enseña sus datos paso a paso.
+- Los registros de una tabla se escriben desde VisualCarf.
+- Usuarios con contraseña, roles y permisos por formulario. Copias de seguridad desde la aplicación.
+- Instalador para las aplicaciones que creas: `.deb` en Linux y `.exe` en Windows.
+- El asistente también crea procedimientos, variables y fichas con líneas.
 
 ## 0.0.3 (2026-12-30)
 - Informes: se diseñan por secciones arrastrando campos, con grupos, totales, fórmulas, gráficos, filtros, datos que se piden

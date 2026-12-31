@@ -15,11 +15,19 @@ El campo `id` ya está puesto y se numera solo.
 Para relacionar una venta con su cliente, crea primero `clientes` y, en `ventas`, un campo `cliente` que se relacione
 con ella. En los formularios aparecerá como una lista con los nombres.
 
-Los cambios en las tablas se aplican al momento en la base de datos y **no se pueden deshacer**.
+Los cambios en las tablas se aplican al momento en la base de datos y **no se pueden deshacer**. Al cambiar el nombre de un
+campo se actualizan los formularios, los informes y las fórmulas que lo usan.
+
+En **Registros**, debajo de los campos, puedes escribir los datos directamente. Cada fila se guarda al salir de ella.
 
 ## 3. Generar las pantallas
 Con la tabla abierta, pulsa **Generar pantallas**. Se crean un listado con buscador y una ficha para crear, editar y
 eliminar. Puedes modificarlas como cualquier otro formulario.
+
+### Una factura con sus líneas
+Si otra tabla se relaciona con esta (`lineas` con `facturas`), elígela en **Con las líneas de** antes de generar. La ficha
+lleva dentro una tabla que se edita: al elegir el producto trae su precio, calcula el importe y suma el total. Las líneas
+se guardan junto con la factura, o no se guarda nada.
 
 ## 4. Diseñar formularios
 | Zona | Qué hay |
@@ -34,7 +42,7 @@ desde el explorador: se crean ya conectados. Los paneles se ocultan y se enseña
 
 | Para | Haz esto |
 |---|---|
-| Mover sin ajustar a la cuadrícula | Mantén Alt al arrastrar |
+| Mover sin guías ni cuadrícula | Mantén Alt al arrastrar |
 | Elegir varios | Mayús + clic, o dibuja un recuadro |
 | Mover o cambiar tamaño con el teclado | Flechas, o Mayús + flechas |
 | Copiar, cortar, pegar, duplicar | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D |
@@ -42,15 +50,32 @@ desde el explorador: se crean ya conectados. Los paneles se ocultan y se enseña
 | Deshacer y rehacer | Ctrl+Z y Ctrl+Y |
 | Guardar, ejecutar y detener | Ctrl+S, F5 y Mayús+F5 |
 
+Al mover o estirar un control aparecen **guías** que lo alinean con los demás, con los bordes y con separaciones iguales. Se
+desactivan en **Ver > Guías de alineación**.
+
+Para repetir un grupo de controles, elígelos y usa **Formato > Guardar como control propio**. Queda en la caja de
+herramientas, en **Mis controles**, con sus propiedades y acciones. Cada copia es independiente de las demás.
+
 ### Controles
 - **Cajas de texto**: libre, solo texto, solo números, contraseña, con máscara, correo, teléfono y texto largo. En una
   máscara, `0` es una cifra, `L` una letra y `A` cualquiera de las dos: `L-00.000.000`.
 - **Contenedores**: panel, grupo y pestañas. Lo que sueltas encima queda dentro y se mueve con ellos.
+  El **divisor** reparte el sitio en dos partes, con una barra que se arrastra.
 - **Datos**: tabla, gráfico y navegador de registros (primero, anterior, siguiente, último, nuevo, guardar, eliminar).
+- **Árbol** y **vista de lista**: muestran los registros en ramas, o con icono o foto. En el árbol, **Depende de** es el
+  campo que indica de qué otro registro cuelga cada uno.
+- **Listas**: desplegable, con búsqueda (también se escribe en ella) y de casillas, para marcar varias opciones.
+- **Texto con formato**: negrita, listas, alineación y color. **Selector de archivo**: guarda la ruta del archivo elegido.
+- **Página web**: enseña una dirección. Algunos sitios no se dejan mostrar dentro de otro programa.
 - **Menús y barras**: menú, menú contextual, barra de herramientas y barra de estado. Doble clic para editar sus
   elementos, iconos, atajos y acciones. El menú contextual se asigna en la propiedad del mismo nombre de cada control.
 - **Temporizador (Timer)**: en **Intervalo (ms)** pones cada cuánto se repite (1000 es un segundo, 10 el mínimo) y en el
   evento **En cada tick**, lo que hace. Se para y se pone en marcha con las acciones Desactivar y Activar.
+
+### Tablas que se editan
+En una **Tabla**, marca **Editable** para escribir en ella. En **Orden, medida y fórmulas…** eliges las columnas, lo que
+llevan al añadir una fila, de dónde se trae un dato y su fórmula. Con **Solo los de este registro**, sus filas son las líneas del
+registro del formulario.
 
 Una caja **Contraseña** oculta lo que se escribe, pero lo guarda tal cual en la tabla.
 
@@ -75,8 +100,11 @@ orden y, si algo falla o se cancela, lo siguiente no se hace: con Guardar y Cerr
 |---|---|
 | Botones, enlaces, imágenes | Al pulsar, al hacer doble clic, al entrar, al salir |
 | Controles con datos | Al cambiar, al entrar, al salir, **si queda vacío**, **si no es válido**, **si es válido** |
+| Cualquiera | Al entrar, al salir y al mover el ratón; al soltar otro control encima |
+| Los que reciben el teclado | Al pulsar una tecla; `{tecla}` es cuál |
+| Tabla, árbol y vista de lista | Al elegir una fila |
 | Temporizador (Timer) | En cada tick |
-| Formulario | Al abrirse, antes de guardar, después de guardar, **si ocurre un error** |
+| Formulario | Al abrirse, antes de guardar, después de guardar, al cerrarse, **si ocurre un error** |
 
 ### Comprobar los datos
 En **Propiedades > Validación** eliges si el dato es obligatorio, los mensajes y las **reglas**: por ejemplo, «es mayor
@@ -88,15 +116,34 @@ control que falla se marca y explica el motivo.
   condiciones, eliges si deben cumplirse todas o basta una.
 - **Repetir varias veces**, **Repetir mientras** y **Por cada registro de** una tabla, con filtro si hace falta.
   «Salir del bucle» y «Pasar a la siguiente vuelta» funcionan dentro. Un bucle que pasa de 100.000 vueltas se detiene.
-- **Terminar aquí** deja de hacer lo que falte. En «Antes de guardar» impide que se guarde.
+- **Terminar aquí** deja de hacer lo que falte. En «Antes de guardar» impide que se guarde, y en «Al cerrarse», que se cierre.
+
+### Otras tablas
+- **Crear un registro**, **Cambiar registros** y **Borrar registros** actúan sobre cualquier tabla, no solo la del
+  formulario. Sin condiciones, los dos últimos afectan a todos. `{afectados}` dice a cuántos.
+- **Buscar un registro** hace una cosa si lo encuentra y otra si no; dentro se citan sus campos: `{productos.precio}`.
+- **Calcular de una tabla**: cantidad, suma, promedio, mínimo o máximo.
+- **Todo o nada**: si algo de dentro falla, se deshace todo. Úsalo para descontar existencias al vender.
 
 ### Variables y cálculos
 Una variable guarda un dato mientras el formulario está abierto. Se crea al elegir **Variable nueva…** donde se pide un
 control. **Calcular** suma, resta, multiplica, divide o saca un porcentaje.
 
+Las de **Proyecto > Variables de la aplicación** las comparten todas las ventanas: `{$iva}`.
+
+**Fórmulas.** Donde se pide un valor, el botón *fx* abre el editor: `={cantidad} * {precio}`. Hay funciones de números,
+textos, fechas y condiciones, con `;` entre sus datos: `=SI({total} > 100; {total} * 0,9; {total})`. `SUMA({tblLineas.importe})`
+suma una columna de una tabla que se edita. Un control con fórmula en **Calculado** se actualiza solo.
+
 En los textos, el botón **+** inserta un dato: un control `{txtNombre}`, una variable `{total}`, `{fecha}`, `{hora}` o, dentro
 de «Por cada registro», un campo `{ventas.total}`. Al cambiar el nombre de un control, sus citas se cambian solas. Un reloj
 es un temporizador de 1000 ms que pone `{hora}` en una etiqueta.
+
+### Procedimientos
+Un procedimiento es una lista de acciones con nombre que se usa desde varios sitios. Créalo en el explorador, di qué datos
+recibe y úsalo con **Usar un procedimiento**. Con **Devolver un valor**, quien lo usa recibe el resultado.
+
+**Abrir un formulario** también puede llevar datos: rellena los controles del formulario que se abre.
 
 ### Mensajes y peticiones
 - **Mostrar un mensaje**: ventana de información, correcto, advertencia o error. Espera a que se acepte.
@@ -111,6 +158,23 @@ es un temporizador de 1000 ms que pone `{hora}` en una etiqueta.
 **Si ocurre un error**, del formulario; si está vacío, aparece un aviso.
 
 **Ver > Lista de errores** revisa el proyecto; pulsa un error para ir al control.
+
+### Depurar
+Pulsa el punto que hay junto a una acción y ejecuta con **F5**. La aplicación se detiene antes de hacerla y el panel
+**Depuración** enseña los datos de ese momento. Puedes consultar uno o probar una fórmula, avanzar **paso a paso** (F8), pasar un
+procedimiento de una vez (Mayús+F8) o continuar (F5). Ahí salen también los errores. **Ctrl+F5** ejecuta sin detenerse.
+
+### Usuarios y permisos
+En **Proyecto > Usuarios y permisos** activas la entrada con usuario y contraseña, y creas los roles: qué formularios e informes ve
+cada uno y si puede crear, cambiar o eliminar. La primera vez, la aplicación pide crear a quien la administra. Los demás
+usuarios se crean dentro de ella, con la acción **Administrar los usuarios**.
+
+Los permisos los aplica la aplicación. Quien tenga acceso directo a la base de datos puede leerla: en un servidor, limita
+también sus cuentas. Al cambiar de rol, la persona tiene que volver a entrar.
+
+### Copias de seguridad
+**Hacer una copia de seguridad** guarda todas las tablas del proyecto en un archivo. **Restaurar una copia** cambia los datos actuales por los
+de la copia, todos o ninguno.
 
 ## 6. Gráficos
 Arrastra un **Gráfico**, elige la tabla, por qué campo se agrupa y qué se calcula. Para ver las ventas por mes: tabla
@@ -174,13 +238,20 @@ Pulsa **Generar aplicación**, marca los sistemas y elige la carpeta. Se revisa 
 En Windows, el `.exe` lleva el icono, el nombre y la versión de tu aplicación. En Linux el icono va en la ventana; con
 Wayland, algunos escritorios no lo enseñan.
 
+Con **Crear también el instalador** salen además:
+- **Linux**: un `.deb`, para Debian, Ubuntu y derivados. Instala también lo que necesita y añade la aplicación al menú.
+- **Windows**: un `.exe` que instala sin permiso de administrador, crea los accesos directos y permite quitarla desde la
+  configuración de Windows. Sin certificado, Windows puede mostrar una advertencia.
+
+Al instalar una versión nueva encima, los datos se conservan. Sube el número en **Propiedades de la aplicación**.
+
 Junto al programa queda `LICENCIAS-DE-TERCEROS.txt`: repártelo con él.
 
 Con SQLite, cada equipo empieza con una base vacía, que se guarda en:
 - Linux: `~/.local/share/visualcarf-apps/<identificador>/`
 - Windows: `%APPDATA%\visualcarf-apps\<identificador>\`
 
-Para hacer una copia de seguridad, cierra la aplicación y copia esa carpeta.
+Para guardarla, usa las copias de seguridad, o cierra la aplicación y copia esa carpeta.
 
 Con un servidor, la primera vez se piden los datos del servidor. Si marcas **Recordar en este equipo**, la contraseña
 queda sin cifrar en esa misma carpeta, legible solo por tu usuario en Linux.

@@ -7,6 +7,7 @@
 | `crates/puente` | Órdenes de Tauri sobre los datos, comunes al IDE y al motor. |
 | `crates/informes` | Crea los PDF, con sus letras, y los paquetes de Excel y Word. |
 | `crates/proyecto` | Mete el proyecto dentro del ejecutable y lo lee. |
+| `crates/instalador` | Instalador de Windows de las aplicaciones creadas. |
 | `ide` | Programa del IDE (Tauri 2). |
 | `motor` | Programa que ejecuta las aplicaciones creadas (Tauri 2). |
 | `web/src/nucleo` | Modelo del proyecto, generador de pantallas y controles. Lo usan los dos programas. |
@@ -92,6 +93,21 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
 - Al salir de un control se espera a que termine la pulsación: si no, un mensaje se comería el clic en otro botón.
 - Notificaciones del sistema sin dependencias pesadas: D-Bus con GLib en Linux y WinRT en Windows, donde la aplicación se
   registra en `HKCU\Software\Classes\AppUserModelId`.
+
+### Datos y lógica avanzada
+- `formula.ts` analiza y calcula las fórmulas; no usa `eval`. Los decimales se calculan sin los errores de coma flotante a la vista.
+- **Transacciones.** El puente abre una y devuelve su número (`lote`); las órdenes que lo llevan van por esa conexión. Si la
+  interfaz se cierra a medias, se deshace. `Lote.alDeshacer` devuelve también la pantalla a como estaba.
+- **Líneas de detalle** (`detalle.svelte.ts`): las filas viven en memoria hasta guardar y van en la transacción de su registro.
+  Lo que se escribe mientras se guarda, o mientras llega una lectura, no se pisa.
+- **Depurador.** El IDE abre el motor con `--depurar` y hablan por la entrada y la salida estándar: líneas `@vcarf {json}`.
+  `numerar` da a cada acción el mismo número en los dos lados. Una aplicación generada no se depura con su propio proyecto.
+- **Usuarios.** Contraseñas con Argon2id, en una tabla propia de la base. Sin sesión, el motor no
+  responde a ninguna orden de datos, ni abre ventanas o informes que el rol no pueda ver. Crear, cambiar y eliminar los limita
+  la interfaz. No sustituye a los permisos del servidor.
+- **Copias.** Un formato propio, igual para las tres bases, con las tablas en orden de sus relaciones. Se restaura en una transacción.
+- **Instaladores.** El `.deb` se escribe en Rust (ar, tar y gzip), sin `dpkg`. El de Windows es un programa propio con el
+  paquete al final: así los dos salen desde cualquiera de los dos sistemas, sin instalar nada.
 
 ### Informes
 - `reporte.ts` hace dos pasos sin depender de la interfaz: `desplegar` agrupa y calcula; `paginar` coloca los trazos de cada

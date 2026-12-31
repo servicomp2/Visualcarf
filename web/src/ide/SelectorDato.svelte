@@ -16,8 +16,10 @@
     lectura?: boolean
     /** Tablas de los bucles que rodean a la acción. */
     bucles?: string[]
+    /** Sin elegir también vale. */
+    opcional?: boolean
   }
-  let { valor, controles, etiqueta, alCambiar, variables = false, lectura = false, bucles = [] }: Props = $props()
+  let { valor, controles, etiqueta, alCambiar, variables = false, lectura = false, bucles = [], opcional = false }: Props = $props()
   let creando = $state(false)
   let error = $state('')
   const existentes = $derived([...new Set([...ide.parametros, ...variablesDe(ide.contexto)])])
@@ -50,9 +52,9 @@
   {#if calculado}
   <CampoValor valor={valor} {bucles} etiqueta={etiqueta} alCambiar={(v) => alCambiar(/^\s*=/.test(v) ? v : '')} />
   {:else}
-  <select class="campo" aria-label={etiqueta} value={valor} aria-invalid={!valor || valor === '@'}
+  <select class="campo" aria-label={etiqueta} value={valor} aria-invalid={(!valor && !opcional) || valor === '@'}
     onchange={(e) => { const v = e.currentTarget.value; if (v === '=') alCambiar('= '); else if (v === '@') { creando = true; e.currentTarget.value = valor } else alCambiar(v) }}>
-    {#if !valor}<option value="">Elegir…</option>{/if}
+    {#if opcional}<option value="">No guardarlo</option>{:else if !valor}<option value="">Elegir…</option>{/if}
     {#if controles.length}<optgroup label="Controles">{#each controles as c (c.id)}<option value={c.id}>{c.nombre}</option>{/each}</optgroup>{/if}
     {#if variables || lectura}
       <optgroup label="Variables">

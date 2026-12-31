@@ -224,6 +224,7 @@ export class Detalle {
     const enlace = this.control().enlace
     if (!t || !clave) throw new Fallo('La tabla que se edita necesita un campo clave.')
     const nuevos: Fila = {}
+    const enviado = { ...f.valores }
     for (const [k, v] of Object.entries(this.completa(f))) {
       const col = t.columnas.find((c) => c.nombre === k)
       if (!col || k === enlace || (f.original && String(f.original[k] ?? '') === String(v ?? ''))) continue
@@ -231,7 +232,9 @@ export class Detalle {
     }
     if (!f.original) f.original = await d.insertar(t.nombre, enlace ? { ...nuevos, [enlace]: maestro } : nuevos)
     else if (Object.keys(nuevos).length) f.original = await d.actualizar(t.nombre, f.original[clave], nuevos)
-    f.valores = { ...f.original }
-    f.tocada = false
+    // Lo que se haya escrito mientras se guardaba sigue ahí, pendiente de la próxima vez.
+    const despues = Object.entries(f.valores).filter(([k, v]) => v !== (enviado[k] ?? null) && !(v === null && enviado[k] === undefined))
+    f.valores = { ...f.original, ...Object.fromEntries(despues) }
+    f.tocada = despues.length > 0
   }
 }

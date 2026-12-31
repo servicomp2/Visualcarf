@@ -219,7 +219,8 @@ fn main() {
             std::fs::create_dir_all(&datos)?;
             app.state::<sesion::Globales>().reiniciar(&proyecto);
             app.state::<Abierta>().bloquear(sesion::con_usuarios(&proyecto));
-            if std::env::args().nth(3).as_deref() == Some("--depurar") {
+            // Solo con un proyecto abierto desde el IDE: una aplicación generada no enseña sus datos por la salida.
+            if carpeta.is_some() && std::env::args().nth(3).as_deref() == Some("--depurar") {
                 depurar::empezar(app.handle());
             }
             app.manage(Aplicacion {

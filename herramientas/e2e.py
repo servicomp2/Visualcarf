@@ -268,7 +268,7 @@ def usar_ide(n):
     n.clic("button", "Generar aplicación")
     n.escribe("#carpeta-salida", str(TMP / "salida"))
     n.clic(".dialogo button", "Generar")
-    n.cumple("return document.querySelectorAll('.hecho').length === 2 || document.querySelector('.dialogo .error')", "la generación termina", 20)
+    n.cumple("return document.querySelectorAll('.hecho').length === 4 || document.querySelector('.dialogo .error')", "la generación termina", 30)
     n.captura("6-generar")
     assert not n.busca(".dialogo .error"), n.js("return document.querySelector('.dialogo').innerText")
     print(n.js("return [...document.querySelectorAll('.hecho')].map(h => h.innerText).join('\\n')"))
@@ -401,6 +401,49 @@ def servidores():
             print(f"{motor} sin probar: falta {variable}")
 
 
+def instaladores(salida):
+    """El .deb se extrae con dpkg-deb; el de Windows instala, actualiza y quita dentro de un Wine aparte."""
+    deb = next(salida.glob("*_amd64.deb"))
+    subprocess.run(["dpkg-deb", "-x", deb, TMP / "deb"], check=True)
+    instalado = next((TMP / "deb/usr/lib").glob("*/mi-tienda"))
+    assert instalado.read_bytes() == (salida / "mi-tienda-linux/mi-tienda").read_bytes()
+    if not shutil.which("wine"):
+        print("Instalador de Windows sin probar: falta Wine")
+        return instalado
+    exe = next(salida.glob("*-instalador.exe"))
+    # Una carpeta personal y un Wine nuevos: no se toca nada de quien hace la prueba.
+    casa = TMP / "wine"
+    casa.mkdir()
+    env = {**os.environ, "HOME": str(casa), "WINEPREFIX": str(casa / "p"), "WINEDEBUG": "-all", "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d"}
+    wine = lambda *a: subprocess.run(["wine", *map(str, a)], env=env, capture_output=True, timeout=90)
+    try:
+        r = wine(exe, "/S")
+        assert r.returncode == 0, r
+        programa = next((casa / "p/drive_c/users").glob("*/AppData/Local/Programs/mi-tienda"))
+        esta = lambda: sorted(p.name for p in programa.iterdir())
+        assert esta() == ["LICENCIAS-DE-TERCEROS.txt", "WebView2Loader.dll", "aplicacion.json", "desinstalar.exe", "mi-tienda.exe"], esta()
+        assert (programa / "mi-tienda.exe").read_bytes() == (salida / "mi-tienda-windows/mi-tienda.exe").read_bytes()
+        accesos = lambda: [p for p in (casa / "p/drive_c/users").rglob("*.lnk") if "Tienda" in p.name]
+        assert len(accesos()) == 2, accesos()
+        clave = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+        assert "Mi Tienda" in wine("reg", "query", clave, "/s").stdout.decode(errors="replace")
+        # Encima de la anterior: respeta el acceso que se quitó y lo que haya en la carpeta.
+        next(a for a in accesos() if "Desktop" in str(a)).unlink()
+        (programa / "mio.txt").write_text("x")
+        assert wine(exe, "/S").returncode == 0
+        assert len(accesos()) == 1, accesos()
+        assert wine(programa / "desinstalar.exe", "/S").returncode == 0
+        fin = time.time() + 20
+        while esta() != ["mio.txt"] or accesos():
+            assert time.time() < fin, (esta(), accesos())
+            time.sleep(0.2)
+        assert "Mi Tienda" not in wine("reg", "query", clave, "/s").stdout.decode(errors="replace")
+    finally:
+        wine("wineboot", "-k")
+    print("Instaladores: correcto")
+    return instalado
+
+
 def main():
     sesion = None
     parte = os.environ.get("VCARF_PARTE")
@@ -412,7 +455,7 @@ def main():
         usar_ide(sesion)
         sesion.cerrar()
         print("IDE: correcto")
-        app = TMP / "salida/mi-tienda-linux/mi-tienda"
+        app = instaladores(TMP / "salida")
         sesion = Navegador(app)
         usar_aplicacion(sesion)
         sesion.cerrar()

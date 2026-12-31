@@ -8,7 +8,7 @@
 
   let { proyecto, yo, alCerrar }: { proyecto: Proyecto; yo: Usuario | null; alCerrar: () => void } = $props()
   type Ficha = Omit<Usuario, 'id'> & { id: number | null; contrasena: string }
-  let lista = $state.raw<Usuario[]>([])
+  let lista = $state.raw<Usuario[] | null>(null)
   let ficha = $state<Ficha | null>(null)
   let error = $state('')
   const roles = $derived([ADMINISTRADOR, ...(proyecto.roles ?? []).map((r) => r.id)])
@@ -18,6 +18,7 @@
       lista = await invoke('usuarios_listar')
     } catch (e) {
       error = mensajeError(e)
+      lista ??= []
     }
   }
   async function guardar(e: SubmitEvent) {
@@ -57,14 +58,15 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="botones"><button type="button" class="btn" onclick={() => { ficha = null; error = '' }}>Cancelar</button><button class="btn principal">Guardar</button></div>
       </form>
-    {:else}
+    {:else if lista}
+      <!-- Hasta que llega la lista no se enseña nada: la ventana crecería y movería los botones. -->
       <table>
         <thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th></th></tr></thead>
         <tbody>
           {#each lista as u (u.id)}
             <tr class={{ apagado: !u.activo }}>
               <td>{u.usuario}</td><td>{u.nombre}</td><td>{nombreRol(proyecto, u.rol)}{u.activo ? '' : ' (sin acceso)'}</td>
-              <td class="botones"><button class="btn" onclick={() => (ficha = { ...u, contrasena: '' })}>Cambiar</button>{#if u.id !== yo?.id}<button class="btn" onclick={() => eliminar(u)}>Eliminar</button>{/if}</td>
+              <td class="orden"><button class="btn" onclick={() => (ficha = { ...u, contrasena: '' })}>Cambiar</button>{#if u.id !== yo?.id}<button class="btn" onclick={() => eliminar(u)}>Eliminar</button>{/if}</td>
             </tr>
           {/each}
         </tbody>
@@ -85,5 +87,7 @@
   th, td { padding: 7px 8px; border-bottom: 1px solid var(--linea); text-align: left; }
   .apagado { color: var(--tenue); }
   .botones { display: flex; justify-content: flex-end; gap: 8px; }
+  .orden { text-align: right; white-space: nowrap; }
+  .orden .btn + .btn { margin-left: 8px; }
   .error { color: var(--error); }
 </style>

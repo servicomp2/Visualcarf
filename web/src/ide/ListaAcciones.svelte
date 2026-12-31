@@ -184,7 +184,7 @@
         {/if}
         {#if 'control' in a}
           {#if ['calcular', 'pedir', 'cuenta'].includes(a.tipo)}<span class="rotulo">Guardar en</span>{:else if a.tipo === 'llamar'}<span class="rotulo">Resultado en (opcional)</span>{:else if a.tipo === 'crear_registro'}<span class="rotulo">Guardar su clave en (opcional)</span>{/if}
-          <SelectorDato valor={a.control} controles={controles(a.tipo)} variables={CON_VARIABLES.includes(a.tipo)} etiqueta="Control" alCambiar={(control) => en(i, { control })} />
+          <SelectorDato valor={a.control} controles={controles(a.tipo)} variables={CON_VARIABLES.includes(a.tipo)} etiqueta="Control" opcional={a.tipo === 'llamar' || a.tipo === 'crear_registro'} alCambiar={(control) => en(i, { control })} />
         {/if}
         {#if 'valor' in a}<CampoValor valor={a.valor} {bucles} etiqueta="Valor" placeholder="Valor" alCambiar={(valor) => en(i, { valor })} />{/if}
         {#if 'texto' in a}<CampoValor parrafo valor={a.texto} {bucles} etiqueta={a.tipo === 'preguntar' ? 'Pregunta' : 'Mensaje'} placeholder="Texto" alCambiar={(texto) => en(i, { texto })} />{/if}
@@ -217,7 +217,7 @@
   .bloque { padding: 6px; border: 1px solid var(--linea); border-left: 3px solid var(--acento); border-radius: 4px; background: color-mix(in srgb, var(--acento) 4%, transparent); }
   .cabeza { display: flex; align-items: center; gap: 1px; }
   .punto { flex: none; width: 12px !important; }
-  .punto::after { content: ''; width: 9px; height: 9px; border: 1px solid var(--borde); border-radius: 50%; opacity: 0; }
+  .punto::after { content: ''; width: 9px; height: 9px; border: 1px solid var(--borde); border-radius: 50%; opacity: 0.45; }
   .punto:is(:hover, :focus-visible)::after { opacity: 1; }
   .punto[aria-pressed='true']::after { opacity: 1; border-color: var(--error); background: var(--error); }
   .pausa > .cabeza { background: color-mix(in srgb, var(--error) 12%, transparent); border-radius: 3px; }

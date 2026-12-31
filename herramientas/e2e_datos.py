@@ -8,9 +8,9 @@ VCARF_MOTOR y VCARF_IDE indican otros ejecutables; tienen que ser los de desarro
 """
 import json, os, shutil, sqlite3, subprocess, sys, time
 from pathlib import Path
-from e2e import RAIZ, TMP, CTRL, Navegador
+from e2e import RAIZ, TMP, CTRL, Navegador, crear_tabla
 from e2e_controles import MOTOR, c, poner, texto
-from e2e_logica import nota, si
+from e2e_logica import Editor, nota
 
 TODAS = {"unir": "todas", "lista": []}
 donde = lambda campo, operador, valor="": {"unir": "todas", "lista": [{"control": campo, "operador": operador, "valor": valor}]}
@@ -284,6 +284,142 @@ def usar_nuevos(n):
     n.captura("d8-divisor")
 
 
+def menu(n, titulo, opcion):
+    n.clic(".barra-menu button", titulo)
+    n.clic("[role^=menuitem]", opcion)
+
+
+def usar_ide(n):
+    n.escribe("#nombre-proyecto", "Tienda")
+    n.escribe("#carpeta-proyecto", str(TMP))
+    n.clic("button", "Crear proyecto")
+    n.clic("button", "Crear tabla")
+    crear_tabla(n, "productos", [("nombre", "texto", None), ("precio", "decimal", None)])
+    # Los registros se escriben en la propia tabla.
+    n.clic(".datos button", "Agregar fila")
+    fila = lambda i, c: f".datos tbody tr:nth-child({i}) [data-columna={c}] input"
+    n.escribe(fila(1, "nombre"), "Pan")
+    n.escribe(fila(1, "precio"), "2,5")
+    n.js("document.activeElement.blur()")
+    fin = time.time() + 8
+    while sqlite3.connect(TMP / "tienda/datos.db").execute("SELECT nombre, precio FROM productos").fetchall() != [("Pan", 2.5)]:
+        assert time.time() < fin, "El registro escrito en el IDE no se guarda"
+        time.sleep(0.05)
+    n.captura("d10-registros")
+
+    n.clic(".explorador [aria-label='Tabla nueva']")
+    crear_tabla(n, "facturas", [("cliente", "texto", None), ("total", "decimal", None)])
+    n.clic(".explorador [aria-label='Tabla nueva']")
+    crear_tabla(n, "lineas", [("factura", None, "facturas"), ("producto", None, "productos"), ("cantidad", "decimal", None), ("precio", "decimal", None), ("importe", "decimal", None)])
+    n.clic(".tablas .item, .explorador .item", "facturas")
+    n.espera(".editor h2", "facturas")
+    n.elige("[aria-label='Tabla de detalle']", "lineas")
+    n.clic("button", "Generar pantallas")
+    n.clic(".formularios .item", "frmFacturasFicha")
+    n.espera(".hoja [data-nombre=tblLineas]")
+    n.captura("d11-ficha")
+
+    # Procedimiento con un dato y un resultado, con una parada para depurar.
+    n.clic(".explorador [aria-label='Procedimiento nuevo']")
+    n.elige("#proc-nombre", "Doble")
+    n.clic("button", "Añadir dato")
+    n.elige("[aria-label='Dato 1']", "cifra")
+    n.clic(".acciones button", "Añadir acción")
+    n.elige("[aria-label='Acción 1']", "poner")
+    n.elige("[data-accion='1'] [aria-label=Control]", "@")
+    n.escribe("[aria-label='Nombre de la variable']", "r")
+    n.js("document.activeElement.blur()")
+    n.escribe("[data-accion='1'] [aria-label=Valor]", "={cifra} * 2")
+    n.clic(".acciones button", "Añadir acción")
+    n.elige("[aria-label='Acción 2']", "devolver")
+    n.escribe("[data-accion='2'] [aria-label^=Valor], [data-accion='2'] input", "{r}")
+    n.clic("[aria-label='Pausar en la acción 2']")
+    n.espera("[aria-label='Pausar en la acción 2'][aria-pressed=true]")
+    n.captura("d12-procedimiento")
+
+    menu(n, "Proyecto", "Variables de la aplicación")
+    n.clic(".dialogo button", "Añadir variable")
+    n.elige("[aria-label='Nombre de la variable 1']", "total")
+    n.escribe("[aria-label='Valor inicial de total']", "7")
+    n.clic(".dialogo .cerrar")
+
+    # El formulario inicial usa el procedimiento al abrirse.
+    n.clic(".formularios .item", "frmFacturas")
+    n.espera(".hoja [data-nombre=tblFacturas]")
+    n.elige(".propiedades .objeto", "")
+    n.clic(".propiedades button[title=Eventos], .propiedades button[aria-label=Eventos]")
+    n.clic(".propiedades .acciones button", "Añadir acción")
+    n.elige(".propiedades [aria-label='Acción 1']", "llamar")
+    n.escribe(".propiedades [data-accion='1'] [aria-label=cifra]", "{$total}")
+    n.clic(".herramientas button", "Ejecutar")
+    n.cumple("return document.querySelector('.depuracion .donde')?.textContent.includes('Antes de 2')", "se detiene en la segunda acción", 15)
+    n.captura("d13-depurador")
+    datos = n.js("return document.querySelector('.depuracion .datos').innerText")
+    assert "cifra" in datos and "14" in datos and "$total" in datos, datos
+    n.escribe("[aria-label='Consultar un dato o una fórmula']", "{cifra} + 1")
+    n.clic(".depuracion button", "Ver")
+    n.espera(".consulta b", "8")
+    n.clic(".herramientas [aria-label='Paso a paso']")
+    n.clic(".herramientas [aria-label=Continuar], .herramientas [aria-label=Ejecutar]")
+    n.cumple("return !document.querySelector('.depuracion .donde')", "la aplicación sigue")
+    n.clic(".herramientas [aria-label=Detener]")
+    n.cumple("return document.querySelector('.herramientas [aria-label=Detener]').disabled", "la aplicación se detiene")
+
+    # Columnas de las líneas.
+    n.clic(".formularios .item", "frmFacturasFicha")
+    n.espera(".hoja [data-nombre=tblLineas]")
+    lineas = n.js("return [...document.querySelectorAll('.propiedades .objeto option')].find(o => o.textContent.startsWith('tblLineas')).value")
+    n.elige(".propiedades .objeto", lineas)
+    n.clic(".propiedades button[title=Propiedades], .propiedades button[aria-label=Propiedades]")
+    n.clic(".propiedades button", "Orden, medida y fórmulas…")
+    n.elige(".dialogo [aria-label='Añadir columna']", "=")
+    n.espera(".dialogo .signos")
+    n.captura("d14-formula")
+    n.clic(".dialogo button", "Cancelar")
+    n.captura("d15-columnas")
+    n.clic(".dialogo [aria-label='Quitar calculo1']")
+    n.clic(".dialogo button", "Listo")
+
+    # Un grupo de controles se guarda y se vuelve a colocar.
+    n.clic(".herramientas [aria-label='Formulario nuevo']")
+    n.espera(".ventana > .barra", "Formulario nuevo")
+    x, y = n.js("const r = document.querySelector('.hoja').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]")
+    n.arrastra(n.pieza("boton"), [x + 40, y + 48])
+    n.arrastra(n.pieza("boton"), [x + 40, y + 168])
+    ir = lambda px, py: {"type": "pointerMove", "duration": 40, "x": px, "y": py}
+    # A tres puntos del borde de otro control, la guía lo encaja.
+    n.raton([ir(x + 90, y + 180), {"type": "pointerDown", "button": 0}, ir(x + 200, y + 200), ir(x + 93, y + 220)])
+    n.cumple("return document.querySelectorAll('.hoja .guia').length > 0", "se ven las guías")
+    n.captura("d16-guias")
+    n.raton([{"type": "pointerUp", "button": 0}])
+    izquierda = "return document.querySelector('[data-nombre={}]').style.left"
+    assert n.js(izquierda.format("btnBoton2")) == n.js(izquierda.format("btnBoton")), "la guía no alinea"
+    n.js("document.querySelector('.hoja').focus()")
+    n.teclas(CTRL, "a")
+    menu(n, "Formato", "Guardar como control propio…")
+    n.escribe("#nombre-plantilla", "Par")
+    n.clic(".dialogo button", "Guardar")
+    n.doble(n.centro(n.espera("[data-plantilla=Par]")))
+    n.cumple("return document.querySelectorAll('.hoja [data-nombre^=btnBoton]').length === 4", "el control propio se coloca")
+
+    menu(n, "Proyecto", "Usuarios y permisos")
+    n.clic("#con-usuarios")
+    n.clic(".dialogo [aria-label='Eliminar: frmFacturasFicha']")
+    n.captura("d17-permisos")
+    n.clic(".dialogo .cerrar")
+    n.clic(".herramientas [aria-label=Guardar]")
+    fin = time.time() + 8
+    ruta = TMP / "tienda/tienda.vcarf"
+    while not (p := json.loads(ruta.read_text())).get("roles"):
+        assert time.time() < fin, "El proyecto no se guarda"
+        time.sleep(0.05)
+    ficha = next(f for f in p["formularios"] if f["nombre"] == "frmFacturasFicha")
+    assert p["roles"][0]["formularios"] == {ficha["id"]: ["ver", "crear", "cambiar"]}, p["roles"]
+    lineas = next(k for k in ficha["controles"] if k["nombre"] == "tblLineas")
+    assert lineas["editable"] and lineas["enlace"] == "factura", lineas
+    assert p["variables"] == [{"nombre": "total", "inicial": "7"}] and p["procedimientos"][0]["parametros"] == ["cifra"], p["procedimientos"]
+
+
 if __name__ == "__main__":
     os.environ["VCARF_GUARDAR_EN"] = str(TMP / "salida")
     (TMP / "salida").mkdir()
@@ -298,5 +434,15 @@ if __name__ == "__main__":
             base()
             ejecutar(nuevos(), usar_nuevos, "controles")
             print("Controles nuevos: correcto")
+        if parte in (None, "ide"):
+            n = Editor(os.environ.get("VCARF_IDE", RAIZ / "target/debug/visualcarf"))
+            try:
+                usar_ide(n)
+            except BaseException:
+                n.captura("fallo-ide")
+                raise
+            finally:
+                n.cerrar()
+            print("Procedimientos, depurador, permisos, guías y control propio en el IDE: correcto")
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

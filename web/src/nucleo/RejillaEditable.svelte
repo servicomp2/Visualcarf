@@ -80,7 +80,9 @@
     if (!f.tocada || guardando.has(f.n) || !d.filas.some((o) => o.n === f.n)) return
     guardando.add(f.n)
     try {
-      await d.guardarFila(datos, f)
+      // Si se volvió a la fila mientras se guardaba y ya se ha salido otra vez, queda algo por guardar.
+      do await d.guardarFila(datos, f)
+      while (f.tocada && !tr.contains(document.activeElement))
       alGuardar?.()
     } catch (x) {
       f.error = mensajeError(x)
