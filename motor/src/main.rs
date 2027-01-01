@@ -6,6 +6,7 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
+use vcarf_datos::consultas::Guardada;
 use vcarf_datos::{Base, Conexion, Tabla};
 use vcarf_puente::Abierta;
 
@@ -127,6 +128,11 @@ async fn conectar(app: &Aplicacion, abierta: &Abierta, conexion: Value) -> Resul
     if local {
         crear_tablas(&base, &app.proyecto).await?;
     }
+    // Las consultas son parte de la aplicación: se crean en cualquier base, también en la de un servidor.
+    if let Some(c) = app.proyecto.get("consultas") {
+        let consultas: Vec<Guardada> = serde_json::from_value(c.clone()).map_err(|e| format!("Las consultas del proyecto no son válidas: {e}"))?;
+        base.poner_consultas(&consultas, false).await.map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -137,7 +143,7 @@ async fn crear_tablas(base: &Base, proyecto: &Value) -> Result<(), String> {
         serde_json::from_value(esquema.clone()).map_err(|e| format!("Las tablas del proyecto no son válidas: {e}"))?;
     let mut hay: Vec<String> =
         base.esquema().await.map_err(|e| e.to_string())?.into_iter().map(|t| t.nombre).collect();
-    faltan.retain(|t| !hay.contains(&t.nombre));
+    faltan.retain(|t| !t.vista && !hay.contains(&t.nombre));
     // Primero las tablas de las que dependen otras.
     while !faltan.is_empty() {
         let lista = faltan.iter().position(|t| {

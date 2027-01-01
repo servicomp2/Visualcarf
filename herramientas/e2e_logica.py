@@ -188,9 +188,15 @@ def app():
 class Editor(Navegador):
     def espera(self, selector, texto=None, seg=8):
         """Los paneles se desplazan: lo que se va a usar queda en el centro."""
-        e = super().espera(selector, texto, seg)
-        self.js("arguments[0].scrollIntoView({block: 'center'})", e)
-        return e
+        for _ in range(5):
+            e = super().espera(selector, texto, seg)
+            try:
+                self.js("arguments[0].scrollIntoView({block: 'center'})", e)
+                return e
+            except RuntimeError:
+                # La pantalla se ha vuelto a dibujar entre una cosa y otra.
+                time.sleep(0.1)
+        raise AssertionError(f"No se queda quieto: {selector}")
 
 
 def montar(n):

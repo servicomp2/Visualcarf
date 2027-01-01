@@ -2,7 +2,11 @@
 # Uso: source herramientas/servidores.sh; abrir_servidores   (al terminar: cerrar_servidores)
 abrir_servidores() {
   local bin puerto
-  servidores=$(TMPDIR=/tmp mktemp -d) # los sockets no admiten rutas largas
+  # En memoria si se puede: son desechables y en disco tardan mucho más. Los sockets no admiten rutas largas.
+  local raiz=/tmp
+  [ -w /dev/shm ] && [ "$(df --output=avail -m /dev/shm | tail -1)" -gt 2000 ] && raiz=/dev/shm
+  servidores=$(TMPDIR=$raiz mktemp -d)
+  export VCARF_TEMPORAL="$servidores"
   libre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
   bin=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
   if [ -n "$bin" ]; then

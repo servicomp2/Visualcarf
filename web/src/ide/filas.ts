@@ -116,7 +116,7 @@ export function filasControl(p: Proyecto, f: Formulario, c: Control, tablas: Tab
     fila('Datos', 'calculo', 'Calculado', 'formula', 'Fórmula que da el valor: ={numCantidad} * {numPrecio}. Con una tabla editable: =SUMA({tblLineas.importe}).', { poner: (o, v) => (o.calculo = nada(v)) })
   if (es('lista', 'lista_visible', 'opciones', 'combo', 'casillas')) {
     fila('Datos', 'relacion', 'Opciones desde', 'lista', 'Tabla de la que salen las opciones.', {
-      opciones: [['', 'Escribirlas aquí'], ...lista(tablas.map((t) => t.nombre))],
+      opciones: [['', 'Escribirlas aquí'], ...lista(tablas.filter((t) => !t.vista).map((t) => t.nombre))],
       leer: (o) => o.relacion?.tabla,
       poner: (o, v) => {
         const t = tablas.find((t) => t.nombre === v)
@@ -333,7 +333,7 @@ export function filasFormulario(p: Proyecto, f: Formulario, tablas: Tabla[]): Fi
   const posibles = p.formularios.filter((o) => o.id !== f.id && !heredaDe(p, o, f.id))
   if (posibles.length) fila('Diseño', 'base', 'Hereda de', 'lista', 'Lleva los controles y las acciones de otro formulario. Lo que cambies allí cambia también aquí.', {
     opciones: [['', 'Ninguno'], ...posibles.map((o): [string, string] => [o.id, o.nombre])], poner: (o, x) => (o.base = nada(x)) })
-  fila('Datos', 'tabla', 'Tabla que edita', 'lista', 'Tabla en la que guardan sus controles.', { opciones: [['', antepasados(p, f).findLast((o) => o.tabla) ? 'La que hereda' : 'Ninguna'], ...tablas.map((t): [string, string] => [t.nombre, t.nombre])], poner: (o, x) => (o.tabla = x || null) })
+  fila('Datos', 'tabla', 'Tabla que edita', 'lista', 'Tabla en la que guardan sus controles.', { opciones: [['', antepasados(p, f).findLast((o) => o.tabla) ? 'La que hereda' : 'Ninguna'], ...tablas.filter((t) => !t.vista).map((t): [string, string] => [t.nombre, t.nombre])], poner: (o, x) => (o.tabla = x || null) })
   fila('Apariencia', 'colorFondo', 'Color de fondo', 'color', 'Vacío: el del tema.', { poner: (o, x) => (o.colorFondo = nada(x)) })
   fila('Comportamiento', 'enMenu', 'Aparece en el menú', 'si', 'En la navegación lateral de la aplicación.')
   fila('Comportamiento', 'inicio', 'Formulario de inicio', 'si', 'El primero que se abre.', { leer: (o) => p.inicio === o.id, poner: (o, x) => (p.inicio = x ? o.id : null) })

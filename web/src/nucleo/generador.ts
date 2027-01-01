@@ -192,6 +192,8 @@ export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
   ])
   for (const q of p.procedimientos ?? []) pendientes.push(...deAcciones(q.acciones))
   for (const i of p.informes ?? []) pendientes.push(i.tabla, ...elementosDe(i).map((e) => e.relacion?.tabla))
+  // El motor crea las consultas: necesitan sus tablas.
+  for (const c of p.consultas ?? []) pendientes.push(...c.fuentes.map((f) => f.tabla))
   const usadas = new Set<string>()
   while (pendientes.length) {
     const nombre = pendientes.pop()
@@ -200,7 +202,7 @@ export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
     usadas.add(t.nombre)
     pendientes.push(...t.columnas.map((c) => c.referencia))
   }
-  return tablas.filter((t) => usadas.has(t.nombre))
+  return tablas.filter((t) => usadas.has(t.nombre) && !t.vista)
 }
 
 const ESPECIALES = ['pagina', 'paginas', 'fecha', 'hora', 'registro', 'grupo']
@@ -251,6 +253,7 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
       if ('tabla' in a) {
         const t = tabla(a.tabla)
         if (!t) di(a.tabla ? `la tabla «${a.tabla}» no existe.` : 'elige la tabla de una acción.')
+        else if (t.vista && ['crear_registro', 'cambiar_registros', 'borrar_registros'].includes(a.tipo)) di(`«${t.nombre}» es una consulta: sus registros no se pueden cambiar.`)
         else {
           if ('filtro' in a) condiciones(di, t, a.filtro)
           if ('valores' in a) for (const v of a.valores) if (!t.columnas.some((q) => q.nombre === v.nombre)) di(`el campo «${v.nombre}» no existe en «${t.nombre}».`)
@@ -285,6 +288,7 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
     if (propio.base && f === propio) avisos.push(`${f.nombre}: el formulario del que hereda ya no existe.`)
     const ajenos = new Set(f.controles.filter((c) => !propio.controles.some((k) => k.id === c.id)).map((c) => c.nombre.toLowerCase()))
     if (propio.tabla && !tabla(propio.tabla)) avisos.push(`${f.nombre}: la tabla «${f.tabla}» no existe.`)
+    if (tabla(propio.tabla)?.vista) avisos.push(`${f.nombre}: «${f.tabla}» es una consulta. Elige una tabla y enseña la consulta en una Tabla de datos.`)
     for (const c of propio.controles) {
       if (ajenos.has(c.nombre.toLowerCase())) avisos.push(`${f.nombre}.${c.nombre}: ya hay un control con ese nombre en el formulario del que hereda.`)
       const donde = `${f.nombre}.${c.nombre}`
@@ -304,6 +308,7 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
         if (!f.tabla) di('enseña solo los datos del registro, pero el formulario no tiene tabla.')
         else if (tabla(c.tabla) && !tabla(c.tabla)!.columnas.some((k) => k.nombre === c.enlace)) di(`el campo «${c.enlace}» no existe.`)
       }
+      if (c.relacion && tabla(c.relacion.tabla)?.vista) di(`«${c.relacion.tabla}» es una consulta: las opciones tienen que salir de una tabla.`)
       if (c.relacion && !tabla(c.relacion.tabla)) avisos.push(`${donde}: la tabla «${c.relacion.tabla}» no existe.`)
       if (c.tipo === 'rejilla') {
         const t = tabla(c.tabla)

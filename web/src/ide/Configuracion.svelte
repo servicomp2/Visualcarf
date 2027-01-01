@@ -79,6 +79,10 @@
           {@render marca('Propiedades', pref.propiedades, (v) => (pref.propiedades = v))}
           {@render marca('Descripción de cada propiedad', pref.descripcion, (v) => (pref.descripcion = v))}
         </fieldset>
+        <fieldset>
+          <legend>Opciones avanzadas</legend>
+          {@render marca('Editor de órdenes SQL, en el menú Base de datos', pref.sql, (v) => (pref.sql = v))}
+        </fieldset>
       {:else if actual === 'disenador'}
         {@render marca('Mostrar la cuadrícula', pref.mostrarCuadricula, (v) => (pref.mostrarCuadricula = v))}
         {@render marca('Ajustar los controles a la cuadrícula', pref.ajustar, (v) => (pref.ajustar = v))}

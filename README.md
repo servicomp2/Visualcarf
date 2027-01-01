@@ -36,7 +36,7 @@ herramientas/motores.sh                  # motores de Linux y Windows, en salida
 cargo run -p visualcarf                  # abre el IDE
 herramientas/pruebas.sh                  # pruebas automáticas
 herramientas/instaladores.sh linux       # .deb; con «windows», el instalador .exe
-herramientas/publicar.sh parche          # publica la versión siguiente (solo el autor)
+herramientas/publicar.sh parche          # prepara la versión siguiente; GitHub compila los paquetes (solo el autor)
 ```
 
 ## Autor y licencia

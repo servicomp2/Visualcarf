@@ -1,0 +1,18 @@
+name: Preparar el equipo
+description: Instala lo que hace falta para compilar VisualCarf para Linux y Windows.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+    - shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev \
+          gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 nsis >/dev/null
+        rustup toolchain install "$RUST" --profile minimal --target x86_64-pc-windows-gnu
+        rustup default "$RUST"
+        npm ci --prefix web

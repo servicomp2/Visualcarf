@@ -274,11 +274,11 @@
 {:else if c.tipo === 'color'}
   <input class="campo lleno" type="color" value={actual || '#000000'} {...comun} onchange={leer} />
 {:else if c.tipo === 'fecha'}
-  <input class="campo lleno" type="date" value={actual} readonly={c.soloLectura} {...comun} onchange={leer} />
+  <input class="campo lleno" data-vacia={actual ? undefined : ''} type="date" value={actual} readonly={c.soloLectura} {...comun} onchange={leer} />
 {:else if c.tipo === 'hora'}
-  <input class="campo lleno" type="time" value={actual} readonly={c.soloLectura} {...comun} onchange={leer} />
+  <input class="campo lleno" data-vacia={actual ? undefined : ''} type="time" value={actual} readonly={c.soloLectura} {...comun} onchange={leer} />
 {:else if c.tipo === 'fecha_hora'}
-  <input class="campo lleno" type="datetime-local" value={actual.replace(' ', 'T').slice(0, 16)} readonly={c.soloLectura} {...comun} onchange={leer} />
+  <input class="campo lleno" data-vacia={actual ? undefined : ''} type="datetime-local" value={actual.replace(' ', 'T').slice(0, 16)} readonly={c.soloLectura} {...comun} onchange={leer} />
 {:else if c.tipo === 'calendario'}
   <Calendario {valor} activo={c.activo} {etiqueta} estilo={css} {alCambiar} />
 {:else if c.tipo === 'texto'}

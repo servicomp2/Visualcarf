@@ -18,7 +18,47 @@ con ella. En los formularios aparecerá como una lista con los nombres.
 Los cambios en las tablas se aplican al momento en la base de datos y **no se pueden deshacer**. Al cambiar el nombre de un
 campo se actualizan los formularios, los informes y las fórmulas que lo usan.
 
-En **Registros**, debajo de los campos, puedes escribir los datos directamente. Cada fila se guarda al salir de ella.
+### Registros
+Con una tabla abierta, en **Registros** se escriben los datos. Cada fila se guarda al salir de ella.
+- Pulsa el título de una columna para ordenar, y su embudo para filtrar.
+- Marca varias filas para copiarlas o eliminarlas juntas.
+- Para pegar desde Excel, copia las celdas allí, ponte en la primera casilla y pulsa Ctrl+V. Si empiezas en una fila nueva, se
+  añaden registros. Si algún dato no vale, no se pega ninguno y se dice cuál es.
+
+### Estructura
+En **Estructura** se cambia cada campo: nombre, tipo, si es obligatorio, si no se puede repetir, su valor por defecto y su
+relación. **Al borrarlo** decide qué pasa al borrar el registro relacionado: impedirlo, borrar también los que dependen
+de él o dejarlos sin relación. Si los datos que ya hay no admiten el cambio, no se hace.
+
+Más abajo están los índices, que aceleran las búsquedas. En **Más** se cambia el nombre de la tabla, se duplica, se vacía y se elimina.
+
+### Diagrama
+**Base de datos > Diagrama de tablas** dibuja las tablas y sus relaciones. Arrastra un campo hasta otra tabla para
+relacionarlas; si arrastras la clave, se crea el campo que falta. Pulsa una línea para cambiar la relación o quitarla.
+
+### Consultas
+Una consulta reúne datos de varias tablas, los filtra y los resume: por ejemplo, lo comprado por cada cliente.
+1. Pulsa **Consulta nueva** y añade las tablas. Si están relacionadas, se unen solas.
+2. Marca los campos. En **Se calcula** eliges sumar, contar, promediar, el mínimo o el máximo; los demás campos agrupan.
+3. Añade filtros y el orden. El resultado se ve debajo.
+
+Después se usa como una tabla más en tablas de datos, gráficos e informes. Solo se lee: los registros se cambian en sus tablas.
+Mientras una consulta use un campo, ese campo no se puede eliminar.
+
+### Importar y exportar
+**Base de datos > Importar datos** admite CSV, Excel (`.xlsx`, `.xls`, `.ods`) y SQL. Elige a qué campo va cada columna, o deja
+que se cree una tabla nueva. Si un registro falla, no se importa ninguno y se dice dónde está el fallo.
+
+**Exportar**, en los registros de una tabla, guarda en CSV, Excel o SQL lo que se esté viendo. **Base de datos > Exportar a SQL**
+guarda todas las tablas, con las órdenes del motor que elijas.
+
+### Mantenimiento
+En **Base de datos > Administrar la base de datos** están la copia de seguridad, la restauración, la comprobación y el compactado.
+En un servidor, compacta cuando no haya nadie trabajando: las tablas quedan bloqueadas mientras dura.
+
+### Órdenes SQL
+Para quien conozca SQL. Actívalo en **Configuración > Entorno** y aparecerá en el menú **Base de datos**. Antes de cambiar o borrar
+datos pide confirmación. Si ejecutas varias órdenes y una falla, no se guarda ninguna.
 
 ## 3. Generar las pantallas
 Con la tabla abierta, pulsa **Generar pantallas**. Se crean un listado con buscador y una ficha para crear, editar y
@@ -287,4 +327,4 @@ Las aplicaciones que creas con VisualCarf no se actualizan solas: hay que repart
 
 ## 11. Configuración
 En **Herramientas > Configuración**: tema claro u oscuro de VisualCarf, color de realce, guardado automático, paneles a la
-vista, cuadrícula y actualizaciones. Con un proyecto abierto están también los datos de la aplicación y su base de datos.
+vista, cuadrícula, editor de órdenes SQL y actualizaciones. Con un proyecto abierto están también los datos de la aplicación y su base de datos.

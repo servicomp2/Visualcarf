@@ -1,0 +1,115 @@
+# Compila VisualCarf para Linux y Windows. Con una etiqueta vX.Y.Z deja los paquetes en una versión preliminar: las copias
+# instaladas no la ven hasta que el autor la firma en su equipo (herramientas/publicar.sh --terminar).
+# Una rama «compilar/…» hace lo mismo sin publicar nada, para probar.
+name: Compilar
+on:
+  push:
+    tags: ['v*']
+    branches: ['compilar/**']
+permissions:
+  contents: read
+env:
+  RUST: 1.100.0
+  TAURI: 2.12.6
+  CARGO_TERM_COLOR: never
+jobs:
+  motores:
+    strategy:
+      matrix:
+        sistema: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/preparar
+      - run: herramientas/motores.sh ${{ matrix.sistema }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motores-${{ matrix.sistema }}
+          path: salida/motores
+          if-no-files-found: error
+
+  pruebas:
+    needs: motores
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/preparar
+      - uses: actions/download-artifact@v4
+        with: { pattern: motores-*, path: salida/motores, merge-multiple: true }
+      # El MySQL que trae el equipo de GitHub impide instalar MariaDB.
+      - run: |
+          sudo apt-get purge -y 'mysql-*' >/dev/null
+          sudo rm -rf /var/lib/mysql /etc/mysql
+          sudo apt-get install -y mariadb-server postgresql >/dev/null
+      - run: herramientas/terceros.py
+      - run: herramientas/pruebas.sh
+
+  instaladores:
+    needs: motores
+    strategy:
+      matrix:
+        sistema: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/preparar
+      - uses: actions/download-artifact@v4
+        with: { pattern: motores-*, path: salida/motores, merge-multiple: true }
+      # Al pasar de un trabajo a otro se pierde el permiso de ejecución.
+      - run: chmod +x salida/motores/linux-x64/*/vcarf-motor
+      - run: cargo install tauri-cli --version "$TAURI" --locked --quiet
+      - run: herramientas/instaladores.sh ${{ matrix.sistema }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquete-${{ matrix.sistema }}
+          path: salida/VisualCarf_*
+          if-no-files-found: error
+
+  # El instalador, en un Windows de verdad: se instala y el programa abre su ventana.
+  windows:
+    needs: instaladores
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: paquete-windows }
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $instalador = Get-ChildItem VisualCarf_*_x64-setup.exe
+          Start-Process $instalador.FullName '/S' -Wait
+          $programa = Get-ChildItem "$env:LOCALAPPDATA\VisualCarf\*.exe" | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
+          $p = Start-Process $programa.FullName -PassThru
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            $p.Refresh()
+            if ($p.HasExited) { throw "El programa se ha cerrado con el código $($p.ExitCode)" }
+            if ($p.MainWindowTitle) { break }
+          }
+          if ($p.MainWindowTitle -ne 'VisualCarf') { throw "La ventana no se abre: '$($p.MainWindowTitle)'" }
+          Start-Sleep 10
+          $p.Refresh()
+          if ($p.HasExited) { throw "El programa se ha cerrado con el código $($p.ExitCode)" }
+          $web = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+          if (-not $web) { throw 'La interfaz no ha arrancado' }
+          "VisualCarf abre en Windows: $($programa.Name)"
+          Stop-Process $p -Force
+
+  preliminar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [pruebas, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: paquete-*, path: paquetes, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETA: ${{ github.ref_name }}
+        run: |
+          version=${ETIQUETA#v}
+          awk -v v="$version" '/^## /{si = ($2 == v); next} si' CAMBIOS.md | sed '/^$/d' > notas.md
+          test -s notas.md
+          test -f "paquetes/VisualCarf_${version}_amd64.deb" -a -f "paquetes/VisualCarf_${version}_x64-setup.exe"
+          gh release create "$ETIQUETA" --prerelease --latest=false --verify-tag --title "VisualCarf $version" --notes-file notas.md paquetes/*

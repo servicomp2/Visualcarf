@@ -258,7 +258,8 @@
   .amplio { min-width: 0; padding: 2px 8px 8px; }
   .fila.acciones > label { font-weight: 500; }
   .fila.reglas > :global(.reglas) { padding: 4px 8px 8px; }
-  .columnas > div { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 8px 0 22px; }
+  .columnas > div.columnas { display: block; padding: 0; }
+  .columnas > div:not(.columnas) { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 8px 0 22px; }
   div.anclas:not(.fila) { position: relative; width: 132px; height: 92px; margin: 2px auto 10px; border: 1px solid var(--borde); border-radius: 3px; background: var(--fondo); }
   .centro { position: absolute; inset: 32px 44px; border: 1px solid var(--borde); background: var(--superficie); }
   .lado { position: absolute; padding: 0; border: 1px dashed var(--borde); background: none; cursor: pointer; }

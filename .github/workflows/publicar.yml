@@ -1,5 +1,6 @@
-# Convierte una rama «publicacion/vX.Y.Z», con los paquetes ya compilados y firmados, en una versión publicada.
-# La sube herramientas/publicar.sh. La clave de firma nunca sale del equipo del autor.
+# Da por publicada una versión preliminar: añade latest.json, con las firmas, y la marca como la última. Desde entonces la
+# reciben las copias instaladas. La rama «publicacion/vX.Y.Z» la sube herramientas/publicar.sh --terminar.
+# La clave de firma nunca sale del equipo del autor.
 name: Publicar
 on:
   push:
@@ -11,7 +12,7 @@ concurrency:
   group: publicar
 jobs:
   publicar:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Publicar la versión y borrar la rama
@@ -21,8 +22,10 @@ jobs:
         run: |
           version=${RAMA#publicacion/}
           [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [ "v$(jq -r .version latest.json)" = "$version" ]
           # Una versión que llega tarde no pasa por delante de otra más nueva.
-          mayor=$( (gh release list --limit 100 --json tagName --jq '.[].tagName'; echo "$version") | sort -V | tail -1)
+          mayor=$( (gh release list --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName'; echo "$version") | sort -V | tail -1)
           ultima=$([ "$mayor" = "$version" ] && echo true || echo false)
-          gh release create "$version" --latest=$ultima --verify-tag --title "VisualCarf ${version#v}" --notes-file notas.md paquetes/*
+          gh release upload "$version" latest.json --clobber
+          gh release edit "$version" --prerelease=false --latest=$ultima
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$RAMA"

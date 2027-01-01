@@ -16,7 +16,7 @@ pub enum Contenido {
 }
 
 /// Solo en las compilaciones de prueba: el cuadro del sistema no se puede manejar desde ellas.
-pub(crate) fn sin_preguntar(nombre: &str) -> Option<PathBuf> {
+pub fn sin_preguntar(nombre: &str) -> Option<PathBuf> {
     if !cfg!(debug_assertions) {
         return None;
     }

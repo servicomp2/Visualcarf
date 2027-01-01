@@ -1,5 +1,5 @@
 use crate::modelo::*;
-use crate::sql::{Consulta, Parametro, a_json, id};
+use crate::sql::{Consulta, Parametro, a_json, id, leer_predeterminado};
 use sqlx::sqlite::{SqliteArguments, SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
 use sqlx::{AssertSqlSafe, Row, Sqlite, SqlitePool, query::Query};
 
@@ -46,6 +46,10 @@ pub async fn filas<'e>(p: impl sqlx::SqliteExecutor<'e>, c: Consulta, columnas: 
 fn tipo(nativo: &str) -> Tipo {
     let n = nativo.to_uppercase();
     let tiene = |partes: &[&str]| partes.iter().any(|p| n.contains(p));
+    // Así describe SQLite las columnas calculadas de una vista.
+    if n == "NUM" {
+        return Tipo::Decimal;
+    }
     if tiene(&["BOOL"]) {
         Tipo::Booleano
     } else if tiene(&["DATETIME", "TIMESTAMP"]) {
@@ -66,40 +70,74 @@ fn tipo(nativo: &str) -> Tipo {
 }
 
 pub async fn esquema(p: &SqlitePool) -> Resultado<Vec<Tabla>> {
-    let nombres: Vec<(String, String)> = sqlx::query_as(
-        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+    let nombres: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT name, sql, type = 'view' FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
     )
     .fetch_all(p)
     .await?;
     let mut tablas = vec![];
-    for (nombre, creacion) in nombres {
-        let relaciones: Vec<(String, String)> =
-            sqlx::query_as("SELECT \"from\", \"table\" FROM pragma_foreign_key_list(?1)")
+    for (nombre, creacion, vista) in nombres {
+        let relaciones: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT \"from\", \"table\", on_delete FROM pragma_foreign_key_list(?1)")
                 .bind(&nombre)
                 .fetch_all(p)
                 .await?;
-        let filas = sqlx::query(AssertSqlSafe(format!("PRAGMA table_info({})", id(&nombre)))).fetch_all(p).await?;
+        let filas = sqlx::query(AssertSqlSafe(format!("PRAGMA table_info({})", id(&nombre)))).fetch_all(p).await;
+        let filas = match filas {
+            // Una vista que usa algo que ya no existe no debe impedir trabajar con lo demás.
+            Err(_) if vista => continue,
+            f => f?,
+        };
+        let anotados = if vista { crate::consultas::tipos_anotados(&creacion) } else { vec![] };
         let claves = filas.iter().filter(|f| f.get::<i64, _>("pk") > 0).count();
         let sin_rowid = creacion.to_uppercase().contains("WITHOUT ROWID");
         let columnas = filas
             .iter()
-            .map(|f| {
+            .enumerate()
+            .map(|(i, f)| {
                 let campo: String = f.get("name");
                 let nativo: String = f.get("type");
                 let clave = f.get::<i64, _>("pk") > 0;
+                let tipo = anotados.get(i).copied().unwrap_or_else(|| tipo(&nativo));
+                let relacion = relaciones.iter().find(|(de, ..)| *de == campo);
                 Columna {
-                    tipo: tipo(&nativo),
+                    tipo,
                     obligatoria: f.get::<i64, _>("notnull") != 0,
                     clave,
                     // En SQLite, INTEGER PRIMARY KEY se numera solo.
                     automatica: clave && claves == 1 && !sin_rowid && nativo.eq_ignore_ascii_case("INTEGER"),
-                    referencia: relaciones.iter().find(|(de, _)| *de == campo).map(|(_, a)| a.clone()),
+                    referencia: relacion.map(|(_, a, _)| a.clone()),
+                    al_borrar: relacion.map(|(.., b)| al_borrar(b)).unwrap_or_default(),
+                    predeterminado: leer_predeterminado(Motor::Sqlite, tipo, f.get("dflt_value")),
                     nombre: campo,
                     nativo,
                 }
             })
             .collect();
-        tablas.push(Tabla { nombre, columnas });
+        tablas.push(Tabla { nombre, columnas, vista, indices: vec![] });
     }
     Ok(tablas)
+}
+
+/// Índices de cada tabla, sin el de la clave.
+pub async fn indices(p: &SqlitePool) -> Resultado<Vec<(String, Indice)>> {
+    let filas: Vec<(String, String, bool, String, bool, Option<String>)> = sqlx::query_as(
+        "SELECT m.name, l.name, l.\"unique\", l.origin, l.partial, i.name
+         FROM sqlite_master m JOIN pragma_index_list(m.name) l JOIN pragma_index_info(l.name) i
+         WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND l.origin <> 'pk'
+         ORDER BY m.name, l.name, i.seqno",
+    )
+    .fetch_all(p)
+    .await?;
+    let mut r: Vec<(String, Indice)> = vec![];
+    for (tabla, nombre, unico, origen, parcial, campo) in filas {
+        agrupar(&mut r, tabla, Indice { nombre, unico, restriccion: origen == "u", especial: parcial, columnas: vec![] }, campo);
+    }
+    Ok(r)
+}
+
+/// Una celda como texto. Lo que no lo es se resume.
+pub fn celda(f: &SqliteRow, i: usize) -> Resultado<Option<String>> {
+    let v: Option<Vec<u8>> = f.try_get_unchecked(i)?;
+    Ok(v.map(crate::modelo::como_texto))
 }

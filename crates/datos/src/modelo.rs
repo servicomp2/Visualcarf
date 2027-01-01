@@ -43,7 +43,8 @@ impl From<sqlx::Error> for Error {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Motor {
     Sqlite,
     Postgres,
@@ -93,6 +94,40 @@ pub enum Tipo {
     Otro,
 }
 
+/// Valor que toma un campo cuando un registro nuevo no lo trae.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "que", rename_all = "lowercase")]
+pub enum Predeterminado {
+    Valor { valor: String },
+    /// La fecha, o la fecha y la hora, del momento.
+    Ahora,
+    /// Lo que calcule la base y VisualCarf no sepa expresar. Se conserva tal cual.
+    Expresion { sql: String },
+}
+
+/// Qué pasa con un registro al borrar aquel con el que se relaciona.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlBorrar {
+    /// No se deja borrar.
+    #[default]
+    Impedir,
+    /// Se borra también.
+    Cascada,
+    /// Se queda sin relación.
+    Vaciar,
+}
+
+impl AlBorrar {
+    fn es_impedir(&self) -> bool {
+        *self == AlBorrar::Impedir
+    }
+}
+
+fn es_falso(b: &bool) -> bool {
+    !b
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Columna {
     pub nombre: String,
@@ -110,12 +145,37 @@ pub struct Columna {
     /// Tabla con la que se relaciona, por su clave primaria.
     #[serde(default)]
     pub referencia: Option<String>,
+    #[serde(default, skip_serializing_if = "AlBorrar::es_impedir")]
+    pub al_borrar: AlBorrar,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predeterminado: Option<Predeterminado>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Índice para buscar más deprisa o, si es único, para no repetir valores.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Indice {
+    pub nombre: String,
+    pub columnas: Vec<String>,
+    #[serde(default)]
+    pub unico: bool,
+    /// Forma parte de la definición de la tabla.
+    #[serde(default, skip_serializing_if = "es_falso")]
+    pub restriccion: bool,
+    /// Usa fórmulas o condiciones: se enseña, pero no se copia a otras bases.
+    #[serde(default, skip_serializing_if = "es_falso")]
+    pub especial: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tabla {
     pub nombre: String,
     pub columnas: Vec<Columna>,
+    /// Consulta guardada: se lee como una tabla, pero sus registros no se cambian.
+    #[serde(default, skip_serializing_if = "es_falso")]
+    pub vista: bool,
+    /// Solo los rellena `Base::estructura`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub indices: Vec<Indice>,
 }
 
 impl Tabla {
@@ -128,6 +188,9 @@ impl Tabla {
 
     /// Clave primaria de un solo campo, necesaria para editar registros.
     pub fn clave(&self) -> Resultado<&Columna> {
+        if self.vista {
+            return Err(Error::Invalido(format!("«{}» es una consulta: sus registros solo se pueden ver.", self.nombre)));
+        }
         let mut claves = self.columnas.iter().filter(|c| c.clave);
         match (claves.next(), claves.next()) {
             (Some(c), None) => Ok(c),
@@ -175,7 +238,7 @@ pub struct Condicion {
     pub valor: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Operador {
     Vacio,
@@ -194,7 +257,7 @@ pub enum Operador {
     Termina,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Calculo {
     Contar,
@@ -204,7 +267,7 @@ pub enum Calculo {
     Maximo,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Periodo {
     Dia,
@@ -235,4 +298,31 @@ pub struct Resumen {
 pub struct Pagina {
     pub filas: Vec<Fila>,
     pub total: i64,
+}
+
+/// Añade un campo al índice, que puede venir repartido en varias filas.
+pub(crate) fn agrupar(r: &mut Vec<(String, Indice)>, tabla: String, i: Indice, campo: Option<String>) {
+    if r.last().is_none_or(|(t, u)| *t != tabla || u.nombre != i.nombre) {
+        r.push((tabla, i));
+    }
+    let ultimo = &mut r.last_mut().unwrap().1;
+    match campo {
+        Some(c) => ultimo.columnas.push(c),
+        None => ultimo.especial = true,
+    }
+}
+
+/// Entiende cómo nombra cada base lo que pasa al borrar.
+pub(crate) fn al_borrar(accion: &str) -> AlBorrar {
+    match accion {
+        "CASCADE" | "c" => AlBorrar::Cascada,
+        "SET NULL" | "n" => AlBorrar::Vaciar,
+        _ => AlBorrar::Impedir,
+    }
+}
+
+/// Según el motor con el que se compile, no hace falta.
+#[allow(dead_code)]
+pub(crate) fn como_texto(b: Vec<u8>) -> String {
+    String::from_utf8(b).unwrap_or_else(|e| format!("(binario, {} bytes)", e.as_bytes().len()))
 }

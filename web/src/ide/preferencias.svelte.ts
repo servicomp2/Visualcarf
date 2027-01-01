@@ -16,6 +16,8 @@ const INICIALES = {
   herramientas: true,
   explorador: true,
   propiedades: true,
+  /** Editor de órdenes SQL, para quien lo conozca. */
+  sql: false,
 }
 
 function leer(): typeof INICIALES {

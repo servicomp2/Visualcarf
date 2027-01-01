@@ -21,6 +21,8 @@ export class Detalle {
   total = $state(0)
   pagina = $state(0)
   buscar = $state('')
+  /** Sin él, por la clave. */
+  orden = $state<{ campo: string; descendente: boolean } | null>(null)
   error = $state('')
   /** Filtro con el que se leyeron las filas. */
   pedido = ''
@@ -71,7 +73,7 @@ export class Detalle {
         if (vale()) this.#poner(l, l.length)
         else return
       } else {
-        const r = await datos.listar(t.nombre, { ...filtro, buscar: this.buscar, orden: clave, limite: POR_PAGINA, desplazamiento: this.pagina * POR_PAGINA })
+        const r = await datos.listar(t.nombre, { ...filtro, buscar: this.buscar, orden: this.orden?.campo ?? clave, descendente: this.orden?.descendente, limite: POR_PAGINA, desplazamiento: this.pagina * POR_PAGINA })
         if (!vale()) return
         this.#poner(r.filas, r.total)
         if (this.pagina && !r.filas.length) this.pagina = Math.max(0, Math.ceil(r.total / POR_PAGINA) - 1)
@@ -135,7 +137,10 @@ export class Detalle {
     const f: FilaDetalle = { n: ++this.#serie, original: null, valores: {}, tocada: false, error: '' }
     for (const c of this.columnas) {
       const tipo = this.tipo(c.campo)
-      if (tipo === 'booleano') f.valores[c.campo] = esSi(c.inicial ?? '')
+      // Si la base tiene un valor por defecto, se ve desde el principio.
+      const base = this.tabla?.columnas.find((k) => k.nombre === c.campo)?.predeterminado
+      if (!c.inicial && base?.que === 'valor') f.valores[c.campo] = tipo === 'booleano' ? esSi(base.valor) : base.valor
+      else if (tipo === 'booleano') f.valores[c.campo] = esSi(c.inicial ?? '')
       else if (c.inicial) f.valores[c.campo] = c.inicial.startsWith('=') ? evaluar(c.inicial, this.fuera) : tipo === 'fecha' && c.inicial === 'hoy' ? fechaDeHoy() : c.inicial
     }
     this.#cambios++
@@ -171,7 +176,7 @@ export class Detalle {
       const col = this.columnas.find((k) => k.campo === c.nombre)
       const v = col ? this.valor(f, col) : (f.valores[c.nombre] ?? null)
       const nombre = col?.titulo ?? c.nombre
-      if (c.obligatoria && !c.automatica && c.nombre !== enlace && (v === null || v === '')) return `Falta «${nombre}».`
+      if (c.obligatoria && !c.automatica && !(c.predeterminado && !f.original) && c.nombre !== enlace && (v === null || v === '')) return `Falta «${nombre}».`
       if (v !== null && v !== '' && (c.tipo === 'entero' || c.tipo === 'decimal') && !c.referencia && !(c.tipo === 'entero' ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(String(v))) return `«${nombre}» tiene que ser un número${c.tipo === 'entero' ? ' sin decimales' : ''}.`
     }
     return ''

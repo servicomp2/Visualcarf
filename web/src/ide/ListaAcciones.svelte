@@ -43,7 +43,7 @@
   const sin = (): Condiciones => ({ unir: 'todas', lista: [] })
   function nueva(tipo: Accion['tipo']): Accion {
     const control = controles(tipo)[0]?.id ?? ''
-    const tabla = ide.tablas[0]?.nombre ?? ''
+    const tabla = ide.propias[0]?.nombre ?? ''
     switch (tipo) {
       case 'abrir': return { tipo, formulario: p.formularios.find((o) => o !== f)?.id ?? f.id }
       case 'informe': return { tipo, informe: p.informes?.[0]?.id ?? '', modo: 'ver', filtro: sin() }
@@ -150,7 +150,7 @@
             <select class="campo corto" aria-label="Qué se calcula" value={a.calculo} onchange={(e) => en(i, { calculo: e.currentTarget.value })}>{#each CUENTAS as [k, t] (k)}<option value={k}>{t}</option>{/each}</select>
           {/if}
           <select class="campo" aria-label="Tabla" value={a.tabla} onchange={(e) => en(i, { tabla: e.currentTarget.value, ...('filtro' in a ? { filtro: sin() } : {}), ...('valores' in a ? { valores: [] } : {}), ...(a.tipo === 'cuenta' ? { campo: '' } : {}) })}>
-            {#each ide.tablas as t (t.nombre)}<option>{t.nombre}</option>{:else}<option value="">No hay tablas</option>{/each}
+            {#each ['buscar', 'cuenta'].includes(a.tipo) ? ide.tablas : ide.propias as t (t.nombre)}<option>{t.nombre}</option>{:else}<option value="">No hay tablas</option>{/each}
             {#if a.tabla && !ide.tablas.some((t) => t.nombre === a.tabla)}<option>{a.tabla}</option>{/if}
           </select>
           {#if a.tipo === 'cuenta' && a.calculo !== 'contar'}

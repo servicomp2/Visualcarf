@@ -49,6 +49,7 @@ fn definicion() -> Tabla {
             c("rol", Tipo::Texto, true),
             c("activo", Tipo::Booleano, true),
         ],
+        ..Tabla::default()
     }
 }
 

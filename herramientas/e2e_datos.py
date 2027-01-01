@@ -338,7 +338,7 @@ def usar_ide(n):
     crear_tabla(n, "facturas", [("cliente", "texto", None), ("total", "decimal", None)])
     n.clic(".explorador [aria-label='Tabla nueva']")
     crear_tabla(n, "lineas", [("factura", None, "facturas"), ("producto", None, "productos"), ("cantidad", "decimal", None), ("precio", "decimal", None), ("importe", "decimal", None)])
-    n.clic(".tablas .item, .explorador .item", "facturas")
+    n.clic("[data-tabla=facturas]")
     n.espera(".editor h2", "facturas")
     n.elige("[aria-label='Tabla de detalle']", "lineas")
     n.clic("button", "Generar pantallas")

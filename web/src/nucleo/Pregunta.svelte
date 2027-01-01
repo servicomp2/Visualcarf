@@ -44,7 +44,7 @@
             {#each e.opciones as o (o)}<option>{o}</option>{/each}
           </select>
         {:else if e.tipo === 'parrafo'}<textarea {...comun} rows="4" bind:value={valor}></textarea>
-        {:else if e.tipo === 'fecha'}<input {...comun} type="date" bind:value={valor} />
+        {:else if e.tipo === 'fecha'}<input {...comun} data-vacia={valor ? undefined : ''} type="date" bind:value={valor} />
         {:else if e.tipo === 'contrasena'}<input {...comun} type="password" autocomplete="off" bind:value={valor} />
         {:else}<input {...comun} inputmode={e.tipo === 'numero' ? 'decimal' : undefined} autocomplete="off" bind:value={valor} />{/if}
         {#if error}<p class="fallo" id="{id}-e" role="alert">{error}</p>{/if}

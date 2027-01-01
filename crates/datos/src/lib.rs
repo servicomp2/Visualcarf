@@ -2,9 +2,19 @@
 //!
 //! Los valores viajan como JSON. Los decimales van como texto para no perder precisión.
 
+#[macro_use]
+mod macros;
+pub mod consultas;
+#[cfg(feature = "sqlite")]
+mod definicion;
+mod estructura;
+pub mod guion;
+pub mod interpretar;
+pub mod mantenimiento;
 mod modelo;
 pub mod respaldo;
 mod sql;
+pub mod transferir;
 pub mod usuarios;
 
 #[cfg(feature = "mariadb")]
@@ -18,6 +28,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 pub use modelo::*;
+pub use sql::Repetidos;
 
 /// Tablas propias de VisualCarf: las aplicaciones no las ven ni las usan como las demás.
 const RESERVADAS: &str = "vcarf_";
@@ -52,32 +63,6 @@ enum Grupo {
     Postgres(sqlx::PgPool),
     #[cfg(feature = "mariadb")]
     Mariadb(sqlx::MySqlPool),
-}
-
-/// Ejecuta la misma expresión sobre el motor que corresponda.
-macro_rules! en_motor {
-    ($tipo:ident, $base:expr, $modulo:ident, $pool:ident => $cuerpo:expr) => {
-        match $base {
-            #[cfg(feature = "sqlite")]
-            $tipo::Sqlite($pool) => {
-                #[allow(unused_imports)]
-                use crate::sqlite as $modulo;
-                $cuerpo
-            }
-            #[cfg(feature = "postgres")]
-            $tipo::Postgres($pool) => {
-                #[allow(unused_imports)]
-                use crate::postgres as $modulo;
-                $cuerpo
-            }
-            #[cfg(feature = "mariadb")]
-            $tipo::Mariadb($pool) => {
-                #[allow(unused_imports)]
-                use crate::mariadb as $modulo;
-                $cuerpo
-            }
-        }
-    };
 }
 
 impl Tx {
@@ -239,33 +224,55 @@ impl Base {
         if existentes.iter().any(|t| t.nombre.eq_ignore_ascii_case(&tabla.nombre)) {
             return Err(Error::Invalido(format!("Ya existe la tabla «{}».", tabla.nombre)));
         }
+        // Los índices se comprueban antes de crear nada.
+        let indices: Vec<_> = tabla
+            .indices
+            .iter()
+            .filter(|i| !i.especial)
+            .map(|i| sql::crear_indice(self.motor(), tabla, i))
+            .collect::<Resultado<_>>()?;
         self.ejecutar(sql::crear_tabla(self.motor(), tabla, &existentes)?).await?;
+        for i in indices {
+            if let Err(e) = self.ejecutar(i).await {
+                self.ejecutar(sql::Consulta::simple(format!("DROP TABLE {}", sql::id(&tabla.nombre)))).await?;
+                return Err(e);
+            }
+        }
         Ok(())
     }
 
     pub async fn eliminar_tabla(&self, nombre: &str) -> Resultado<()> {
-        let tabla = self.tabla(nombre).await?;
+        let tabla = self.solo_tabla(nombre).await?;
+        self.sin_consultas_que_usen(nombre, None).await?;
+        if let Some(t) = self.esquema().await?.iter().find(|t| t.nombre != nombre && t.columnas.iter().any(|c| c.referencia.as_deref() == Some(nombre))) {
+            return Err(Error::Invalido(format!("«{}» está relacionada con «{nombre}». Quita antes esa relación.", t.nombre)));
+        }
         self.ejecutar(sql::Consulta::simple(format!("DROP TABLE {}", sql::id(&tabla.nombre)))).await?;
         Ok(())
     }
 
     pub async fn agregar_columna(&self, tabla: &str, columna: &Columna) -> Resultado<()> {
         let existentes = self.esquema().await?;
-        let destino = self.tabla(tabla).await?;
+        let destino = self.solo_tabla(tabla).await?;
         if destino.columnas.iter().any(|c| c.nombre.eq_ignore_ascii_case(&columna.nombre)) {
             return Err(Error::Invalido(format!("Ya existe el campo «{}».", columna.nombre)));
         }
         if columna.clave {
             return Err(Error::Invalido("La clave primaria solo se define al crear la tabla.".into()));
         }
-        if columna.obligatoria {
-            let total = self.contar(sql::contar_todo(&destino)).await?;
-            if total > 0 || self.motor() == Motor::Sqlite {
-                return Err(Error::Invalido(
-                    "Un campo nuevo en una tabla existente no puede ser obligatorio: \
-                     los registros anteriores quedarían sin valor."
-                        .into(),
-                ));
+        if columna.obligatoria && columna.predeterminado.is_none() && self.contar(sql::contar_todo(&destino)).await? > 0 {
+            return Err(Error::Invalido(
+                "La tabla ya tiene registros, que quedarían sin valor. Para que el campo sea obligatorio, ponle un valor por defecto.".into(),
+            ));
+        }
+        #[cfg(feature = "sqlite")]
+        {
+            // SQLite solo añade campos sencillos.
+            let calculado = matches!(columna.predeterminado, Some(Predeterminado::Ahora | Predeterminado::Expresion { .. }));
+            let sencillo = !calculado && !(columna.obligatoria && columna.predeterminado.is_none()) && !(columna.referencia.is_some() && columna.predeterminado.is_some());
+            if self.motor() == Motor::Sqlite && !sencillo {
+                let d = sql::definicion(self.motor(), columna, &existentes, &destino, false)?;
+                return self.agregar_rehaciendo(tabla, &d).await;
             }
         }
         self.ejecutar(sql::agregar_columna(self.motor(), &destino, columna, &existentes)?).await?;
@@ -273,23 +280,31 @@ impl Base {
     }
 
     pub async fn renombrar_columna(&self, tabla: &str, actual: &str, nuevo: &str) -> Resultado<()> {
-        let destino = self.tabla(tabla).await?;
+        let destino = self.solo_tabla(tabla).await?;
         destino.columna(actual)?;
         sql::validar_nombre(nuevo)?;
-        self.ejecutar(sql::Consulta::simple(format!(
-            "ALTER TABLE {} RENAME COLUMN {} TO {}",
-            sql::id(tabla),
-            sql::id(actual),
-            sql::id(nuevo)
-        )))
-        .await?;
+        if destino.columnas.iter().any(|c| c.nombre != actual && c.nombre.to_lowercase() == nuevo.to_lowercase()) {
+            return Err(Error::Invalido(format!("Ya existe el campo «{nuevo}».")));
+        }
+        let orden = format!("ALTER TABLE {} RENAME COLUMN {} TO {}", sql::id(tabla), sql::id(actual), sql::id(nuevo));
+        self.apartando(tabla, consultas::Cambio::Campo(actual, nuevo), self.ejecutar(sql::Consulta::simple(orden))).await?;
         Ok(())
     }
 
     pub async fn eliminar_columna(&self, tabla: &str, columna: &str) -> Resultado<()> {
-        let destino = self.tabla(tabla).await?;
+        let destino = self.solo_tabla(tabla).await?;
         if destino.columna(columna)?.clave {
             return Err(Error::Invalido("No se puede eliminar la clave primaria.".into()));
+        }
+        self.sin_consultas_que_usen(tabla, Some(columna)).await?;
+        let completa = self.estructura().await?.into_iter().find(|t| t.nombre == tabla);
+        let usan: Vec<Indice> = completa.map(|t| t.indices).unwrap_or_default().into_iter().filter(|i| i.columnas.iter().any(|c| c == columna)).collect();
+        if let Some(i) = usan.iter().find(|i| i.columnas.len() > 1 || i.especial) {
+            return Err(Error::Invalido(format!("El índice «{}» usa «{columna}» junto con otros campos. Quítalo antes.", i.nombre)));
+        }
+        #[cfg(feature = "sqlite")]
+        if self.motor() == Motor::Sqlite {
+            return self.apartando(tabla, consultas::Cambio::Nada, self.quitar_rehaciendo(tabla, columna, &usan)).await;
         }
         // MariaDB no quita un campo mientras lo use una relación.
         #[cfg(feature = "mariadb")]
@@ -364,7 +379,7 @@ impl Base {
 
     /// Inserta un registro y lo devuelve tal como quedó guardado.
     pub async fn insertar(&self, tabla: &str, valores: &Fila) -> Resultado<Fila> {
-        let t = self.tabla(tabla).await?;
+        let t = self.solo_tabla(tabla).await?;
         self.insertar_en(&t, valores).await
     }
 
@@ -377,7 +392,7 @@ impl Base {
     }
 
     pub async fn actualizar(&self, tabla: &str, clave: &serde_json::Value, valores: &Fila) -> Resultado<Fila> {
-        let t = self.tabla(tabla).await?;
+        let t = self.solo_tabla(tabla).await?;
         let consulta = sql::actualizar(self.motor(), &t, clave, valores)?;
         if self.motor() == Motor::Mariadb {
             // Su UPDATE no devuelve el registro: se lee después, por si cambió la clave.
@@ -393,7 +408,7 @@ impl Base {
     }
 
     pub async fn eliminar(&self, tabla: &str, clave: &serde_json::Value) -> Resultado<()> {
-        let t = self.tabla(tabla).await?;
+        let t = self.solo_tabla(tabla).await?;
         if self.ejecutar(sql::eliminar(self.motor(), &t, clave)?).await? == 0 {
             return Err(Error::Invalido("El registro ya no existe.".into()));
         }

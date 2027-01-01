@@ -1,6 +1,11 @@
 // Iconos propios de VisualCarf, de 16×16 y en dos tonos. El trazo toma el color del texto.
 // Clases: f, relleno de acento; g, acento suave; o, ámbar; e, rojo; v, verde; n, relleno del color del texto.
 export const ICONOS: Record<string, string> = {
+  // Base de datos
+  consulta: '<rect x="1.5" y="2.5" width="10" height="9" rx="1"/><path class="f" d="M1.5 2.5h10v2.5h-10z"/><path d="M1.5 8h5M5 5v6.5"/><circle class="g" cx="10.5" cy="10" r="3"/><path class="l" d="M12.700 12.200l2 2"/>',
+  diagrama: '<rect class="g" x="1.5" y="1.5" width="6" height="5" rx="1"/><rect class="g" x="8.5" y="9.5" width="6" height="5" rx="1"/><path class="l" d="M4.500 6.500V12h4"/>',
+  sql: '<rect x="1.5" y="2.5" width="13" height="11" rx="1"/><path class="f" d="M1.5 2.500h13v2.500h-13z"/><path class="l" d="M4 7.500l2 1.800-2 1.800"/><path d="M8 11.300h4"/>',
+  importar: '<path d="M2 10v4h12v-4"/><path class="l" d="M8 11V2M4.500 5.500L8 2l3.500 3.500"/>',
   // Controles
   puntero: '<path class="n" d="M4 2l8.5 8-4 .4 2.2 4-1.7.9-2.1-4.1L4 14z"/>',
   boton: '<rect class="g" x="1.5" y="4.5" width="13" height="7" rx="1.5"/><path d="M5 8h6"/>',

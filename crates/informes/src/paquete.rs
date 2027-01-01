@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
+#[derive(Clone, Default)]
 pub struct Parte {
     pub ruta: String,
     #[serde(default)]

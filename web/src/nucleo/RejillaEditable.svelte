@@ -130,7 +130,7 @@
                 {:else if k.relacion}
                   <Combo celda valor={v} {tablas} relacion={k.relacion} {refresco} {etiqueta} soloLectura={quieta} alCambiar={(n) => poner(f, k.campo, n)} />
                 {:else if tipo === 'fecha' || tipo === 'fecha_hora'}
-                  <input type={tipo === 'fecha' ? 'date' : 'datetime-local'} aria-label={etiqueta} value={String(v ?? '').replace(' ', 'T').slice(0, tipo === 'fecha' ? 10 : 16)} readonly={quieta} onchange={(e) => poner(f, k.campo, texto(e) || null)} />
+                  <input data-vacia={v ? undefined : ''} type={tipo === 'fecha' ? 'date' : 'datetime-local'} aria-label={etiqueta} value={String(v ?? '').replace(' ', 'T').slice(0, tipo === 'fecha' ? 10 : 16)} readonly={quieta} onchange={(e) => poner(f, k.campo, texto(e) || null)} />
                 {:else if quieta}
                   <input type="text" aria-label={etiqueta} readonly value={numerica(k) ? mostrar(v, 'decimal') : mostrar(v, tipo)} />
                 {:else}

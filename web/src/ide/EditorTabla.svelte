@@ -1,172 +1,90 @@
 <script lang="ts">
-  import { enfocar } from '../nucleo/enfocar'
-  import Icono from '../nucleo/Icono.svelte'
-  import { invoke } from '@tauri-apps/api/core'
   import { mensajeError } from '../nucleo/api'
-  import { notar, preguntar } from '../nucleo/avisos.svelte'
-  import { listasDe, recorrer } from '../nucleo/acciones'
-  import { columnasRejilla, detallesDe } from '../nucleo/generador'
-  import { untrack } from 'svelte'
-  import { aTitulo, crearControl, crearFormulario, type Columna, type Tabla, type Tipo } from '../nucleo/modelo'
-  import { claveDe } from '../nucleo/api'
-  import ControlVista from '../nucleo/ControlVista.svelte'
-  import { Detalle } from '../nucleo/detalle.svelte'
+  import { notar } from '../nucleo/avisos.svelte'
+  import { enfocar } from '../nucleo/enfocar'
+  import { detallesDe } from '../nucleo/generador'
+  import Icono from '../nucleo/Icono.svelte'
+  import type { Opcion } from '../nucleo/ListaMenu.svelte'
+  import MenuContextual from '../nucleo/MenuContextual.svelte'
+  import type { Columna, Tabla } from '../nucleo/modelo'
+  import { invoke } from '@tauri-apps/api/core'
+  import DatosTabla from './DatosTabla.svelte'
   import { ide } from './estado.svelte'
+  import EstructuraTabla from './EstructuraTabla.svelte'
+  import { columnaVacia, duplicarTabla, eliminarTabla, pedirNombreTabla, TIPOS, vaciarTabla } from './tablas'
+  import ValorPorDefecto from './ValorPorDefecto.svelte'
 
   let { tabla }: { tabla: Tabla | null } = $props()
 
-  const TIPOS: [Tipo, string][] = [
-    ['texto', 'Texto'], ['texto_largo', 'Texto largo'], ['entero', 'Número entero'], ['decimal', 'Número decimal'],
-    ['booleano', 'Sí / No'], ['fecha', 'Fecha'], ['fecha_hora', 'Fecha y hora'],
-  ]
-  const vacia = (): Columna => ({ nombre: '', tipo: 'texto', obligatoria: false, clave: false, automatica: false, referencia: null })
-
   let nombre = $state('')
-  let campos = $state<Columna[]>([
-    { ...vacia(), nombre: 'id', tipo: 'entero', clave: true, automatica: true },
-    vacia(),
-  ])
-  let nuevo = $state<Columna>(vacia())
+  let campos = $state<(Columna & { unico?: boolean })[]>([{ ...columnaVacia(), nombre: 'id', tipo: 'entero', clave: true, automatica: true }, columnaVacia()])
   let error = $state('')
   let ocupado = $state(false)
-
-  /** Con clave, los registros se escriben aquí mismo; sin ella, solo se ven. */
-  const muestra = $derived.by(() => {
-    if (!tabla) return null
-    const columnas = columnasRejilla(tabla, ide.tablas, 100)
-    const vistas = new Set(columnas.map((c) => c.campo))
-    // Primero la clave; los textos largos, al final.
-    const resto = tabla.columnas.filter((c) => !vistas.has(c.nombre)).map((c) => ({ campo: c.nombre, titulo: aTitulo(c.nombre) }))
-    const claves = resto.filter((c) => tabla.columnas.find((k) => k.nombre === c.campo)!.clave)
-    return crearControl(crearFormulario('f', 'f'), 'rejilla', 0, 0, { tabla: tabla.nombre, columnas: [...claves, ...columnas, ...resto.filter((c) => !claves.includes(c))], editable: !!claveDe(tabla), buscador: true })
-  })
-  const detalle = new Detalle(() => muestra!, () => ide.tablas)
-  const releer = () => detalle.cargar({})
-  let espera: ReturnType<typeof setTimeout> | undefined
-  $effect(() => {
-    void [ide.refresco, detalle.pagina]
-    if (muestra?.editable) untrack(() => { if (!detalle.pendiente) releer() })
-  })
-  const hijas = $derived(tabla ? detallesDe(tabla, ide.tablas) : [])
+  let pestana = $state<'datos' | 'estructura'>('datos')
+  let menu = $state<{ x: number; y: number } | null>(null)
+  const hijas = $derived(tabla ? detallesDe(tabla, ide.propias) : [])
   let hija = $state('')
 
-  async function hacer(orden: string, datos: Record<string, unknown>, despues?: () => void): Promise<boolean> {
+  async function crear(e: SubmitEvent) {
+    e.preventDefault()
     error = ''
     ocupado = true
+    const buenos = $state.snapshot(campos).filter((c) => c.nombre.trim()).map((c) => ({ ...c, nombre: c.nombre.trim() }))
+    const t: Tabla = {
+      nombre: nombre.trim(),
+      columnas: buenos.map(({ unico: _, ...c }) => c),
+      indices: buenos.filter((c) => c.unico && !c.clave).map((c) => ({ nombre: '', columnas: [c.nombre], unico: true })),
+    }
     try {
-      await invoke(orden, datos)
+      await invoke('tabla_crear', { tabla: t })
       await ide.leerTablas()
-      despues?.()
-      return true
+      ide.mostrar({ que: 'tabla', nombre: t.nombre })
+      notar(`Tabla «${t.nombre}» creada`)
     } catch (e) {
       error = mensajeError(e)
-      return false
     } finally {
       ocupado = false
     }
   }
-
-  function crear(e: SubmitEvent) {
-    e.preventDefault()
-    const t = { nombre: nombre.trim(), columnas: $state.snapshot(campos).filter((c) => c.nombre.trim()).map((c) => ({ ...c, nombre: c.nombre.trim() })) }
-    hacer('tabla_crear', { tabla: t }, () => {
-      ide.mostrar({ que: 'tabla', nombre: t.nombre })
-      notar(`Tabla «${t.nombre}» creada`)
-    })
-  }
-
-  function agregar(e: SubmitEvent) {
-    e.preventDefault()
-    hacer('columna_agregar', { tabla: tabla!.nombre, columna: { ...$state.snapshot(nuevo), nombre: nuevo.nombre.trim() } }, () => (nuevo = vacia()))
-  }
-
-  async function renombrar(c: Columna, campo: HTMLInputElement) {
-    const actual = c.nombre
-    const otro = campo.value.trim()
-    if (!otro || otro === actual) return void (campo.value = actual)
-    const t = tabla!.nombre
-    const bien = await hacer('columna_renombrar', { tabla: t, actual, nuevo: otro }, () => {
-      // Los formularios siguen apuntando al mismo campo.
-      ide.cambiar(() => {
-        for (const f of ide.proyecto!.formularios)
-          for (const k of f.controles) {
-            if (f.tabla === t && k.campo === actual) k.campo = otro
-            for (const r of [k.relacion, k.grafico?.relacion, ...(k.columnas ?? []).map((q) => q.relacion)])
-              if (r?.tabla === t && r.mostrar === actual) r.mostrar = otro
-            if (k.tabla !== t) continue
-            for (const c of ['enlace', 'mostrar', 'detalle', 'campoImagen', 'padre'] as const) if (k[c] === actual) k[c] = otro
-            for (const q of k.filtro?.lista ?? []) if (q.control === actual) q.control = otro
-            for (const q of k.columnas ?? []) {
-              if (q.formula) q.formula = q.formula.replaceAll(`{${actual}}`, `{${otro}}`)
-              if (q.copiar?.columna === actual) q.copiar.columna = otro
-            }
-            for (const q of k.columnas ?? []) if (q.campo === actual) q.campo = otro
-            if (k.grafico?.grupo === actual) k.grafico.grupo = otro
-            if (k.grafico?.campo === actual) k.grafico.campo = otro
-          }
-        // Y las acciones que trabajan con esta tabla.
-        const p = ide.proyecto!
-        for (const l of [...p.formularios.flatMap((f) => listasDe(f).map((l) => l.acciones)), ...(p.procedimientos ?? []).map((q) => q.acciones)])
-          for (const { accion: a } of recorrer(l)) {
-            if (!('tabla' in a) || a.tabla !== t) continue
-            if ('filtro' in a) for (const q of a.filtro.lista) if (q.control === actual) q.control = otro
-            if ('valores' in a) for (const v of a.valores) if (v.nombre === actual) v.nombre = otro
-            if ('campo' in a && a.campo === actual) a.campo = otro
-          }
-      })
-    })
-    if (!bien) campo.value = actual
-  }
-
-  async function quitar(c: Columna) {
-    if (await preguntar('Eliminar campo', `Se borrará «${c.nombre}» con todos sus datos. No se puede deshacer.`, 'Eliminar campo', true))
-      hacer('columna_eliminar', { tabla: tabla!.nombre, columna: c.nombre })
-  }
-
-  async function eliminar() {
-    const t = tabla!.nombre
-    if (await preguntar('Eliminar tabla', `Se borrará «${t}» con todos sus registros. No se puede deshacer.`, 'Eliminar tabla', true))
-      hacer('tabla_eliminar', { tabla: t }, () => ide.mostrar(null))
-  }
-
   /** Una relación guarda la clave de la otra tabla, así que comparte su tipo. */
   function relacionar(c: Columna, otra: string) {
     c.referencia = otra || null
     const clave = ide.tablas.find((t) => t.nombre === otra)?.columnas.find((k) => k.clave)
     if (clave) c.tipo = clave.tipo
+    c.predeterminado = null
   }
   function hacerClave(c: Columna) {
     for (const o of campos) Object.assign(o, { clave: o === c, automatica: o === c && o.tipo === 'entero' })
   }
-  const nombreTipo = (c: Columna) => TIPOS.find(([t]) => t === c.tipo)?.[1] ?? c.nativo
+  const o = (id: string, texto: string, icono?: string): Opcion => ({ id, texto, icono, activo: true })
+  const MAS: Opcion[] = [o('nombre', 'Cambiar el nombre…', 'editar'), o('duplicar', 'Duplicar…', 'copiar'), o('consulta', 'Consulta nueva con esta tabla', 'consulta'), o('s', '-'), o('vaciar', 'Vaciar…', 'papelera'), o('eliminar', 'Eliminar…', 'eliminar')]
+  const hacer = (q: Opcion) => {
+    const t = tabla!
+    const que: Record<string, () => unknown> = { nombre: () => pedirNombreTabla(t), duplicar: () => duplicarTabla(t), consulta: () => ide.nuevaConsulta(t.nombre), vaciar: () => vaciarTabla(t), eliminar: () => eliminarTabla(t) }
+    que[q.id]?.()
+  }
 </script>
 
-{#snippet tipoDe(c: Columna)}
-  <select class="campo" aria-label="Tipo" bind:value={c.tipo} disabled={!!c.referencia} onchange={() => (c.automatica = c.clave && c.tipo === 'entero')}>
-    {#each TIPOS as [v, t] (v)}<option value={v}>{t}</option>{/each}
-  </select>
-{/snippet}
-{#snippet relacionDe(c: Columna)}
-  <select class="campo" aria-label="Se relaciona con" value={c.referencia ?? ''} disabled={c.clave} onchange={(e) => relacionar(c, e.currentTarget.value)}>
-    <option value="">—</option>
-    {#each ide.tablas as t (t.nombre)}<option>{t.nombre}</option>{/each}
-  </select>
-{/snippet}
-
-<div class="editor">
+<div class={['editor', { llena: tabla }]}>
   {#if !tabla}
     <form onsubmit={crear}>
       <h2>Tabla nueva</h2>
       <label class="nombre">Nombre<input class="campo" id="tabla-nombre" bind:value={nombre} required {@attach enfocar} placeholder="clientes" /></label>
       <table>
-        <thead><tr><th>Campo</th><th>Tipo</th><th>Se relaciona con</th><th>Obligatorio</th><th>Clave</th><th></th></tr></thead>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Se relaciona con</th><th>Valor por defecto</th><th>Obligatorio</th><th>Sin repetir</th><th>Clave</th><th></th></tr></thead>
         <tbody>
           {#each campos as c, i (c)}
             <tr>
               <td><input class="campo" aria-label="Nombre del campo {i + 1}" bind:value={c.nombre} /></td>
-              <td>{@render tipoDe(c)}</td>
-              <td>{@render relacionDe(c)}</td>
+              <td>
+                <select class="campo" aria-label="Tipo" bind:value={c.tipo} disabled={!!c.referencia} onchange={() => { c.automatica = c.clave && c.tipo === 'entero'; c.predeterminado = null }}>{#each TIPOS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select>
+              </td>
+              <td>
+                <select class="campo" aria-label="Se relaciona con" value={c.referencia ?? ''} disabled={c.clave} onchange={(e) => relacionar(c, e.currentTarget.value)}><option value="">—</option>{#each ide.propias as t (t.nombre)}<option>{t.nombre}</option>{/each}</select>
+              </td>
+              <td><ValorPorDefecto columna={c} etiqueta="Valor por defecto {i + 1}" alCambiar={(p) => (c.predeterminado = p)} /></td>
               <td class="centro"><input type="checkbox" aria-label="Obligatorio" bind:checked={c.obligatoria} disabled={c.clave} /></td>
+              <td class="centro"><input type="checkbox" aria-label="Sin repetir" checked={c.clave || !!c.unico} onchange={(e) => (c.unico = e.currentTarget.checked)} disabled={c.clave} /></td>
               <td class="centro"><input type="radio" name="clave" aria-label="Clave" checked={c.clave} onchange={() => hacerClave(c)} /></td>
               <td><button type="button" class="cerrar" aria-label="Quitar campo {i + 1}" disabled={c.clave} onclick={() => campos.splice(i, 1)}>×</button></td>
             </tr>
@@ -176,71 +94,59 @@
       <p class="ayuda">La clave identifica cada registro. Si es un número entero, se numera sola.</p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="botones">
-        <button type="button" class="btn" onclick={() => campos.push(vacia())}>Añadir campo</button>
+        <button type="button" class="btn" onclick={() => campos.push(columnaVacia())}>Añadir campo</button>
         <button class="btn principal" disabled={ocupado}>Crear tabla</button>
       </div>
     </form>
   {:else}
     <header>
-      <h2><Icono nombre="tabla" medida={20} /> {tabla.nombre}</h2>
-      <button class="btn peligro" onclick={eliminar} disabled={ocupado}>Eliminar tabla</button>
-      {#if hijas.length}
-        <label class="hija">Con las líneas de<select class="campo" aria-label="Tabla de detalle" bind:value={hija}><option value="">Ninguna</option>{#each hijas as t (t.nombre)}<option>{t.nombre}</option>{/each}</select></label>
+      <h2><Icono nombre={tabla.vista ? 'consulta' : 'tabla'} medida={20} />{tabla.nombre}</h2>
+      {#if !tabla.vista}
+        {#if hijas.length}
+          <label class="hija">Con las líneas de<select class="campo" aria-label="Tabla de detalle" bind:value={hija}><option value="">Ninguna</option>{#each hijas as t (t.nombre)}<option>{t.nombre}</option>{/each}</select></label>
+        {/if}
+        <button class="btn principal" onclick={() => ide.generar(tabla!, hijas.find((t) => t.nombre === hija))}><Icono nombre="formulario" />Generar pantallas</button>
       {/if}
-      <button class="btn principal" onclick={() => ide.generar(tabla!, hijas.find((t) => t.nombre === hija))} disabled={ocupado}><Icono nombre="formulario" />Generar pantallas</button>
-      <button class="btn" onclick={() => (ide.creandoInforme = { tabla: tabla!.nombre })} disabled={ocupado}><Icono nombre="reporte" />Crear informe</button>
+      <button class="btn" onclick={() => (ide.creandoInforme = { tabla: tabla!.nombre })}><Icono nombre="reporte" />Crear informe</button>
+      {#if !tabla.vista}<button class="btn" aria-haspopup="menu" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu = { x: r.right - 250, y: r.bottom + 2 } }}>Más ▾</button>{/if}
     </header>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <form onsubmit={agregar}>
-      <table>
-        <thead><tr><th>Campo</th><th>Tipo</th><th>Se relaciona con</th><th></th><th></th></tr></thead>
-        <tbody>
-          {#each tabla.columnas as c (c.nombre)}
-            <tr>
-              <td><input class="campo" aria-label="Nombre del campo {c.nombre}" value={c.nombre} disabled={ocupado} onchange={(e) => renombrar(c, e.currentTarget)} /></td>
-              <td>{nombreTipo(c)}</td>
-              <td>{c.referencia ?? '—'}</td>
-              <td>{c.clave ? (c.automatica ? 'Clave automática' : 'Clave') : c.obligatoria ? 'Obligatorio' : ''}</td>
-              <td><button type="button" class="cerrar" aria-label="Eliminar campo {c.nombre}" disabled={c.clave || ocupado} onclick={() => quitar(c)}>×</button></td>
-            </tr>
-          {/each}
-          <tr>
-            <td><input class="campo" aria-label="Campo nuevo" placeholder="Campo nuevo" bind:value={nuevo.nombre} required /></td>
-            <td>{@render tipoDe(nuevo)}</td>
-            <td>{@render relacionDe(nuevo)}</td>
-            <td><button class="btn" disabled={ocupado}>Añadir</button></td>
-            <td></td>
-          </tr>
-        </tbody>
-      </table>
-    </form>
-    <h3>Registros</h3>
-    <p class="nota">{muestra?.editable ? 'Escribe en la tabla para cambiar los datos. Cada fila se guarda al salir de ella.' : 'Esta tabla no tiene un campo clave: sus registros solo se pueden ver.'}</p>
-    <div class="datos">{#key tabla.nombre}<ControlVista control={muestra!} tablas={ide.tablas} refresco={ide.refresco} {detalle} alGuardarDetalle={() => ide.refresco++}
-      alBuscarDetalle={() => { clearTimeout(espera); espera = setTimeout(releer, 250) }} preguntarBorrar={() => preguntar('Eliminar registro', 'No se puede deshacer.', 'Eliminar', true)} />{/key}</div>
+    {#if tabla.vista}
+      <p class="nota">Es una consulta de la base que no pertenece a este proyecto. Sus registros solo se pueden ver.</p>
+    {:else}
+      <div class="pestanas" role="tablist">
+        <button role="tab" aria-selected={pestana === 'datos'} onclick={() => (pestana = 'datos')}>Registros</button>
+        <button role="tab" aria-selected={pestana === 'estructura'} onclick={() => (pestana = 'estructura')}>Estructura</button>
+      </div>
+    {/if}
+    {#if pestana === 'datos'}<div class="cuerpo"><DatosTabla {tabla} /></div>
+    {:else}<div class="cuerpo rueda"><EstructuraTabla {tabla} /></div>{/if}
   {/if}
 </div>
+{#if menu}<MenuContextual x={menu.x} y={menu.y} opciones={MAS} alElegir={hacer} alCerrar={() => setTimeout(() => (menu = null))} />{/if}
 
 <style>
-  .editor { height: 100%; padding: 24px 28px; overflow: auto; }
-  .editor > *, form > * { max-width: 860px; }
-  header { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
-  header h2 { flex: 1; }
+  .editor { height: 100%; padding: 20px 24px; overflow: auto; }
+  .llena { display: flex; flex-direction: column; padding-bottom: 8px; overflow: hidden; }
+  form { max-width: 1060px; }
+  header { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   h2 { font-size: 20px; }
-  h3 { margin: 28px 0 10px; font-size: 15px; }
+  header h2 { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 160px; overflow: hidden; text-overflow: ellipsis; }
   .nombre { display: grid; gap: 4px; width: 300px; margin: 14px 0; font-weight: 500; }
   .nombre input { font-weight: 400; }
   table { width: 100%; border-collapse: collapse; }
-  th { padding: 6px 8px; border-bottom: 1px solid var(--linea); color: var(--tenue); font-weight: 500; text-align: left; }
+  th { padding: 6px 8px; border-bottom: 1px solid var(--linea); color: var(--tenue); font-weight: 500; text-align: left; white-space: nowrap; }
   td { padding: 4px 8px; border-bottom: 1px solid var(--linea); }
-  td .campo { min-height: 28px; padding: 3px 7px; }
-  td .btn { min-height: 28px; }
+  td .campo { min-height: 28px; padding-top: 3px; padding-bottom: 3px; }
   .centro { text-align: center; }
   .ayuda { margin: 12px 0; color: var(--tenue); }
   .botones { display: flex; justify-content: space-between; margin-top: 16px; }
-  .hija { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-  .nota { margin: -6px 0 8px; color: var(--tenue); font-size: 13px; }
-  .datos { height: 340px; }
+  .hija { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+  .nota { margin-bottom: 10px; color: var(--tenue); font-size: 13px; }
+  .pestanas { display: flex; flex: none; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid var(--linea); }
+  .pestanas button { padding: 6px 14px; border: 0; border-bottom: 2px solid transparent; background: none; cursor: pointer; }
+  .pestanas button[aria-selected='true'] { border-color: var(--acento); color: var(--acento); font-weight: 500; }
+  .cuerpo { flex: 1; min-height: 0; }
+  .rueda { overflow: auto; }
   .error { margin: 0 0 12px; }
   .cerrar:disabled { opacity: 0.3; cursor: default; }
 </style>

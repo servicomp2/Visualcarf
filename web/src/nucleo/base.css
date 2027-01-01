@@ -60,6 +60,9 @@ input[type='color'].campo { padding: 3px; }
 .campo:disabled { background-color: var(--fondo); color: var(--tenue); }
 .campo[aria-invalid='true'] { border-color: var(--error); box-shadow: 0 0 0 1px var(--error); }
 .campo::placeholder { color: var(--tenue); }
+/* WebKitGTK enseña la fecha de hoy en los campos vacíos, como si estuviera puesta. */
+input[data-vacia]::-webkit-datetime-edit { opacity: 0; }
+input[data-vacia]:focus::-webkit-datetime-edit { opacity: 0.55; }
 
 .fondo-dialogo { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(8 20 23 / 0.5); }
 .dialogo {

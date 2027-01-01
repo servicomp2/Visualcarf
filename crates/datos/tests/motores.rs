@@ -9,11 +9,7 @@ fn col(nombre: &str, tipo: Tipo) -> Columna {
     Columna {
         nombre: nombre.into(),
         tipo,
-        nativo: String::new(),
-        obligatoria: false,
-        clave: false,
-        automatica: false,
-        referencia: None,
+        ..Columna::default()
     }
 }
 
@@ -29,7 +25,7 @@ async fn transacciones(b: &Base) {
     let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
     let padre = Columna { referencia: Some("Cuentas".into()), ..col("padre", Tipo::Entero) };
     let columnas = vec![id, Columna { obligatoria: true, ..col("nombre", Tipo::Texto) }, col("saldo", Tipo::Decimal), padre];
-    b.crear_tabla(&Tabla { nombre: "Cuentas".into(), columnas }).await.unwrap();
+    b.crear_tabla(&Tabla { nombre: "Cuentas".into(), columnas, ..Tabla::default() }).await.unwrap();
     let nueva = |n: &str, s: &str, p: Value| fila(json!({ "nombre": n, "saldo": s, "padre": p }));
 
     // Confirmar guarda; deshacer no deja rastro. Dentro se ve lo recién escrito.
@@ -88,6 +84,244 @@ async fn transacciones(b: &Base) {
     assert!(vcarf_datos::respaldo::restaurar(b, b"otra cosa").await.is_err());
 }
 
+fn mensaje<T: std::fmt::Debug>(r: Resultado<T>) -> String {
+    r.unwrap_err().to_string()
+}
+
+/// Cambios sobre tablas con datos, índices, relaciones y consultas guardadas.
+async fn estructura(b: &Base) {
+    use vcarf_datos::consultas::*;
+    let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
+    let valor = |v: &str| Some(Predeterminado::Valor { valor: v.into() });
+    let grupos = Tabla { nombre: "Grupos".into(), columnas: vec![id.clone(), col("nombre", Tipo::Texto)], ..Tabla::default() };
+    b.crear_tabla(&grupos).await.unwrap();
+    let cosas = Tabla {
+        nombre: "Cosas".into(),
+        columnas: vec![
+            id.clone(),
+            Columna { obligatoria: true, predeterminado: valor("D'or \\ «ñ»"), ..col("nombre", Tipo::Texto) },
+            Columna { predeterminado: valor("1.5"), ..col("precio", Tipo::Decimal) },
+            Columna { predeterminado: valor("true"), ..col("activo", Tipo::Booleano) },
+            Columna { predeterminado: Some(Predeterminado::Ahora), ..col("alta", Tipo::Fecha) },
+            Columna { predeterminado: Some(Predeterminado::Ahora), ..col("visto", Tipo::FechaHora) },
+            Columna { predeterminado: valor("largo"), ..col("nota", Tipo::TextoLargo) },
+            Columna { referencia: Some("Grupos".into()), al_borrar: AlBorrar::Vaciar, ..col("grupo", Tipo::Entero) },
+            col("codigo", Tipo::Texto),
+        ],
+        indices: vec![Indice { nombre: "ux_cosas_codigo".into(), columnas: vec!["codigo".into()], unico: true, ..Indice::default() }],
+        ..Tabla::default()
+    };
+    b.crear_tabla(&cosas).await.unwrap();
+    let leer = || async { b.estructura().await.unwrap().into_iter().find(|t| t.nombre == "Cosas").unwrap() };
+
+    // Lo leído coincide con lo pedido, también el valor por defecto.
+    let t = leer().await;
+    for (a, l) in cosas.columnas.iter().zip(&t.columnas) {
+        let iguales = match (&a.predeterminado, &l.predeterminado) {
+            (Some(Predeterminado::Valor { valor: x }), Some(Predeterminado::Valor { valor: y })) => x == y || x.parse::<f64>().ok() == y.parse::<f64>().ok(),
+            (x, y) => x == y,
+        };
+        assert!(iguales, "{:?} y {:?}", a.predeterminado, l.predeterminado);
+        assert_eq!((a.tipo, a.al_borrar, a.obligatoria || a.clave), (l.tipo, l.al_borrar, l.obligatoria || l.clave), "{}", a.nombre);
+    }
+    assert!(t.indices.iter().any(|i| i.nombre == "ux_cosas_codigo" && i.unico && i.columnas == ["codigo"]));
+
+    // Los campos vacíos toman el valor de la base.
+    b.insertar("Grupos", &fila(json!({ "nombre": "Uno" }))).await.unwrap();
+    let f = b.insertar("Cosas", &fila(json!({ "nombre": "", "grupo": 1, "codigo": "12" }))).await.unwrap();
+    assert_eq!((f["nombre"].as_str().unwrap(), f["nota"].as_str().unwrap(), &f["activo"]), ("D'or \\ «ñ»", "largo", &json!(true)));
+    assert_eq!(numero(&f["precio"]), 1.5);
+    assert!(f["alta"].as_str().unwrap().len() == 10 && f["visto"].as_str().unwrap().len() >= 19);
+    b.insertar("Cosas", &fila(json!({ "nombre": "Dos", "precio": "10", "grupo": 1, "codigo": "x7" }))).await.unwrap();
+    assert!(b.insertar("Cosas", &fila(json!({ "nombre": "Tres", "codigo": "12" }))).await.is_err());
+
+    // Una consulta con unión, total, periodo y filtro. Se lee como una tabla y sobrevive a los cambios.
+    let sale = |de: &str, campo: &str, nombre: &str, total| Salida { de: de.into(), campo: campo.into(), nombre: nombre.into(), total, periodo: None };
+    let consulta = Guardada {
+        nombre: "Por grupo".replace(' ', "_"),
+        fuentes: vec![
+            Fuente { id: "c".into(), tabla: "Cosas".into(), union: None },
+            Fuente { id: "g".into(), tabla: "Grupos".into(), union: Some(Union { campo: "id".into(), con: "c".into(), con_campo: "grupo".into(), todos: true }) },
+        ],
+        campos: vec![
+            sale("g", "nombre", "grupo", None),
+            sale("c", "", "cuantas", Some(Calculo::Contar)),
+            sale("c", "precio", "suma", Some(Calculo::Sumar)),
+            sale("c", "alta", "ultima", Some(Calculo::Maximo)),
+            Salida { periodo: Some(Periodo::Anio), ..sale("c", "alta", "anio", None) },
+        ],
+        filtros: vec![
+            FiltroDe { de: "c".into(), campo: "nombre".into(), total: None, operador: Operador::Distinto, valor: "O'Hara \\".into() },
+            FiltroDe { de: "c".into(), campo: "precio".into(), total: Some(Calculo::Sumar), operador: Operador::Mayor, valor: "2".into() },
+        ],
+        orden: vec![Orden { nombre: "suma".into(), descendente: true }],
+        version: 1,
+        ..Guardada::default()
+    };
+    assert_eq!(b.probar_consulta(&consulta, 10).await.unwrap().filas.len(), 1);
+    b.publicar_consulta(&consulta).await.unwrap();
+    let leida = || async {
+        let p = b.listar("Por_grupo", &Filtro { orden: Some("suma".into()), ..Filtro::default() }).await.unwrap();
+        (p.total, p.filas[0].clone())
+    };
+    let (total, f) = leida().await;
+    assert_eq!((total, f["grupo"].as_str(), &f["cuantas"], numero(&f["suma"])), (1, Some("Uno"), &json!(2), 11.5));
+    let v = b.esquema().await.unwrap().into_iter().find(|t| t.nombre == "Por_grupo").unwrap();
+    assert!(v.vista);
+    assert_eq!(v.columnas.iter().map(|c| c.tipo).take(4).collect::<Vec<_>>(), [Tipo::Texto, Tipo::Entero, Tipo::Decimal, Tipo::Fecha]);
+    assert!(mensaje(b.insertar("Por_grupo", &fila(json!({ "grupo": "x" }))).await).contains("solo se pueden ver"));
+    assert!(mensaje(b.eliminar_columna("Cosas", "precio").await).contains("Por_grupo"));
+    assert!(mensaje(b.eliminar_tabla("Grupos").await).contains("Por_grupo"));
+    // Una versión antigua no pisa a la nueva, salvo que se mande.
+    let vieja = Guardada { version: 0, limite: 1, ..consulta.clone() };
+    b.poner_consultas(std::slice::from_ref(&vieja), false).await.unwrap();
+    assert_eq!(b.consultas().await.unwrap(), [consulta.clone()]);
+
+    // Cambiar el tipo: primero se comprueba, luego se convierte.
+    let con = |nombre: &str, tipo| Columna { nombre: nombre.into(), tipo, ..Columna::default() };
+    assert!(mensaje(b.cambiar_columna("Cosas", "codigo", &con("codigo", Tipo::Entero)).await).contains("x7"));
+    b.actualizar("Cosas", &json!(2), &fila(json!({ "codigo": "70" }))).await.unwrap();
+    b.cambiar_columna("Cosas", "codigo", &con("codigo", Tipo::Entero)).await.unwrap();
+    let t = leer().await;
+    assert_eq!(t.columna("codigo").unwrap().tipo, Tipo::Entero);
+    assert!(t.indices.iter().any(|i| i.nombre == "ux_cosas_codigo"), "el cambio perdió el índice");
+    assert_eq!(b.obtener("Cosas", &json!(2)).await.unwrap().unwrap()["codigo"], json!(70));
+    b.cambiar_columna("Cosas", "codigo", &con("codigo", Tipo::Texto)).await.unwrap();
+    assert_eq!(b.obtener("Cosas", &json!(2)).await.unwrap().unwrap()["codigo"], json!("70"));
+    b.cambiar_columna("Cosas", "visto", &con("visto", Tipo::Fecha)).await.unwrap();
+    b.cambiar_columna("Cosas", "visto", &con("visto", Tipo::FechaHora)).await.unwrap();
+    assert!(b.obtener("Cosas", &json!(1)).await.unwrap().unwrap()["visto"].as_str().unwrap().contains("00:00:00"));
+    assert!(mensaje(b.cambiar_columna("Cosas", "precio", &con("precio", Tipo::Texto)).await).contains("Por_grupo"));
+    b.cambiar_columna("Cosas", "activo", &con("activo", Tipo::Texto)).await.unwrap();
+    b.cambiar_columna("Cosas", "activo", &con("activo", Tipo::Booleano)).await.unwrap();
+    assert_eq!(b.obtener("Cosas", &json!(1)).await.unwrap().unwrap()["activo"], json!(true));
+
+    // Obligatorio: los vacíos impiden el cambio o se rellenan.
+    // Un intento fallido puede gastar un número.
+    let sin = b.insertar("Cosas", &fila(json!({ "nombre": "Sin código" }))).await.unwrap()["id"].clone();
+    assert!(mensaje(b.cambiar_columna("Cosas", "codigo", &Columna { obligatoria: true, ..con("codigo", Tipo::Texto) }).await).contains("sin valor"));
+    b.cambiar_columna("Cosas", "codigo", &Columna { obligatoria: true, predeterminado: valor("nada"), ..con("codigo", Tipo::Texto) }).await.unwrap();
+    assert_eq!(b.obtener("Cosas", &sin).await.unwrap().unwrap()["codigo"], json!("nada"));
+    assert!(leer().await.columna("codigo").unwrap().obligatoria);
+    b.agregar_columna("Cosas", &Columna { obligatoria: true, predeterminado: valor("7"), ..col("talla", Tipo::Entero) }).await.unwrap();
+    b.agregar_columna("Cosas", &Columna { predeterminado: Some(Predeterminado::Ahora), ..col("cuando", Tipo::FechaHora) }).await.unwrap();
+    assert_eq!(b.obtener("Cosas", &json!(1)).await.unwrap().unwrap()["talla"], json!(7));
+
+    // Índices y valores únicos.
+    b.crear_indice("Cosas", &["precio".into(), "nombre".into()], false).await.unwrap();
+    assert!(mensaje(b.crear_indice("Cosas", &["talla".into()], true).await).contains("repetidos"));
+    assert!(mensaje(b.eliminar_columna("Cosas", "nombre").await).contains("nombre"));
+    b.eliminar_indice("Cosas", "ix_Cosas_precio_nombre").await.unwrap();
+    b.eliminar_indice("Cosas", "ux_cosas_codigo").await.unwrap();
+
+    // Relaciones.
+    b.relacionar("Cosas", "grupo", None, AlBorrar::Impedir).await.unwrap();
+    assert_eq!(leer().await.columna("grupo").unwrap().referencia, None);
+    b.actualizar("Cosas", &json!(2), &fila(json!({ "grupo": 99 }))).await.unwrap();
+    assert!(mensaje(b.relacionar("Cosas", "grupo", Some("Grupos"), AlBorrar::Cascada).await).contains("no existe"));
+    b.actualizar("Cosas", &json!(2), &fila(json!({ "grupo": 1 }))).await.unwrap();
+    b.relacionar("Cosas", "grupo", Some("Grupos"), AlBorrar::Cascada).await.unwrap();
+    assert_eq!(leer().await.columna("grupo").unwrap().al_borrar, AlBorrar::Cascada);
+
+    // Duplicar, renombrar y vaciar.
+    b.duplicar_tabla("Cosas", "Copia", true).await.unwrap();
+    assert_eq!(b.listar("Copia", &Filtro::default()).await.unwrap().total, 3);
+    let n = b.insertar("Copia", &fila(json!({ "nombre": "Nueva" }))).await.unwrap();
+    assert!(n["id"].as_i64() > sin.as_i64());
+    let copia = b.estructura().await.unwrap().into_iter().find(|t| t.nombre == "Copia").unwrap();
+    assert_eq!(copia.columna("grupo").unwrap().referencia.as_deref(), Some("Grupos"));
+    assert_eq!(b.vaciar_tabla("Copia").await.unwrap(), 4);
+    assert_eq!(b.insertar("Copia", &fila(json!({ "nombre": "Nueva" }))).await.unwrap()["id"], json!(1));
+    b.renombrar_columna("Cosas", "precio", "importe").await.unwrap();
+    b.renombrar_tabla("Cosas", "Objetos").await.unwrap();
+    assert_eq!(leida().await.1["cuantas"], json!(2));
+    let c = b.consultas().await.unwrap().remove(0);
+    assert_eq!((c.fuentes[0].tabla.as_str(), c.campos[2].campo.as_str()), ("Objetos", "importe"));
+
+    // Muchos cambios a la vez: todos o ninguno.
+    use vcarf_datos::transferir::*;
+    let cambios = |v: Value| serde_json::from_value::<Cambios>(v).unwrap();
+    let total = || async { b.listar("Grupos", &Filtro::default()).await.unwrap().total };
+    b.aplicar("Grupos", &cambios(json!({ "anadir": [{ "nombre": "Dos" }, { "nombre": "Tres" }], "cambiar": [{ "clave": 1, "valores": { "nombre": "UNO" } }] }))).await.unwrap();
+    assert!(b.aplicar("Grupos", &cambios(json!({ "borrar": [2, 77] }))).await.is_err());
+    assert_eq!(total().await, 3);
+    b.aplicar("Grupos", &cambios(json!({ "borrar": [2, 3] }))).await.unwrap();
+
+    // Importar: los fallos dicen la fila y no dejan nada a medias.
+    let importar = |v: Value| async move { b.importar(&serde_json::from_value(v).unwrap()).await };
+    let nueva = json!({ "nombre": "Traida", "columnas": [
+        { "nombre": "id", "tipo": "entero", "obligatoria": true, "clave": true, "automatica": true },
+        { "nombre": "fecha", "tipo": "fecha", "obligatoria": true, "clave": false, "automatica": false },
+        { "nombre": "precio", "tipo": "decimal", "obligatoria": false, "clave": false, "automatica": false }] });
+    let r = importar(json!({ "tabla": "Traida", "nueva": nueva, "columnas": ["fecha", "precio"], "filas": [["31/12/2026", "1.234,5"], ["", "x"]] })).await.unwrap();
+    assert_eq!(r.fallos.iter().map(|f| f.fila).collect::<Vec<_>>(), [2, 2]);
+    assert!(!b.esquema().await.unwrap().iter().any(|t| t.nombre == "Traida"));
+    let muchas: Vec<Value> = (0..1200).map(|i| json!([i + 1, "31/12/2026", "1.234,5"])).collect();
+    let r = importar(json!({ "tabla": "Traida", "nueva": nueva, "columnas": ["id", "fecha", "precio"], "filas": muchas })).await.unwrap();
+    assert_eq!((r.anadidos, r.fallos.len()), (1200, 0));
+    let f = b.obtener("Traida", &json!(1200)).await.unwrap().unwrap();
+    assert_eq!((f["fecha"].as_str(), numero(&f["precio"])), (Some("2026-12-31"), 1234.5));
+    let otra = |repetidos: &str| json!({ "tabla": "Traida", "columnas": ["id", "fecha", "precio"], "filas": [[1, "1/1/2027", "5"], [1201, "1/1/2027", ""]], "repetidos": repetidos });
+    assert_eq!(importar(otra("fallar")).await.unwrap().fallos[0].fila, 1);
+    assert_eq!(importar(otra("saltar")).await.unwrap().anadidos, 1);
+    assert_eq!(numero(&b.obtener("Traida", &json!(1)).await.unwrap().unwrap()["precio"]), 1234.5);
+    assert_eq!(importar(otra("actualizar")).await.unwrap().anadidos, 0);
+    assert_eq!(numero(&b.obtener("Traida", &json!(1)).await.unwrap().unwrap()["precio"]), 5.0);
+    assert_eq!(b.insertar("Traida", &fila(json!({ "fecha": "2027-01-01" }))).await.unwrap()["id"], json!(1202));
+
+    // SQL: lo exportado se vuelve a leer; una lectura no puede cambiar nada.
+    use vcarf_datos::guion::{self, Clase, separar};
+    let sql = b.exportar_sql(&["Objetos".into(), "Grupos".into()], b.motor(), true, true).await.unwrap();
+    for m in [Motor::Sqlite, Motor::Postgres, Motor::Mariadb] {
+        assert!(b.exportar_sql(&[], m, true, true).await.unwrap().contains("Traida"));
+    }
+    b.eliminar_consulta("Por_grupo").await.unwrap();
+    for t in ["Traida", "Copia", "Objetos", "Grupos"] {
+        b.eliminar_tabla(t).await.unwrap();
+    }
+    b.hacer_guion(&separar(b.motor(), &sql), 10).await.unwrap();
+    assert_eq!(b.obtener("Objetos", &json!(1)).await.unwrap().unwrap()["nombre"], json!("D'or \\ «ñ»"));
+    assert_eq!(b.obtener("Objetos", &json!(1)).await.unwrap().unwrap()["activo"], json!(true));
+    let hacer = |s: &str| {
+        let o = separar(b.motor(), s);
+        async move { b.hacer_guion(&o, 2).await }
+    };
+    let r = hacer("SELECT \"id\", \"nombre\", NULL AS n FROM \"Objetos\" ORDER BY 1; SELECT \"id\" AS x FROM \"Objetos\" WHERE 1 = 0").await.unwrap();
+    assert_eq!((r[0].columnas.join(","), r[0].filas.len(), r[0].mas), ("id,nombre,n".to_string(), 2, true));
+    assert_eq!((r[0].filas[0][0].as_deref(), &r[0].filas[0][2]), (Some("1"), &None));
+    assert_eq!(r[1].columnas, ["x"]);
+    let trampa = [guion::Orden { sql: "DELETE FROM \"Objetos\"".into(), clase: Clase::Lectura }];
+    assert!(b.hacer_guion(&trampa, 10).await.is_err());
+    assert!(mensaje(hacer("UPDATE \"Objetos\" SET \"talla\" = 1; UPDATE \"Nada\" SET a = 1").await).contains("Orden 2"));
+    assert_eq!(b.obtener("Objetos", &json!(1)).await.unwrap().unwrap()["talla"], json!(7));
+    assert_eq!(hacer("UPDATE \"Objetos\" SET \"talla\" = 8 WHERE \"id\" = 1").await.unwrap()[0].afectados, 1);
+    b.publicar_consulta(&c).await.unwrap();
+
+    // Mantenimiento.
+    let i = b.informacion().await.unwrap();
+    assert!(i.bytes > 0 && !i.version.is_empty());
+    assert_eq!(b.comprobar().await.unwrap(), Vec::<String>::new());
+    b.compactar().await.unwrap();
+
+    // Una copia de seguridad conserva índices, valores por defecto y relaciones.
+    b.crear_indice("Objetos", &["codigo".into()], false).await.unwrap();
+    let (copia, _) = vcarf_datos::respaldo::crear(b).await.unwrap();
+    let registros = b.contar_registros(2).await.unwrap();
+    assert!(registros.contains(&("Objetos".to_string(), 3)) && registros.contains(&("Grupos".to_string(), 1)));
+    b.eliminar_consulta("Por_grupo").await.unwrap();
+    assert!(mensaje(b.eliminar_tabla("Grupos").await).contains("Objetos"));
+    b.eliminar_tabla("Objetos").await.unwrap();
+    vcarf_datos::respaldo::restaurar(b, &copia).await.unwrap();
+    let t = b.estructura().await.unwrap().into_iter().find(|t| t.nombre == "Objetos").unwrap();
+    assert!(t.indices.iter().any(|i| i.columnas == ["codigo"]) && t.columna("talla").unwrap().predeterminado.is_some());
+    assert_eq!(t.columna("grupo").unwrap().al_borrar, AlBorrar::Cascada);
+    b.eliminar("Grupos", &json!(1)).await.unwrap();
+    assert_eq!(b.listar("Objetos", &Filtro::default()).await.unwrap().total, 1);
+    for t in ["Objetos", "Grupos"] {
+        b.eliminar_tabla(t).await.unwrap();
+    }
+}
+
 async fn recorrido(b: Base) {
     let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
     b.crear_tabla(&Tabla {
@@ -101,12 +335,14 @@ async fn recorrido(b: Base) {
             col("visto", Tipo::FechaHora),
             col("año", Tipo::Entero),
         ],
+        ..Tabla::default()
     })
     .await
     .unwrap();
     b.crear_tabla(&Tabla {
         nombre: "Ventas".into(),
         columnas: vec![id, Columna { referencia: Some("Clientes".into()), ..col("cliente", Tipo::Entero) }],
+        ..Tabla::default()
     })
     .await
     .unwrap();
@@ -238,9 +474,7 @@ async fn recorrido(b: Base) {
     let relacion = Columna { referencia: Some("Clientes".into()), ..col("otro", Tipo::Entero) };
     b.agregar_columna("Ventas", &relacion).await.unwrap();
     assert_eq!(b.esquema().await.unwrap()[1].columnas[2].referencia.as_deref(), Some("Clientes"));
-    if b.motor() != Motor::Sqlite {
-        b.eliminar_columna("Ventas", "otro").await.unwrap();
-    }
+    b.eliminar_columna("Ventas", "otro").await.unwrap();
     assert!(b.eliminar_columna("Clientes", "id").await.is_err());
     let obligatoria = Columna { obligatoria: true, ..col("z", Tipo::Texto) };
     assert!(b.agregar_columna("Clientes", &obligatoria).await.is_err());
@@ -251,6 +485,7 @@ async fn recorrido(b: Base) {
     b.eliminar_tabla("Ventas").await.unwrap();
     b.eliminar_tabla("Clientes").await.unwrap();
     assert!(b.esquema().await.unwrap().is_empty());
+    estructura(&b).await;
     transacciones(&b).await;
     b.cerrar().await;
 }
@@ -273,7 +508,8 @@ fn servidor(variable: &str) -> Option<Servidor> {
 
 #[tokio::test]
 async fn sqlite() {
-    let archivo = std::env::temp_dir().join(format!("vcarf-prueba-{}.db", std::process::id()));
+    let carpeta = std::env::var_os("VCARF_TEMPORAL").map_or_else(std::env::temp_dir, Into::into);
+    let archivo = carpeta.join(format!("vcarf-prueba-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&archivo);
     let conexion = Conexion::Sqlite { archivo: archivo.to_str().unwrap().into() };
     recorrido(Base::conectar(&conexion).await.unwrap()).await;

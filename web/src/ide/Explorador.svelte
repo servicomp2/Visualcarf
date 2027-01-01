@@ -4,9 +4,10 @@
   import Icono from '../nucleo/Icono.svelte'
   import type { Opcion } from '../nucleo/ListaMenu.svelte'
   import MenuContextual from '../nucleo/MenuContextual.svelte'
-  import { MOTORES, type Formulario } from '../nucleo/modelo'
+  import { MOTORES, type Consulta, type Formulario, type Tabla } from '../nucleo/modelo'
   import type { Informe } from '../nucleo/reporte'
   import { ide, type Arrastre } from './estado.svelte'
+  import { cantidad, duplicarTabla, eliminarTabla, iconoCampo, pedirNombreTabla, registros, vaciarTabla } from './tablas'
 
   interface Props {
     alArrastrar: (e: PointerEvent, d: Arrastre) => void
@@ -28,7 +29,6 @@
     else ide.eliminarInforme(i)
   }
 
-  const ICONO_TIPO: Record<string, string> = { texto: 'solo_texto', texto_largo: 'texto_largo', entero: 'solo_numeros', decimal: 'solo_numeros', booleano: 'casilla', fecha: 'fecha', fecha_hora: 'fecha_hora' }
   const o = (id: string, texto: string, icono?: string, activo = true): Opcion => ({ id, texto, icono, activo })
   function hacer(q: Opcion) {
     const f = menu!.f
@@ -40,6 +40,43 @@
     }
     que[q.id]?.()
   }
+  let menuTabla = $state<{ t: Tabla; x: number; y: number } | null>(null)
+  let menuConsulta = $state<{ c: Consulta; x: number; y: number } | null>(null)
+  function hacerTabla(q: Opcion) {
+    const t = menuTabla!.t
+    const que: Record<string, () => unknown> = {
+      abrir: () => ide.mostrar({ que: 'tabla', nombre: t.nombre }),
+      pantallas: () => ide.generar(t),
+      informe: () => (ide.creandoInforme = { tabla: t.nombre }),
+      consulta: () => ide.nuevaConsulta(t.nombre),
+      importar: () => (ide.importando = { tabla: t.nombre }),
+      exportar: () => (ide.exportando = { tabla: t.nombre }),
+      nombre: () => pedirNombreTabla(t),
+      duplicar: () => duplicarTabla(t),
+      vaciar: () => vaciarTabla(t),
+      eliminar: () => eliminarTabla(t),
+    }
+    que[q.id]?.()
+  }
+  function hacerConsulta(q: Opcion) {
+    const c = menuConsulta!.c
+    const que: Record<string, () => unknown> = {
+      abrir: () => ide.mostrar({ que: 'consulta', id: c.id }),
+      informe: () => (ide.creandoInforme = { tabla: c.nombre }),
+      duplicar: () => ide.duplicarConsulta(c),
+      eliminar: () => ide.eliminarConsulta(c),
+    }
+    que[q.id]?.()
+  }
+  // Los registros se cuentan cuando la base lleva un momento quieta.
+  $effect(() => {
+    void [ide.refresco, ide.tablas]
+    const reloj = setTimeout(() => ide.contar(), 400)
+    return () => clearTimeout(reloj)
+  })
+  const entrantes = (t: Tabla) => ide.propias.flatMap((o) => o.columnas.filter((c) => c.referencia === t.nombre).map((c) => `${o.nombre}.${c.nombre}`))
+  /** Vistas de la base que no son de este proyecto. */
+  const ajenas = $derived(ide.tablas.filter((t) => t.vista && !p.consultas?.some((c) => c.nombre === t.nombre)))
   const colocar = (e: KeyboardEvent, d: Arrastre) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
@@ -53,6 +90,8 @@
     <button title="Informe nuevo" aria-label="Informe nuevo" onclick={() => (ide.creandoInforme = {})}><Icono nombre="reporte" /></button>
     <button title="Procedimiento nuevo" aria-label="Procedimiento nuevo" onclick={() => ide.nuevoProcedimiento()}><Icono nombre="procedimiento" /></button>
     <button title="Tabla nueva" aria-label="Tabla nueva" disabled={!ide.conectado} onclick={() => ide.mostrar({ que: 'tabla_nueva' })}><Icono nombre="tabla" /></button>
+    <button title="Consulta nueva" aria-label="Consulta nueva" disabled={!ide.propias.length} onclick={() => ide.nuevaConsulta()}><Icono nombre="consulta" /></button>
+    <button title="Base de datos: copias, importar y mantenimiento" aria-label="Administrar la base de datos" disabled={!ide.conectado} onclick={() => ide.mostrar({ que: 'base' })}><Icono nombre="base" /></button>
     <button title="Volver a leer las tablas" aria-label="Actualizar" disabled={!ide.conectado} onclick={() => ide.leerTablas().catch((e) => notar(mensajeError(e), 'error'))}><Icono nombre="actualizar" /></button>
     <button title="Propiedades de la aplicación" aria-label="Propiedades de la aplicación" onclick={() => alConfigurar('aplicacion')}><Icono nombre="propiedades" /></button>
   </div>
@@ -85,25 +124,49 @@
     </details>
     <details open class="tablas">
       <summary><Icono nombre="base" />{p.conexion ? MOTORES[p.conexion.motor].nombre : 'Base de datos'}</summary>
-      {#each ide.tablas as t (t.nombre)}
+      {#each ide.propias as t (t.nombre)}
         {const d = $derived({ que: 'tabla', tabla: t.nombre } as const)}
         <details>
           <summary>
             <button class="item" aria-current={v?.que === 'tabla' && v.nombre === t.nombre} data-tabla={t.nombre}
-              onpointerdown={(e) => alArrastrar(e, d)} onclick={(e) => { e.preventDefault(); ide.mostrar({ que: 'tabla', nombre: t.nombre }) }}><Icono nombre="tabla" /><span>{t.nombre}</span></button>
+              oncontextmenu={(e) => { e.preventDefault(); menuTabla = { t, x: e.clientX, y: e.clientY } }}
+              onpointerdown={(e) => alArrastrar(e, d)} onclick={(e) => { e.preventDefault(); ide.mostrar({ que: 'tabla', nombre: t.nombre }) }}><Icono nombre="tabla" /><span>{t.nombre}</span>{#if ide.recuentos[t.nombre] !== undefined}<small class="cuantos" title={registros(ide.recuentos[t.nombre])}>{cantidad(ide.recuentos[t.nombre])}</small>{/if}</button>
           </summary>
           {#each t.columnas as c (c.nombre)}
             {const dc = $derived({ que: 'campo', tabla: t.nombre, campo: c.nombre } as const)}
             <button class="item campo-tabla" disabled={!ide.formulario && !ide.informe} title={ide.informe ? 'Arrástralo al informe' : 'Arrástralo al formulario'} onpointerdown={(e) => alArrastrar(e, dc)} ondblclick={() => alColocar(dc)} onkeydown={(e) => colocar(e, dc)}>
-              <Icono nombre={c.clave ? 'candado' : c.referencia ? 'enlace' : (ICONO_TIPO[c.tipo] ?? 'texto')} medida={14} /><span>{c.nombre}</span>
+              <Icono nombre={iconoCampo(c)} medida={14} /><span>{c.nombre}</span>
             </button>
           {/each}
+          {const relaciones = $derived([...t.columnas.filter((c) => c.referencia).map((c) => `${c.nombre} → ${c.referencia}`), ...entrantes(t).map((r) => `${r} → aquí`)])}
+          {#if relaciones.length}
+            <details class="rama"><summary>Relaciones ({relaciones.length})</summary>{#each relaciones as r (r)}<div class="ramita"><Icono nombre="enlace" medida={13} /><span title={r}>{r}</span></div>{/each}</details>
+          {/if}
+          {#if t.indices?.length}
+            <details class="rama"><summary>Índices ({t.indices.length})</summary>{#each t.indices as i (i.nombre)}<div class="ramita"><Icono nombre={i.unico ? 'candado' : 'buscar'} medida={13} /><span title={i.nombre}>{i.especial ? i.nombre : i.columnas.join(', ')}</span></div>{/each}</details>
+          {/if}
         </details>
       {:else}
         {#if ide.conectado}<p>Crea la primera tabla para guardar datos.</p>
         {:else}<button class="item conectar" onclick={() => alConfigurar('conexion')}>Sin conexión. Conectar…</button>{/if}
       {/each}
     </details>
+    {#if p.consultas?.length || ajenas.length}
+      <details open class="consultas">
+        <summary><Icono nombre="abrir" />Consultas</summary>
+        {#each p.consultas ?? [] as c (c.id)}
+          {const d = $derived({ que: 'tabla', tabla: c.nombre } as const)}
+          <button class="item" data-consulta={c.nombre} aria-current={ide.consulta?.id === c.id} onpointerdown={(e) => alArrastrar(e, d)} onclick={() => ide.mostrar({ que: 'consulta', id: c.id })}
+            onkeydown={(e) => { if (e.key === 'Delete') ide.eliminarConsulta(c) }} oncontextmenu={(e) => { e.preventDefault(); menuConsulta = { c, x: e.clientX, y: e.clientY } }}>
+            <Icono nombre="consulta" /><span>{c.nombre}</span>{#if ide.fallosConsultas[c.id]}<small title={ide.fallosConsultas[c.id]}><Icono nombre="aviso" medida={14} /></small>{/if}
+          </button>
+        {/each}
+        {#each ajenas as t (t.nombre)}
+          {const d = $derived({ que: 'tabla', tabla: t.nombre } as const)}
+          <button class="item" title="Está en la base, pero no es de este proyecto" aria-current={v?.que === 'tabla' && v.nombre === t.nombre} onpointerdown={(e) => alArrastrar(e, d)} onclick={() => ide.mostrar({ que: 'tabla', nombre: t.nombre })}><Icono nombre="consulta" /><span>{t.nombre}</span></button>
+        {/each}
+      </details>
+    {/if}
   </div>
 </div>
 {#if menu}
@@ -113,6 +176,15 @@
 {#if menuInforme}
   <MenuContextual x={menuInforme.x} y={menuInforme.y} alElegir={hacerInforme} alCerrar={() => setTimeout(() => (menuInforme = null))}
     opciones={[o('abrir', 'Abrir', 'abrir'), o('previa', 'Vista previa', 'reporte', ide.conectado && !!menuInforme.i.tabla), o('duplicar', 'Duplicar', 'copiar'), o('s', '-'), o('eliminar', 'Eliminar', 'eliminar')]} />
+{/if}
+
+{#if menuTabla}
+  <MenuContextual x={menuTabla.x} y={menuTabla.y} alElegir={hacerTabla} alCerrar={() => setTimeout(() => (menuTabla = null))}
+    opciones={[o('abrir', 'Abrir', 'abrir'), o('pantallas', 'Generar pantallas', 'formulario'), o('informe', 'Crear informe', 'reporte'), o('consulta', 'Consulta nueva con esta tabla', 'consulta'), o('s1', '-'), o('importar', 'Importar…', 'importar'), o('exportar', 'Exportar…', 'descargar'), o('s2', '-'), o('nombre', 'Cambiar el nombre…', 'editar'), o('duplicar', 'Duplicar…', 'copiar'), o('vaciar', 'Vaciar…', 'papelera'), o('eliminar', 'Eliminar…', 'eliminar')]} />
+{/if}
+{#if menuConsulta}
+  <MenuContextual x={menuConsulta.x} y={menuConsulta.y} alElegir={hacerConsulta} alCerrar={() => setTimeout(() => (menuConsulta = null))}
+    opciones={[o('abrir', 'Abrir', 'abrir'), o('informe', 'Crear informe', 'reporte', !ide.fallosConsultas[menuConsulta.c.id]), o('duplicar', 'Duplicar', 'copiar'), o('s', '-'), o('eliminar', 'Eliminar', 'eliminar')]} />
 {/if}
 
 <style>
@@ -133,7 +205,11 @@
   summary::-webkit-details-marker { display: none; }
   summary::before { content: '▸'; flex: none; width: 12px; color: var(--tenue); text-align: center; }
   details[open] > summary::before { content: '▾'; }
-  .formularios > .item, .informes > .item, .procedimientos > .item { padding-left: 24px; }
+  .formularios > .item, .informes > .item, .procedimientos > .item, .consultas > .item { padding-left: 24px; }
+  .cuantos { padding-left: 8px; color: var(--tenue); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: inherit; }
+  .rama { padding-left: 28px; color: var(--tenue); }
+  .ramita { display: flex; align-items: center; gap: 6px; height: 22px; padding-left: 16px; }
+  .ramita span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tablas > details { padding-left: 14px; }
   .campo-tabla { padding-left: 34px; color: var(--tenue); cursor: grab; }
   .conectar { padding-left: 24px; color: var(--acento); }

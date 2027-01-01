@@ -1,6 +1,20 @@
 # Cambios
 
 ## Sin publicar
+- Administrador de la base de datos dentro de VisualCarf, para SQLite, PostgreSQL y MariaDB, con menú propio. El explorador
+  enseña los registros, las relaciones y los índices de cada tabla.
+- Registros: ordenar y filtrar por cualquier columna, borrar varios a la vez, y copiar y pegar con Excel.
+- Estructura: cambiar el tipo de un campo, si es obligatorio y su valor por defecto; campos sin repetir, índices y relaciones,
+  con lo que pasa al borrar; cambiar el nombre, duplicar y vaciar tablas.
+- Consultas sin código: se eligen tablas, campos, filtros y totales, y sirven en formularios, gráficos e informes como una tabla más.
+- Diagrama de las tablas: las relaciones se crean arrastrando un campo de una a otra.
+- Importar de CSV, Excel y SQL, eligiendo a qué campo va cada columna. Exportar a los mismos formatos.
+- Copia, restauración, comprobación y compactado de la base desde VisualCarf.
+- Editor de órdenes SQL para quien lo conozca. Está oculto: se activa en **Configuración > Entorno**.
+- Las bases de MariaDB se abren mucho más deprisa.
+- Corregido: un campo de fecha vacío enseñaba en Linux la fecha de hoy, también en las aplicaciones creadas.
+- Corregido: al crear un proyecto con PostgreSQL o MariaDB se volvía a pedir la contraseña, aunque ya estuviera conectado.
+- Corregido: las columnas de una tabla se veían amontonadas en Propiedades.
 - Controles nuevos: árbol, vista de lista con iconos, lista de casillas, lista con búsqueda, texto con formato, divisor, página
   web y selector de archivo. Eventos nuevos: al pulsar una tecla, al mover el ratón, al elegir una fila, al soltar encima y al
   cerrarse el formulario.

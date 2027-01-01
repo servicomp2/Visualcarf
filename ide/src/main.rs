@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actualizar;
+mod administrar;
+mod archivos;
 mod ia;
 
 use serde_json::{Value, json};
@@ -295,6 +297,8 @@ fn main() {
         .manage(Abierta::default())
         .manage(EnPrueba::default())
         .manage(Depurada::default())
+        .manage(administrar::Parar::default())
+        .manage(administrar::Abierto::default())
         .manage(ia::Claves::default())
         .invoke_handler(tauri::generate_handler![
             elegir_proyecto,
@@ -341,6 +345,33 @@ fn main() {
             vcarf_puente::respaldos::archivo_elegir,
             vcarf_puente::informes::informe_guardar,
             vcarf_puente::informes::informe_imprimir,
+            administrar::base_estructura,
+            administrar::base_recuentos,
+            administrar::columna_cambiar,
+            administrar::columna_relacionar,
+            administrar::indice_crear,
+            administrar::indice_eliminar,
+            administrar::tabla_renombrar,
+            administrar::tabla_duplicar,
+            administrar::tabla_vaciar,
+            administrar::datos_aplicar,
+            administrar::datos_interpretar,
+            administrar::consulta_probar,
+            administrar::consultas_poner,
+            administrar::consulta_quitar,
+            administrar::sql_separar,
+            administrar::sql_hacer,
+            administrar::sql_detener,
+            administrar::importar_elegir,
+            administrar::importar_leer,
+            administrar::importar_hacer,
+            administrar::importar_soltar,
+            administrar::importar_sql_mirar,
+            administrar::importar_sql,
+            administrar::exportar_datos,
+            administrar::base_informacion,
+            administrar::base_comprobar,
+            administrar::base_compactar,
             vcarf_puente::ordenes::tabla_crear,
             vcarf_puente::ordenes::tabla_eliminar,
             vcarf_puente::ordenes::columna_agregar,

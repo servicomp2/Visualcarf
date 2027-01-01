@@ -16,11 +16,69 @@ export interface Columna {
   clave: boolean
   automatica: boolean
   referencia: string | null
+  /** Qué pasa con este registro al borrar el relacionado. Sin él, no se deja borrar. */
+  al_borrar?: AlBorrar
+  predeterminado?: Predeterminado | null
+}
+export type AlBorrar = 'impedir' | 'cascada' | 'vaciar'
+/** Valor que toma un campo si no se indica otro. `expresion`: uno propio de la base, que se conserva. */
+export type Predeterminado = { que: 'valor'; valor: string } | { que: 'ahora' } | { que: 'expresion'; sql: string }
+
+export interface Indice {
+  nombre: string
+  columnas: string[]
+  unico: boolean
+  restriccion?: boolean
+  especial?: boolean
 }
 
 export interface Tabla {
   nombre: string
   columnas: Columna[]
+  /** Es una consulta: se lee como una tabla, pero sus registros no se cambian. */
+  vista?: boolean
+  indices?: Indice[]
+}
+
+export type Calculo = 'contar' | 'sumar' | 'promedio' | 'minimo' | 'maximo'
+export type Periodo = 'dia' | 'mes' | 'anio'
+/** Una tabla dentro de una consulta. Su `id` distingue dos veces la misma. */
+export interface FuenteConsulta {
+  id: string
+  tabla: string
+  /** Cómo se une a una de las anteriores. `todos`: conserva los registros sin pareja. */
+  union?: { campo: string; con: string; con_campo: string; todos: boolean }
+}
+export interface SalidaConsulta {
+  de: string
+  /** Vacío al contar registros. */
+  campo: string
+  /** Nombre de la columna en el resultado. */
+  nombre: string
+  total?: Calculo
+  periodo?: Periodo
+}
+export interface FiltroConsulta {
+  de: string
+  campo: string
+  total?: Calculo
+  operador: Operador
+  valor: string
+}
+/** Consulta hecha sin escribir código. En la base es una vista con su mismo nombre. */
+export interface Consulta {
+  id: string
+  nombre: string
+  fuentes: FuenteConsulta[]
+  campos: SalidaConsulta[]
+  filtros: FiltroConsulta[]
+  /** Basta con que se cumpla un filtro. */
+  alguna: boolean
+  orden: { nombre: string; descendente: boolean }[]
+  /** 0: todos los registros. */
+  limite: number
+  distintos: boolean
+  version: number
 }
 
 export type Conexion =
@@ -436,6 +494,9 @@ export interface Proyecto {
   plantillas?: Plantilla[]
   /** Con roles, la aplicación pide usuario y contraseña. */
   roles?: Rol[]
+  consultas?: Consulta[]
+  /** Sitio de cada tabla en el diagrama. */
+  diagrama?: Record<string, { x: number; y: number }>
   /** Copia de las tablas, para crear la base local en cada equipo. */
   esquema?: Tabla[]
 }

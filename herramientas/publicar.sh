@@ -1,29 +1,87 @@
 #!/usr/bin/env bash
-# Publica una versión: sube el número, prueba, compila, firma y la envía a GitHub. Quien tenga VisualCarf instalado
-# la recibe sola.
-# Uso: herramientas/publicar.sh parche|menor|mayor|actual   (actual: la versión que ya indica Cargo.toml)
-#   --sin-subir  deja todo listo en salida/publicacion, sin crear la versión en Git ni enviar nada
-#   --preparada  envía lo que dejó --sin-subir, sin compilar otra vez, si el programa no ha cambiado desde entonces
+# Publica una versión. GitHub compila los paquetes de Linux y Windows; en este equipo solo queda el .deb. Quien tenga
+# VisualCarf instalado la recibe sola.
+# Uso, en este orden:
+#   herramientas/publicar.sh parche|menor|mayor|X.Y.Z   prueba, crea el .deb en salida/ para comprobarlo y prepara la versión en Git
+#   herramientas/publicar.sh --enviar                   la sube; GitHub compila y la deja como preliminar, que nadie recibe
+#   herramientas/publicar.sh --terminar                 espera a GitHub, descarga los paquetes, los firma y la publica
+# La clave de firma está solo en este equipo: por eso la publicación se termina aquí.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 clave=claves/actualizaciones.key
-export TMPDIR=$PWD/target/tmp # /tmp suele estar en la memoria y los paquetes ocupan mucho
-mkdir -p "$TMPDIR"
-subir=1; [ "${2:-}" = --sin-subir ] && subir=
-preparada=; [ "${2:-}" = --preparada ] && preparada=1
-listo=salida/publicacion
 fallo() { echo "$*" >&2; exit 1; }
+export TMPDIR=$PWD/target/tmp # /tmp suele estar en la memoria y los paquetes ocupan mucho
+mkdir -p "$TMPDIR" salida
 
 [ -f $clave ] || fallo "Falta $clave. Sin esa clave las copias instaladas rechazan la actualización."
 [ "$(git branch --show-current)" = main ] || fallo "Hay que estar en la rama main."
 [ -z "$(git status --porcelain)" ] || fallo "Hay cambios sin registrar en Git."
-IFS=. read -r a b c < <(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+actual=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+pagina=$(python3 -c 'import json; print(json.load(open("ide/tauri.conf.json"))["plugins"]["updater"]["endpoints"][0].split("/latest/")[0])')
+
+if [ "${1:-}" = --enviar ]; then
+  git rev-parse -q --verify "refs/tags/v$actual" >/dev/null || fallo "La versión $actual no está preparada."
+  [ "$(git rev-parse "v$actual^{commit}")" = "$(git rev-parse HEAD)" ] || fallo "main ha cambiado después de preparar la $actual."
+  git push --atomic origin main "v$actual"
+  echo "Enviada. GitHub la compila: ${pagina%/releases}/actions"
+  exit 0
+fi
+
+if [ "${1:-}" = --terminar ]; then
+  deb=VisualCarf_${actual}_amd64.deb; exe=VisualCarf_${actual}_x64-setup.exe
+  trabajo=$(mktemp -d)
+  trap 'rm -rf "$trabajo"' EXIT
+  echo "== Esperando los paquetes de GitHub"
+  fin=$((SECONDS + ${ESPERA:-5400}))
+  for f in "$deb" "$exe"; do
+    until curl -fsSL --retry 3 -o "$trabajo/$f" "$pagina/download/v$actual/$f" 2>/dev/null; do
+      [ $SECONDS -lt $fin ] || fallo "GitHub no ha terminado la $actual. Mira ${pagina%/releases}/actions"
+      sleep 30
+    done
+  done
+  [ "$(dpkg-deb -f "$trabajo/$deb" Version)" = "$actual" ] || fallo "El .deb no es de la versión $actual."
+  echo "== Firma"
+  for f in "$deb" "$exe"; do
+    cargo tauri signer sign -f $clave -p "" --app-version "$actual" "$trabajo/$f" >/dev/null
+  done
+  listo=$trabajo/rama
+  mkdir -p "$listo/.github/workflows"
+  cp .github/workflows/publicar.yml "$listo/.github/workflows/"
+  python3 - "$actual" "$trabajo" "$deb" "$exe" "$pagina" <<'P'
+import datetime, json, re, sys
+from pathlib import Path
+version, trabajo, deb, exe, pagina = sys.argv[1], Path(sys.argv[2]), *sys.argv[3:]
+seccion = re.search(rf"^## {re.escape(version)} .*?\n(.*?)(?=^## |\Z)", Path("CAMBIOS.md").read_text(), re.M | re.S)
+ficha = lambda f: {"signature": (trabajo / (f + ".sig")).read_text().strip(), "url": f"{pagina}/download/v{version}/{f}"}
+(trabajo / "rama/latest.json").write_text(json.dumps({
+    "version": version, "notes": seccion[1].strip(),
+    "pub_date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "platforms": {"linux-x86_64-deb": ficha(deb), "windows-x86_64-nsis": ficha(exe)}}, indent=2, ensure_ascii=False))
+P
+  # Una rama aparte, sin historia, que GitHub borra al publicar.
+  arbol=$(export GIT_INDEX_FILE=$trabajo/indice GIT_WORK_TREE=$listo; git add -f .github latest.json && git write-tree)
+  git push --force origin "$(git commit-tree "$arbol" -m "Firmas de VisualCarf $actual"):refs/heads/publicacion/v$actual"
+  echo "== Comprobación"
+  for _ in $(seq 60); do
+    if curl -fsSL "$pagina/latest/download/latest.json" 2>/dev/null | cmp -s - "$listo/latest.json"; then
+      # Aquí queda el mismo .deb que se ha publicado.
+      mv "$trabajo/$deb" salida/
+      echo "Publicada: $pagina/tag/v$actual"
+      exit 0
+    fi
+    sleep 10
+  done
+  fallo "GitHub no ha publicado la $actual. Mira ${pagina%/releases}/actions"
+fi
+
+IFS=. read -r a b c <<<"$actual"
 case "${1:-}" in
   parche) version=$a.$b.$((c + 1)) ;;
   menor) version=$a.$((b + 1)).0 ;;
   mayor) version=$((a + 1)).0.0 ;;
-  actual) version=$a.$b.$c ;;
-  *) fallo "Uso: $0 parche|menor|mayor|actual [--sin-subir]" ;;
+  *) [[ ${1:-} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fallo "Uso: $0 parche|menor|mayor|X.Y.Z, y después --enviar y --terminar"
+     version=$1
+     [ "$(printf '%s\n' "$actual" "$version" | sort -V | tail -1)" = "$version" ] && [ "$version" != "$actual" ] || fallo "La $version no es posterior a la $actual." ;;
 esac
 git rev-parse -q --verify "refs/tags/v$version" >/dev/null && fallo "La versión $version ya existe."
 notas=$(awk '/^## /{si = ($0 == "## Sin publicar"); next} si' CAMBIOS.md | sed '/^$/d')
@@ -35,61 +93,16 @@ sed -i "0,/^version = .*/s//version = \"$version\"/" Cargo.toml
 sed -i "s/^## Sin publicar$/## Sin publicar\n\n## $version ($(date +%F))/" CAMBIOS.md
 cargo metadata --format-version 1 >/dev/null # pone la versión nueva en Cargo.lock
 
-if [ -n "$preparada" ]; then
-  grep -q "\"version\": \"$version\"" $listo/paquetes/latest.json || fallo "En $listo no está la versión $version."
-  [ "$notas" = "$(cat $listo/notas.md)" ] || fallo "CAMBIOS.md ha cambiado desde que se prepararon los paquetes."
-  cambios=$(git diff --name-only "$(cat $listo/origen)" HEAD -- . ':!*.md' ':!herramientas' ':!.github')
-  [ -z "$cambios" ] || fallo "El programa ha cambiado desde que se prepararon los paquetes: $cambios"
-else
 echo "== VisualCarf $version: motores y pruebas"
-herramientas/motores.sh
+herramientas/motores.sh # el IDE de Linux también crea aplicaciones para Windows
 herramientas/terceros.py
 (cd web && npx vite build --mode ide --logLevel error)
 herramientas/pruebas.sh
-echo "== Instaladores"
-export VCARF_PREPARADO=1
-TAREAS=2 herramientas/instaladores.sh linux & x=$!
-TAREAS=2 herramientas/instaladores.sh windows & y=$!
-wait $x; wait $y
+echo "== Paquete .deb"
+VCARF_PREPARADO=1 herramientas/instaladores.sh linux
 
-echo "== Firma"
-rm -rf $listo; mkdir -p $listo/paquetes $listo/.github/workflows
-deb=VisualCarf_${version}_amd64.deb; exe=VisualCarf_${version}_x64-setup.exe
-for f in "$deb" "$exe"; do
-  cp "salida/$f" $listo/paquetes/
-  cargo tauri signer sign -f $clave -p "" --app-version "$version" "$listo/paquetes/$f" >/dev/null
-done
-printf '%s\n' "$notas" > $listo/notas.md
-git rev-parse HEAD > $listo/origen
-python3 - "$version" $listo "$deb" "$exe" <<'P'
-import datetime, json, sys
-from pathlib import Path
-version, listo, deb, exe = sys.argv[1], Path(sys.argv[2]) / "paquetes", *sys.argv[3:]
-direccion = json.load(open("ide/tauri.conf.json"))["plugins"]["updater"]["endpoints"][0].split("/latest/")[0]
-def ficha(f):
-    firma = listo / (f + ".sig")
-    r = {"signature": firma.read_text().strip(), "url": f"{direccion}/download/v{version}/{f}"}
-    firma.unlink()  # ya va dentro de latest.json
-    return r
-(listo / "latest.json").write_text(json.dumps({
-    "version": version, "notes": (listo.parent / "notas.md").read_text().strip(),
-    "pub_date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "platforms": {"linux-x86_64-deb": ficha(deb), "windows-x86_64-nsis": ficha(exe)}}, indent=2, ensure_ascii=False))
-P
-fi
-cp .github/workflows/publicar.yml $listo/.github/workflows/
-ls -l $listo/paquetes
-[ -n "$subir" ] || { echo "Listo en $listo, sin subir."; exit 0; }
-
-echo "== Envío a GitHub"
 git add Cargo.toml Cargo.lock CAMBIOS.md
 git commit -qm "Versión $version"
 trap - EXIT
 git tag -a "v$version" -m "VisualCarf $version"
-# Los paquetes viajan en una rama aparte, sin historia, que GitHub borra al publicarlos.
-indice=$PWD/$listo/indice
-arbol=$(GIT_INDEX_FILE=$indice GIT_WORK_TREE=$PWD/$listo git add -f .github notas.md paquetes && GIT_INDEX_FILE=$indice git write-tree)
-paquete=$(git commit-tree "$arbol" -m "Paquetes de VisualCarf $version")
-git push origin main "v$version"
-git push origin "$paquete:refs/heads/publicacion/v$version"
-echo "Enviada. En un par de minutos: $(git remote get-url origin | sed -E 's#git@github.com:(.*)\.git#https://github.com/\1/releases#')"
+echo "Preparada la $version. Comprueba salida/VisualCarf_${version}_amd64.deb y después: $0 --enviar"

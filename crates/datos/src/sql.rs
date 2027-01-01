@@ -49,7 +49,140 @@ pub fn validar_nombre(nombre: &str) -> Resultado<()> {
     }
 }
 
-fn tipo_sql(motor: Motor, tipo: Tipo) -> Resultado<&'static str> {
+/// Texto entre comillas simples, para lo que no admite parámetros.
+pub fn literal(motor: Motor, texto: &str) -> String {
+    let t = texto.replace('\'', "''");
+    // MariaDB interpreta además la barra inversa.
+    if motor == Motor::Mariadb { format!("'{}'", t.replace('\\', "\\\\")) } else { format!("'{t}'") }
+}
+
+/// Un valor escrito dentro de la propia orden.
+pub fn valor_literal(motor: Motor, c: &Columna, valor: &Value) -> Resultado<String> {
+    Ok(match convertir(motor, c, valor)? {
+        Parametro::Nulo => "NULL".into(),
+        Parametro::Entero(n) => n.to_string(),
+        Parametro::Real(n) => format!("{n:?}"),
+        Parametro::Texto(s) if s.contains('\0') => return Err(Error::Invalido("El texto tiene caracteres que no se admiten.".into())),
+        Parametro::Texto(s) => match c.tipo {
+            Tipo::Entero | Tipo::Decimal | Tipo::Booleano => s,
+            _ => literal(motor, &s),
+        },
+    })
+}
+
+/// Expresión que calcula el valor por defecto de un campo.
+pub fn predeterminado(motor: Motor, c: &Columna) -> Resultado<Option<String>> {
+    Ok(Some(match &c.predeterminado {
+        None => return Ok(None),
+        Some(Predeterminado::Expresion { sql }) => format!("({sql})"),
+        Some(Predeterminado::Valor { valor }) => {
+            if c.tipo == Tipo::TextoLargo && motor == Motor::Mariadb {
+                format!("({})", valor_literal(motor, c, &Value::String(valor.clone()))?)
+            } else {
+                valor_literal(motor, c, &Value::String(valor.clone()))?
+            }
+        }
+        Some(Predeterminado::Ahora) => match (motor, c.tipo) {
+            // CURRENT_TIMESTAMP daría la hora universal, no la del equipo.
+            (Motor::Sqlite, Tipo::Fecha) => "(date('now', 'localtime'))".into(),
+            (Motor::Sqlite, Tipo::FechaHora) => "(datetime('now', 'localtime'))".into(),
+            (Motor::Postgres, Tipo::Fecha) => "CURRENT_DATE".into(),
+            (Motor::Postgres, Tipo::FechaHora) => "date_trunc('second', LOCALTIMESTAMP)".into(),
+            (Motor::Mariadb, Tipo::Fecha) => "(CURDATE())".into(),
+            (Motor::Mariadb, Tipo::FechaHora) => "CURRENT_TIMESTAMP".into(),
+            _ => return Err(Error::Invalido(format!("«{}» no es una fecha: su valor por defecto no puede ser la actual.", c.nombre))),
+        },
+    }))
+}
+
+/// Entiende el valor por defecto que describe la base.
+pub fn leer_predeterminado(motor: Motor, tipo: Tipo, crudo: Option<String>) -> Option<Predeterminado> {
+    let crudo = crudo?;
+    let s = crudo.trim();
+    if s.is_empty() || s.eq_ignore_ascii_case("null") || s.to_uppercase().starts_with("NULL::") {
+        return None;
+    }
+    let llano: String = s.to_lowercase().chars().filter(|c| !c.is_whitespace() && *c != '(' && *c != ')').collect();
+    let ahora = [
+        "current_timestamp", "current_date", "now", "localtimestamp", "curdate", "date'now','localtime'", "datetime'now','localtime'",
+        "date_trunc'second'::text,localtimestamp", "date_trunc'second',localtimestamp",
+    ];
+    if matches!(tipo, Tipo::Fecha | Tipo::FechaHora) && ahora.contains(&llano.as_str()) {
+        return Some(Predeterminado::Ahora);
+    }
+    // «'texto'» o, en PostgreSQL, «'texto'::tipo».
+    if let Some(resto) = s.strip_prefix('\'') {
+        let (mut valor, mut letras) = (String::new(), resto.char_indices().peekable());
+        let mut fin = None;
+        while let Some((i, c)) = letras.next() {
+            match c {
+                '\'' if letras.peek().is_some_and(|(_, c)| *c == '\'') => valor.push(letras.next().unwrap().1),
+                '\'' => {
+                    fin = Some(i + 1);
+                    break;
+                }
+                '\\' if motor == Motor::Mariadb => valor.extend(letras.next().map(|(_, c)| c)),
+                _ => valor.push(c),
+            }
+        }
+        let cola = fin.map(|f| resto[f..].trim());
+        let simple = cola.is_some_and(|c| c.is_empty() || (motor == Motor::Postgres && c.starts_with("::") && !c[2..].contains([':', '|', '+', '\''])));
+        if simple {
+            return Some(Predeterminado::Valor { valor });
+        }
+    } else {
+        let desnudo = s.trim_matches(['(', ')']);
+        match tipo {
+            Tipo::Entero | Tipo::Decimal if desnudo.parse::<f64>().is_ok() => return Some(Predeterminado::Valor { valor: desnudo.into() }),
+            Tipo::Booleano => match desnudo.to_lowercase().as_str() {
+                "1" | "true" => return Some(Predeterminado::Valor { valor: "true".into() }),
+                "0" | "false" => return Some(Predeterminado::Valor { valor: "false".into() }),
+                _ => {}
+            },
+            Tipo::Texto | Tipo::TextoLargo if desnudo.parse::<f64>().is_ok() => return Some(Predeterminado::Valor { valor: desnudo.into() }),
+            _ => {}
+        }
+    }
+    Some(Predeterminado::Expresion { sql: s.to_string() })
+}
+
+pub fn al_borrar(a: AlBorrar) -> &'static str {
+    match a {
+        AlBorrar::Impedir => "",
+        AlBorrar::Cascada => " ON DELETE CASCADE",
+        AlBorrar::Vaciar => " ON DELETE SET NULL",
+    }
+}
+
+/// Nombre para un índice: «ux_clientes_correo».
+pub fn nombre_indice(t: &str, columnas: &[String], unico: bool) -> String {
+    let mut n = format!("{}_{t}_{}", if unico { "ux" } else { "ix" }, columnas.join("_"));
+    // El límite es en bytes: se corta sin partir una letra.
+    while n.len() > 60 {
+        n.pop();
+    }
+    n
+}
+
+pub fn crear_indice(motor: Motor, t: &Tabla, i: &Indice) -> Resultado<Consulta> {
+    if i.columnas.is_empty() {
+        return Err(Error::Invalido("Elige al menos un campo para el índice.".into()));
+    }
+    for (k, n) in i.columnas.iter().enumerate() {
+        let c = t.columna(n)?;
+        if i.columnas[..k].contains(n) {
+            return Err(Error::Invalido(format!("«{n}» está repetido en el índice.")));
+        }
+        if motor == Motor::Mariadb && c.tipo == Tipo::TextoLargo {
+            return Err(Error::Invalido(format!("MariaDB no admite índices sobre «{n}», que es un texto largo. Cámbialo a texto.")));
+        }
+    }
+    let campos: Vec<_> = i.columnas.iter().map(|c| id(c)).collect();
+    let unico = if i.unico { "UNIQUE " } else { "" };
+    Ok(Consulta::simple(format!("CREATE {unico}INDEX {} ON {} ({})", id(&i.nombre), id(&t.nombre), campos.join(", "))))
+}
+
+pub fn tipo_sql(motor: Motor, tipo: Tipo) -> Resultado<&'static str> {
     Ok(match (motor, tipo) {
         (_, Tipo::Texto) => "VARCHAR(255)",
         (_, Tipo::TextoLargo) => "TEXT",
@@ -64,9 +197,11 @@ fn tipo_sql(motor: Motor, tipo: Tipo) -> Resultado<&'static str> {
     })
 }
 
-fn definicion(motor: Motor, c: &Columna, existentes: &[Tabla], propia: &Tabla, creando: bool) -> Resultado<String> {
+pub fn definicion(motor: Motor, c: &Columna, existentes: &[Tabla], propia: &Tabla, creando: bool) -> Resultado<String> {
     validar_nombre(&c.nombre)?;
-    let mut s = format!("{} {}", id(&c.nombre), tipo_sql(motor, c.tipo)?);
+    // Un tipo propio del motor solo se puede repetir en ese mismo motor.
+    let tipo = if c.tipo == Tipo::Otro && !c.nativo.is_empty() { c.nativo.as_str() } else { tipo_sql(motor, c.tipo)? };
+    let mut s = format!("{} {tipo}", id(&c.nombre));
     if c.automatica {
         if !(c.clave && c.tipo == Tipo::Entero) {
             return Err(Error::Invalido("Solo una clave primaria entera puede ser automática.".into()));
@@ -80,6 +215,9 @@ fn definicion(motor: Motor, c: &Columna, existentes: &[Tabla], propia: &Tabla, c
         s.push_str(" NOT NULL PRIMARY KEY");
     } else if c.obligatoria {
         s.push_str(" NOT NULL");
+    }
+    if !c.automatica && let Some(d) = predeterminado(motor, c)? {
+        s.push_str(&format!(" DEFAULT {d}"));
     }
     if let Some(r) = &c.referencia {
         // Una tabla puede relacionarse consigo misma antes de existir.
@@ -96,7 +234,10 @@ fn definicion(motor: Motor, c: &Columna, existentes: &[Tabla], propia: &Tabla, c
         if motor == Motor::Mariadb {
             s.push_str(&format!(", {}FOREIGN KEY ({})", if creando { "" } else { "ADD " }, id(&c.nombre)));
         }
-        s.push_str(&format!(" REFERENCES {} ({})", id(r), id(&clave.nombre)));
+        if c.al_borrar == AlBorrar::Vaciar && c.obligatoria {
+            return Err(Error::Invalido(format!("«{}» es obligatorio: no puede quedarse vacío al borrar el registro relacionado.", c.nombre)));
+        }
+        s.push_str(&format!(" REFERENCES {} ({}){}", id(r), id(&clave.nombre), al_borrar(c.al_borrar)));
     }
     Ok(s)
 }
@@ -126,17 +267,27 @@ pub fn agregar_columna(motor: Motor, t: &Tabla, c: &Columna, existentes: &[Tabla
 }
 
 /// Acumula parámetros y devuelve el marcador de cada uno.
-struct Armador {
+pub struct Armador {
     motor: Motor,
     parametros: Vec<Parametro>,
+    /// Escribe los valores dentro de la orden: las vistas no admiten parámetros.
+    literales: bool,
 }
 
 impl Armador {
     fn new(motor: Motor) -> Self {
-        Self { motor, parametros: vec![] }
+        Self { motor, parametros: vec![], literales: false }
+    }
+
+    pub fn con_literales(motor: Motor) -> Self {
+        Self { literales: true, ..Self::new(motor) }
     }
 
     fn poner(&mut self, c: &Columna, valor: &Value) -> Resultado<String> {
+        if self.literales {
+            let v = valor_literal(self.motor, c, valor)?;
+            return Ok(if self.motor == Motor::Postgres { format!("CAST({v} AS {})", c.nativo) } else { v });
+        }
         let p = convertir(self.motor, c, valor)?;
         self.parametros.push(p);
         let n = self.parametros.len();
@@ -149,6 +300,9 @@ impl Armador {
     }
 
     fn texto(&mut self, valor: String) -> String {
+        if self.literales {
+            return literal(self.motor, &valor.replace('\0', ""));
+        }
         self.parametros.push(Parametro::Texto(valor));
         let n = self.parametros.len();
         match self.motor {
@@ -163,7 +317,7 @@ impl Armador {
     }
 }
 
-fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametro> {
+pub fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametro> {
     let malo = |que: &str| Error::Invalido(format!("«{}» debe ser {que}.", c.nombre));
     let texto = match valor {
         Value::Null => return Ok(Parametro::Nulo),
@@ -192,9 +346,9 @@ fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametro> {
             if sqlite { Parametro::Real(n) } else { Parametro::Texto(limpio.into()) }
         }
         Tipo::Booleano => {
-            let b = match limpio {
-                "true" | "1" | "t" => true,
-                "false" | "0" | "f" => false,
+            let b = match limpio.to_lowercase().as_str() {
+                "true" | "1" | "t" | "sí" | "si" => true,
+                "false" | "0" | "f" | "no" => false,
                 _ => return Err(malo("sí o no")),
             };
             if motor != Motor::Postgres { Parametro::Entero(b as i64) } else { Parametro::Texto(b.to_string()) }
@@ -217,7 +371,7 @@ fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametro> {
     })
 }
 
-fn es_fecha(s: &str) -> bool {
+pub fn es_fecha(s: &str) -> bool {
     let p: Vec<&str> = s.split('-').collect();
     let [a, m, d] = p[..] else { return false };
     if a.len() != 4 || m.len() != 2 || d.len() != 2 {
@@ -234,7 +388,7 @@ fn es_fecha(s: &str) -> bool {
     a > 0 && (1..=dias).contains(&d)
 }
 
-fn es_hora(s: &str) -> bool {
+pub fn es_hora(s: &str) -> bool {
     let entera = s.split('.').next().unwrap_or("");
     let p: Vec<&str> = entera.split(':').collect();
     (p.len() == 2 || p.len() == 3)
@@ -242,7 +396,7 @@ fn es_hora(s: &str) -> bool {
 }
 
 /// Tipo de texto que admite CAST en cada motor.
-fn texto_en(motor: Motor) -> &'static str {
+pub fn texto_en(motor: Motor) -> &'static str {
     if motor == Motor::Mariadb { "CHAR" } else { "TEXT" }
 }
 
@@ -253,18 +407,18 @@ fn seleccion(motor: Motor, t: &Tabla) -> String {
 
 /// Escribe «campo como patrón», sin distinguir mayúsculas. Los comodines del texto se buscan tal cual.
 /// «!» en lugar de la barra inversa, que MariaDB interpreta dentro de los textos.
-fn parecido(a: &mut Armador, c: &Columna, antes: &str, buscado: &str, despues: &str) -> String {
+fn parecido(a: &mut Armador, campo: &str, antes: &str, buscado: &str, despues: &str) -> String {
     let limpio = buscado.replace('!', "!!").replace('%', "!%").replace('_', "!_");
     let marca = a.texto(format!("{antes}{limpio}{despues}"));
     let operador = if a.motor == Motor::Postgres { "ILIKE" } else { "LIKE" };
-    format!("CAST({} AS {}) {operador} {marca} ESCAPE '!'", id(&c.nombre), texto_en(a.motor))
+    format!("CAST({campo} AS {}) {operador} {marca} ESCAPE '!'", texto_en(a.motor))
 }
 
 fn condicion(a: &mut Armador, t: &Tabla, f: &Filtro) -> Resultado<String> {
     let mut partes = vec![];
     let buscado = f.buscar.trim();
     if !buscado.is_empty() && !t.columnas.is_empty() {
-        let en: Vec<_> = t.columnas.iter().map(|c| parecido(a, c, "%", buscado, "%")).collect();
+        let en: Vec<_> = t.columnas.iter().map(|c| parecido(a, &propio(t, &c.nombre), "%", buscado, "%")).collect();
         partes.push(format!("({})", en.join(" OR ")));
     }
     if !f.condiciones.is_empty() {
@@ -276,12 +430,16 @@ fn condicion(a: &mut Armador, t: &Tabla, f: &Filtro) -> Resultado<String> {
 
 fn comparar(a: &mut Armador, t: &Tabla, k: &Condicion) -> Resultado<String> {
     let c = t.columna(&k.campo)?;
-    let campo = propio(t, &c.nombre);
+    comparar_con(a, &propio(t, &c.nombre), c, k.operador, &k.valor)
+}
+
+/// Compara una expresión, que se trata como el campo `c`.
+pub fn comparar_con(a: &mut Armador, campo: &str, c: &Columna, operador: Operador, valor: &str) -> Resultado<String> {
     let es_texto = matches!(c.tipo, Tipo::Texto | Tipo::TextoLargo | Tipo::Otro);
-    let sin_valor = k.valor.trim().is_empty();
+    let sin_valor = valor.trim().is_empty();
     let vacio = if es_texto { format!("({campo} IS NULL OR CAST({campo} AS {}) = '')", texto_en(a.motor)) } else { format!("{campo} IS NULL") };
     let marcado = Value::Bool(true);
-    Ok(match k.operador {
+    Ok(match operador {
         Operador::Vacio => vacio,
         Operador::NoVacio => format!("NOT {vacio}"),
         Operador::Igual if sin_valor => vacio,
@@ -291,30 +449,30 @@ fn comparar(a: &mut Armador, t: &Tabla, k: &Condicion) -> Resultado<String> {
                 return Err(Error::Invalido(format!("«{}» no es un campo de sí o no.", c.nombre)));
             }
             let marca = a.poner(c, &marcado)?;
-            if k.operador == Operador::Marcado {
+            if operador == Operador::Marcado {
                 format!("{campo} = {marca}")
             } else {
                 format!("({campo} IS NULL OR {campo} <> {marca})")
             }
         }
-        Operador::Contiene => parecido(a, c, "%", &k.valor, "%"),
-        Operador::NoContiene => format!("({campo} IS NULL OR NOT ({}))", parecido(a, c, "%", &k.valor, "%")),
-        Operador::Empieza => parecido(a, c, "", &k.valor, "%"),
-        Operador::Termina => parecido(a, c, "%", &k.valor, ""),
-        Operador::Igual if es_texto => parecido(a, c, "", &k.valor, ""),
-        Operador::Distinto if es_texto => format!("({campo} IS NULL OR NOT ({}))", parecido(a, c, "", &k.valor, "")),
-        Operador::Distinto => format!("({campo} IS NULL OR {campo} <> {})", a.poner(c, &Value::String(k.valor.clone()))?),
+        Operador::Contiene => parecido(a, campo, "%", valor, "%"),
+        Operador::NoContiene => format!("({campo} IS NULL OR NOT ({}))", parecido(a, campo, "%", valor, "%")),
+        Operador::Empieza => parecido(a, campo, "", valor, "%"),
+        Operador::Termina => parecido(a, campo, "%", valor, ""),
+        Operador::Igual if es_texto => parecido(a, campo, "", valor, ""),
+        Operador::Distinto if es_texto => format!("({campo} IS NULL OR NOT ({}))", parecido(a, campo, "", valor, "")),
+        Operador::Distinto => format!("({campo} IS NULL OR {campo} <> {})", a.poner(c, &Value::String(valor.into()))?),
         // Un dato vacío no es mayor ni menor que otro.
         _ if sin_valor => "1 = 0".into(),
         _ => {
-            let signo = match k.operador {
+            let signo = match operador {
                 Operador::Mayor => ">",
                 Operador::MayorIgual => ">=",
                 Operador::Menor => "<",
                 Operador::MenorIgual => "<=",
                 _ => "=",
             };
-            format!("{campo} {signo} {}", a.poner(c, &Value::String(k.valor.clone()))?)
+            format!("{campo} {signo} {}", a.poner(c, &Value::String(valor.into()))?)
         }
     })
 }
@@ -330,6 +488,16 @@ pub fn contar(motor: Motor, t: &Tabla, f: &Filtro) -> Resultado<Consulta> {
 }
 
 pub fn listar(motor: Motor, t: &Tabla, f: &Filtro) -> Resultado<Consulta> {
+    let limite = if f.limite == 0 { 100 } else { f.limite.min(1000) };
+    seleccionar(motor, t, f, &format!(" LIMIT {limite} OFFSET {}", f.desplazamiento))
+}
+
+/// Todos los registros que cumplen el filtro, en su orden.
+pub fn listar_todo(motor: Motor, t: &Tabla, f: &Filtro) -> Resultado<Consulta> {
+    seleccionar(motor, t, f, "")
+}
+
+fn seleccionar(motor: Motor, t: &Tabla, f: &Filtro, parte: &str) -> Resultado<Consulta> {
     let mut a = Armador::new(motor);
     let donde = condicion(&mut a, t, f)?;
     let mut orden = vec![];
@@ -340,14 +508,12 @@ pub fn listar(motor: Motor, t: &Tabla, f: &Filtro) -> Resultado<Consulta> {
     // La clave desempata para que la paginación sea estable.
     orden.extend(t.columnas.iter().filter(|c| c.clave).map(|c| propio(t, &c.nombre)));
     let orden = if orden.is_empty() { String::new() } else { format!(" ORDER BY {}", orden.join(", ")) };
-    let limite = if f.limite == 0 { 100 } else { f.limite.min(1000) };
     // SQLite ya reserva la base entera al empezar la transacción.
     let bloqueo = if f.bloquear && motor != Motor::Sqlite { " FOR UPDATE" } else { "" };
     Ok(a.fin(format!(
-        "SELECT {} FROM {}{donde}{orden} LIMIT {limite} OFFSET {}{bloqueo}",
+        "SELECT {} FROM {}{donde}{orden}{parte}{bloqueo}",
         seleccion(motor, t),
-        id(&t.nombre),
-        f.desplazamiento
+        id(&t.nombre)
     )))
 }
 
@@ -373,6 +539,71 @@ pub fn cuenta(motor: Motor, t: &Tabla, c: &Cuenta) -> Resultado<Consulta> {
     let v = calculo(t, c.calculo, c.campo.as_deref())?;
     let donde = condicion(&mut a, t, &c.filtro)?;
     Ok(a.fin(format!("SELECT CAST({v} AS {}) FROM {}{donde}", texto_en(motor), id(&t.nombre))))
+}
+
+/// Qué hacer con un registro cuya clave ya existe.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repetidos {
+    #[default]
+    Fallar,
+    Saltar,
+    Actualizar,
+}
+
+/// Inserta varios registros de una vez. Los valores van en el orden de `columnas`; los vacíos toman el de la base salvo en
+/// una copia `exacta`.
+pub fn insertar_varias(motor: Motor, t: &Tabla, columnas: &[&Columna], filas: &[Vec<Value>], repetidos: Repetidos, exacta: bool) -> Resultado<Consulta> {
+    let mut a = Armador::new(motor);
+    let mut grupos = vec![];
+    for f in filas {
+        let mut marcas = vec![];
+        for (c, v) in columnas.iter().zip(f) {
+            let vacio = v.is_null() || v.as_str().is_some_and(str::is_empty);
+            marcas.push(match (vacio, motor) {
+                (true, Motor::Sqlite) if c.automatica => "NULL".into(),
+                (true, _) if c.automatica => "DEFAULT".into(),
+                (true, Motor::Sqlite) if !exacta && c.predeterminado.is_some() => predeterminado(motor, c)?.unwrap_or_default(),
+                (true, _) if !exacta && c.predeterminado.is_some() => "DEFAULT".into(),
+                _ => a.poner(c, v)?,
+            });
+        }
+        grupos.push(format!("({})", marcas.join(", ")));
+    }
+    let campos: Vec<_> = columnas.iter().map(|c| id(&c.nombre)).collect();
+    let cola = match (repetidos, motor) {
+        (Repetidos::Fallar, _) => String::new(),
+        (_, Motor::Mariadb) => {
+            let clave = id(&t.clave()?.nombre);
+            let cambios: Vec<_> = if repetidos == Repetidos::Saltar {
+                vec![format!("{clave} = {clave}")]
+            } else {
+                campos.iter().filter(|c| **c != clave).map(|c| format!("{c} = VALUES({c})")).collect()
+            };
+            let cambios = if cambios.is_empty() { format!("{clave} = {clave}") } else { cambios.join(", ") };
+            format!(" ON DUPLICATE KEY UPDATE {cambios}")
+        }
+        _ => {
+            let clave = id(&t.clave()?.nombre);
+            let cambios: Vec<_> = campos.iter().filter(|c| **c != clave).map(|c| format!("{c} = excluded.{c}")).collect();
+            if repetidos == Repetidos::Saltar || cambios.is_empty() {
+                format!(" ON CONFLICT ({clave}) DO NOTHING")
+            } else {
+                format!(" ON CONFLICT ({clave}) DO UPDATE SET {}", cambios.join(", "))
+            }
+        }
+    };
+    Ok(a.fin(format!("INSERT INTO {} ({}) VALUES {}{cola}", id(&t.nombre), campos.join(", "), grupos.join(", "))))
+}
+
+/// PostgreSQL no adelanta el contador al insertar con la clave puesta.
+pub fn ajustar_contador(t: &Tabla, c: &Columna) -> String {
+    let (tabla, campo) = (id(&t.nombre), id(&c.nombre));
+    format!(
+        "SELECT setval(pg_get_serial_sequence({}, {}), COALESCE(MAX({campo}), 1), MAX({campo}) IS NOT NULL) FROM {tabla}",
+        literal(Motor::Postgres, &tabla),
+        literal(Motor::Postgres, &c.nombre)
+    )
 }
 
 /// Todos los registros, para la copia de seguridad.
@@ -441,7 +672,8 @@ pub fn insertar(motor: Motor, t: &Tabla, valores: &Fila) -> Resultado<Consulta> 
     for (nombre, valor) in valores {
         let c = t.columna(nombre)?;
         let vacio = valor.is_null() || valor.as_str().is_some_and(str::is_empty);
-        if c.automatica && vacio {
+        // Sin valor, lo pone la base.
+        if vacio && (c.automatica || c.predeterminado.is_some()) {
             continue;
         }
         campos.push(id(nombre));

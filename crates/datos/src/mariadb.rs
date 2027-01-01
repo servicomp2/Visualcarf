@@ -1,5 +1,6 @@
 use crate::modelo::*;
-use crate::sql::{Consulta, Parametro, a_json};
+use crate::sql::{Consulta, Parametro, a_json, leer_predeterminado};
+use std::collections::HashMap;
 use sqlx::mysql::{MySqlArguments, MySqlConnectOptions, MySqlPoolOptions, MySqlRow, MySqlSslMode};
 use sqlx::{AssertSqlSafe, Executor, MySql, MySqlPool, Row, query::Query};
 
@@ -95,36 +96,98 @@ fn tipo(nativo: &str) -> Tipo {
 }
 
 pub async fn esquema(p: &MySqlPool) -> Resultado<Vec<Tabla>> {
+    // Consultas sencillas que se juntan aquí: cruzar information_schema dentro del servidor tarda cientos de veces más.
+    let clases: HashMap<String, String> = sqlx::query_as(
+        "SELECT CAST(TABLE_NAME AS CHAR), CAST(TABLE_TYPE AS CHAR) FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE IN ('BASE TABLE', 'VIEW')",
+    )
+    .fetch_all(p)
+    .await?
+    .into_iter()
+    .collect();
+    let acciones: HashMap<(String, String), String> = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT CAST(TABLE_NAME AS CHAR), CAST(CONSTRAINT_NAME AS CHAR), CAST(DELETE_RULE AS CHAR)
+         FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()",
+    )
+    .fetch_all(p)
+    .await?
+    .into_iter()
+    .map(|(t, r, a)| ((t, r), a))
+    .collect();
+    let mut relaciones: HashMap<(String, String), (String, AlBorrar)> = HashMap::new();
+    for (tabla, campo, relacion, otra) in sqlx::query_as::<_, (String, String, String, String)>(
+        "SELECT CAST(TABLE_NAME AS CHAR), CAST(COLUMN_NAME AS CHAR), CAST(CONSTRAINT_NAME AS CHAR), CAST(REFERENCED_TABLE_NAME AS CHAR)
+         FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL",
+    )
+    .fetch_all(p)
+    .await?
+    {
+        let accion = acciones.get(&(tabla.clone(), relacion)).map(|a| al_borrar(a)).unwrap_or_default();
+        relaciones.entry((tabla, campo)).or_insert((otra, accion));
+    }
     let filas = sqlx::query(
-        "SELECT CAST(c.TABLE_NAME AS CHAR) AS tabla, CAST(c.COLUMN_NAME AS CHAR) AS campo,
-                CAST(c.COLUMN_TYPE AS CHAR) AS nativo, CAST(c.IS_NULLABLE AS CHAR) AS nulo,
-                CAST(c.COLUMN_KEY AS CHAR) AS llave, CAST(c.EXTRA AS CHAR) AS extra,
-                (SELECT CAST(k.REFERENCED_TABLE_NAME AS CHAR) FROM information_schema.KEY_COLUMN_USAGE k
-                 WHERE k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME
-                   AND k.COLUMN_NAME = c.COLUMN_NAME AND k.REFERENCED_TABLE_NAME IS NOT NULL LIMIT 1) AS referencia
-         FROM information_schema.COLUMNS c
-         JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
-         WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
-         ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION",
+        "SELECT CAST(TABLE_NAME AS CHAR) AS tabla, CAST(COLUMN_DEFAULT AS CHAR) AS predeterminado, CAST(COLUMN_NAME AS CHAR) AS campo,
+                CAST(COLUMN_TYPE AS CHAR) AS nativo, CAST(IS_NULLABLE AS CHAR) AS nulo, CAST(COLUMN_KEY AS CHAR) AS llave, CAST(EXTRA AS CHAR) AS extra
+         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION",
     )
     .fetch_all(p)
     .await?;
     let mut tablas: Vec<Tabla> = vec![];
     for f in filas {
         let nombre: String = f.try_get("tabla")?;
+        let Some(clase) = clases.get(&nombre) else { continue };
+        let campo: String = f.try_get("campo")?;
+        let relacion = relaciones.remove(&(nombre.clone(), campo.clone()));
         if tablas.last().is_none_or(|t| t.nombre != nombre) {
-            tablas.push(Tabla { nombre, columnas: vec![] });
+            tablas.push(Tabla { nombre, vista: clase == "VIEW", ..Tabla::default() });
         }
         let nativo: String = f.try_get("nativo")?;
         tablas.last_mut().unwrap().columnas.push(Columna {
-            nombre: f.try_get("campo")?,
+            nombre: campo,
+            predeterminado: leer_predeterminado(Motor::Mariadb, tipo(&nativo), f.try_get("predeterminado")?),
+            al_borrar: relacion.as_ref().map(|r| r.1).unwrap_or_default(),
             tipo: tipo(&nativo),
             nativo,
             obligatoria: f.try_get::<String, _>("nulo")? == "NO",
             clave: f.try_get::<String, _>("llave")? == "PRI",
             automatica: f.try_get::<String, _>("extra")?.contains("auto_increment"),
-            referencia: f.try_get("referencia")?,
+            referencia: relacion.map(|r| r.0),
         });
     }
     Ok(tablas)
+}
+
+/// Índices de cada tabla, sin el de la clave.
+pub async fn indices(p: &MySqlPool) -> Resultado<Vec<(String, Indice)>> {
+    let filas: Vec<(String, String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT CAST(TABLE_NAME AS CHAR), CAST(INDEX_NAME AS CHAR), CAST(NON_UNIQUE AS SIGNED), CAST(COLUMN_NAME AS CHAR)
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND INDEX_NAME <> 'PRIMARY'
+         ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
+    )
+    .fetch_all(p)
+    .await?;
+    let mut r: Vec<(String, Indice)> = vec![];
+    for (tabla, nombre, repite, campo) in filas {
+        agrupar(&mut r, tabla, Indice { nombre, unico: repite == 0, ..Indice::default() }, campo);
+    }
+    Ok(r)
+}
+
+/// Lo que MODIFY COLUMN borraría si no se repite: la ordenación de los textos y el comentario.
+pub async fn detalles(p: &MySqlPool, tabla: &str, columna: &str) -> Resultado<(Option<String>, Option<String>, String)> {
+    Ok(sqlx::query_as(
+        "SELECT CAST(CHARACTER_SET_NAME AS CHAR), CAST(COLLATION_NAME AS CHAR), CAST(COLUMN_COMMENT AS CHAR)
+         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+    )
+    .bind(tabla)
+    .bind(columna)
+    .fetch_one(p)
+    .await?)
+}
+
+/// Una celda como texto. Lo que no lo es se resume.
+pub fn celda(f: &MySqlRow, i: usize) -> Resultado<Option<String>> {
+    let v: Option<Vec<u8>> = f.try_get_unchecked(i)?;
+    Ok(v.map(crate::modelo::como_texto))
 }

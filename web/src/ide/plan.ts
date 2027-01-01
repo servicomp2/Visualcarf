@@ -580,6 +580,7 @@ export function contexto(p: Proyecto, tablas: Tabla[], abierto: string | null) {
     formulario_abierto: abierto,
     tablas: tablas.map((t) => ({
       nombre: t.nombre,
+      ...(t.vista && { solo_lectura: true }),
       campos: t.columnas.map((c) => ({ nombre: c.nombre, tipo: c.tipo, ...(c.clave && { clave: true }), ...(c.obligatoria && { obligatorio: true }), ...(c.referencia && { relacion: c.referencia }) })),
     })),
     informes: p.informes?.map((i) => ({ nombre: i.nombre, titulo: i.titulo, tabla: i.tabla, grupos: i.grupos.map((g) => g.campo), se_piden: i.parametros.map((q) => q.nombre) })),

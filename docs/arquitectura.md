@@ -71,8 +71,10 @@ Las claves de API van al almacén de contraseñas del sistema; si no hay, duran 
 GitHub, descarga el paquete y avisa. Instalar lo decide la persona: en Linux con `apt-get` y la contraseña del equipo; en
 Windows con el instalador, sin permisos de administrador. Sin internet funciona igual. Cada paquete va firmado (minisign)
 junto con su número de versión, de modo que ni un archivo alterado ni una versión antigua disfrazada se instalan. La
-clave privada solo está en el equipo del autor: por eso se compila y firma ahí, y GitHub Actions solo publica
-(`.github/workflows/publicar.yml`). Es distinto del certificado de Windows, que no hay.
+clave privada solo está en el equipo del autor, y de ahí no sale. Por eso una versión se publica en dos pasos: GitHub Actions prueba y
+compila los paquetes de Linux y Windows, abre el instalador en un Windows real y los deja en una versión preliminar
+(`.github/workflows/compilar.yml`), que las copias instaladas no ven. Después, `publicar.sh --terminar` los descarga, los firma y sube
+`latest.json`; con él, `publicar.yml` la da por publicada. La firma es distinta del certificado de Windows, que no hay.
 
 **Dos licencias.** PolyForm Shield 1.0.0 para el IDE (uso gratuito, sin venderlo ni hacerle
 competencia) y Apache 2.0 para lo que acaba dentro de las aplicaciones creadas. El autor, dueño
@@ -111,6 +113,21 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
 - **Instaladores.** El `.deb` se escribe en Rust (ar, tar y gzip), sin `dpkg`. El de Windows es un programa propio con el
   paquete al final: así los dos salen desde cualquiera de los dos sistemas, sin instalar nada.
 
+### Administrador de datos
+- **Consultas guardadas** (`consultas.rs`, `consultas.ts`). El proyecto guarda la definición y la base, una vista más una tabla
+  propia, `vcarf_consultas`, con la definición y su versión. Así una consulta se lee como una tabla en todo lo demás. El motor
+  crea al abrir las que falten y no pisa una más nueva: dos versiones de la aplicación pueden compartir servidor.
+- Al cambiar un campo que usa una consulta, su vista se quita, se hace el cambio y se vuelve a crear. Si dejara de funcionar, se avisa antes.
+- **Estructura en SQLite** (`definicion.rs`): `ALTER TABLE` no cambia tipos ni relaciones, así que se crea otra tabla, se
+  copian los datos y se cambia el nombre, en una transacción. Se parte del `CREATE TABLE` guardado, para no perder lo que no conocemos.
+- **Deshacer.** Los cambios de la base no se deshacen. `ide.reescribir` los aplica también al historial: al deshacer no vuelve un
+  nombre que ya no existe.
+- **Importar.** El IDE lee el archivo y lo interpreta antes de guardar nada; lo que entra va en una transacción. `calamine`
+  lee Excel; para escribirlo se usa lo mismo que en los informes.
+- **SQL.** El editor separa las órdenes y las clasifica en lectura, cambio y peligro; las dos últimas piden confirmación. Lo que
+  no se reconoce cuenta como cambio. Una exportación para MariaDB empieza activando `ANSI_QUOTES`.
+- Nada de esto pesa en las aplicaciones: la lectura de archivos y estas órdenes solo están en el IDE.
+
 ### Informes
 - `reporte.ts` hace dos pasos sin depender de la interfaz: `desplegar` agrupa y calcula; `paginar` coloca los trazos de cada
   página. La vista previa, la impresión, el PDF, Word y el texto salen de ahí, así que coinciden. Excel y CSV salen de lo
@@ -124,7 +141,7 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
 
 ## Formato `.vcarf`
 JSON con `formato: 1`. Los tipos están en `web/src/nucleo/modelo.ts`. `esquema` es una copia de las tablas usadas, que el
-motor crea la primera vez si la base es SQLite.
+motor crea la primera vez si la base es SQLite. `consultas` y `diagrama` son las consultas guardadas y el sitio de cada tabla.
 
 ## Componentes de terceros
 | Componente | Licencia |
@@ -136,6 +153,7 @@ motor crea la primera vez si la base es SQLite.
 | anthropic (solo en el IDE) | Apache 2.0 |
 | editpe, image (solo en el IDE) | BSD 2-Clause; MIT o Apache 2.0 |
 | reqwest, keyring, tempfile (solo en el IDE) | MIT o Apache 2.0 |
+| calamine, csv, encoding_rs (solo en el IDE) | MIT; MIT o Unlicense; MIT o Apache 2.0, y BSD 3-Clause |
 | IBM Plex Sans | SIL OFL 1.1 |
 | WebView2Loader.dll | Microsoft, redistribuible con el SDK de WebView2 |
 

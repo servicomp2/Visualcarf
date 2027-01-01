@@ -1,18 +1,20 @@
 import { invoke } from '@tauri-apps/api/core'
 import { cambiarControles, listasDe, listasDeControl, numerar, recorrer, renombrarEnTextos } from '../nucleo/acciones'
-import { datos, mensajeError } from '../nucleo/api'
+import { mensajeError, type Filtro } from '../nucleo/api'
 import { avisar, notar, preguntar } from '../nucleo/avisos.svelte'
-import { agregarCampo, agregarCampos, agregarDetalle, contextoDe, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
+import { agregarCampo, agregarCampos, agregarDetalle, columnasRejilla, contextoDe, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
 import { ajustar, contenedorEn, encajar } from '../nucleo/geometria'
 import { antepasados, completar } from '../nucleo/herencia'
 import {
   aArchivo, CATALOGO, colocar, conContenido, crearControl, crearFormulario, heredados, nombreLibre, nuevoId, PIEZAS,
-  type Conexion, type Control, type Formulario, type Plantilla, type Procedimiento, type Proyecto, type Tabla,
+  type Conexion, type Consulta, type Control, type Formulario, type Plantilla, type Procedimiento, type Proyecto, type Tabla,
 } from '../nucleo/modelo'
 import { anchoUtil, citasDe, elementosDe, ordenarSecciones, type Elemento, type Informe, type Seccion } from '../nucleo/reporte'
+import { agregarFuente, crearConsulta, nombreConsulta, sellar } from './consultas'
 import { depuracion } from './depuracion.svelte'
 import { aTitulo, nombreInforme, piezaInforme } from './informes'
 import { paso } from './preferencias.svelte'
+import { renombrarTabla, usosDeTabla } from './renombrar'
 import { aplicarAlProyecto, columnaDe, comprobar, tablaDe, type Operacion } from './plan'
 
 /** Lo que se arrastra desde la caja de controles o desde las tablas. */
@@ -26,13 +28,15 @@ export type Arrastre =
   | { que: 'dato'; campo: string; relacion?: string }
   | { que: 'cita'; cita: string }
 
-export type Vista = { que: 'formulario'; id: string } | { que: 'informe'; id: string } | { que: 'procedimiento'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | null
+export type Vista = { que: 'formulario'; id: string } | { que: 'informe'; id: string } | { que: 'procedimiento'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | { que: 'consulta'; id: string } | { que: 'base' } | { que: 'diagrama' } | { que: 'sql' } | null
 
 class Estado {
   proyecto = $state<Proyecto | null>(null)
   ruta = $state('')
   tablas = $state.raw<Tabla[]>([])
   conectado = $state(false)
+  /** Mientras se crea el proyecto: la contraseña ya se ha escrito y no hay que volver a pedirla. */
+  conectando = $state(false)
   vista = $state<Vista>(null)
   seleccion = $state<string[]>([])
   arrastre = $state<{ dato: Arrastre; x: number; y: number } | null>(null)
@@ -61,6 +65,17 @@ class Estado {
   previa = $state(false)
   /** Asistente de informes abierto, con la tabla propuesta. */
   creandoInforme = $state<{ tabla?: string } | null>(null)
+  /** Asistentes de importar y de exportar, con lo que se propone. */
+  importando = $state<{ tabla?: string } | null>(null)
+  exportando = $state<{ tabla?: string; filtro?: Filtro } | null>(null)
+  /** Registros de cada tabla. Se cuentan aparte, sin hacer esperar. */
+  recuentos = $state.raw<Record<string, number>>({})
+  /** Por qué no se ha podido publicar una consulta, por su identificador. */
+  fallosConsultas = $state.raw<Record<string, string>>({})
+  /** Consultas que esta sesión ha puesto en la base, por su nombre. */
+  #publicadas = new Map<string, string>()
+  #cola: Promise<void> = Promise.resolve()
+  #espera: ReturnType<typeof setTimeout> | undefined
 
   formulario = $derived.by<Formulario | null>(() => {
     const v = this.vista
@@ -78,6 +93,12 @@ class Estado {
     const v = this.vista
     return v?.que === 'informe' ? (this.proyecto?.informes?.find((i) => i.id === v.id) ?? null) : null
   })
+  consulta = $derived.by<Consulta | null>(() => {
+    const v = this.vista
+    return v?.que === 'consulta' ? (this.proyecto?.consultas?.find((c) => c.id === v.id) ?? null) : null
+  })
+  /** Las tablas en las que se pueden guardar registros: todas menos las consultas. */
+  propias = $derived(this.tablas.filter((t) => !t.vista))
   elementos = $derived(this.informe ? elementosDe(this.informe).filter((e) => this.seleccion.includes(e.id)) : [])
   elegidos = $derived(this.formulario?.controles.filter((c) => this.seleccion.includes(c.id)) ?? [])
   pagina = (id: string) => this.paginas[id] ?? 0
@@ -103,8 +124,24 @@ class Estado {
     this.#adelante = []
   }
 
+  /** Un cambio que ya está en la base alcanza también a lo que se puede deshacer: no hay vuelta atrás para él. */
+  reescribir(hacer: (p: Proyecto) => void) {
+    const en = (s: string) => {
+      const p = JSON.parse(s)
+      hacer(p)
+      return JSON.stringify(p)
+    }
+    this.#atras = this.#atras.map(en)
+    this.#adelante = this.#adelante.map(en)
+    hacer(this.proyecto!)
+  }
+
   #volver(de: string[]): string[] {
-    this.proyecto = JSON.parse(de[de.length - 1])
+    const antes = $state.snapshot(this.proyecto?.consultas ?? []) as Consulta[]
+    const p: Proyecto = JSON.parse(de[de.length - 1])
+    sellar(antes, p.consultas ?? [])
+    this.proyecto = p
+    if (JSON.stringify(antes) !== JSON.stringify(p.consultas ?? [])) this.sincronizar()
     this.#grupo = ''
     this.seleccion = []
     this.seccion = null
@@ -114,7 +151,7 @@ class Estado {
   /** Quita las pestañas de lo que ya no existe. */
   #limpiarPestanas() {
     const existe = (v: NonNullable<Vista>) =>
-      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'informe' ? this.proyecto?.informes?.some((i) => i.id === v.id) : v.que === 'procedimiento' ? this.proyecto?.procedimientos?.some((q) => q.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
+      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'informe' ? this.proyecto?.informes?.some((i) => i.id === v.id) : v.que === 'procedimiento' ? this.proyecto?.procedimientos?.some((q) => q.id === v.id) : v.que === 'consulta' ? this.proyecto?.consultas?.some((c) => c.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
     this.abiertas = this.abiertas.filter(existe)
     if (this.vista && !existe(this.vista)) this.vista = this.abiertas.at(-1) ?? null
   }
@@ -138,8 +175,13 @@ class Estado {
       conexion: limpia, inicio: null, formularios: [],
     }
     const ruta = await invoke<string>('proyecto_crear', { carpeta, archivo: aArchivo(nombre), proyecto: p })
-    await this.#cargar(p, ruta)
-    await this.conectar(contrasena)
+    this.conectando = true
+    try {
+      await this.#cargar(p, ruta)
+      await this.conectar(contrasena)
+    } finally {
+      this.conectando = false
+    }
   }
 
   async abrir(ruta: string) {
@@ -156,6 +198,9 @@ class Estado {
     this.#atras = []
     this.#adelante = []
     this.tablas = []
+    this.recuentos = {}
+    this.#publicadas.clear()
+    this.fallosConsultas = {}
     this.conectado = false
     this.seleccion = []
     this.abiertas = []
@@ -180,6 +225,7 @@ class Estado {
     await invoke('conectar', { ruta: this.ruta, conexion: c.motor === 'sqlite' ? c : { ...c, contrasena } })
     this.conectado = true
     await this.leerTablas()
+    await this.sincronizar(false)
   }
 
   /** Prueba la conexión nueva antes de aceptarla. */
@@ -188,12 +234,112 @@ class Estado {
     await invoke('conectar', { ruta: this.ruta, conexion })
     if (JSON.stringify(limpia) !== JSON.stringify(this.proyecto!.conexion)) this.cambiar(() => (this.proyecto!.conexion = limpia))
     this.conectado = true
+    this.#publicadas.clear()
     await this.leerTablas()
+    await this.sincronizar(false)
   }
 
   async leerTablas() {
-    this.tablas = await datos.esquema()
+    this.tablas = await invoke<Tabla[]>('base_estructura')
     this.refresco++
+  }
+  async contar() {
+    if (!this.conectado) return
+    const r = await invoke<[string, number][]>('base_recuentos', { maximo: MAXIMO_CONTADO }).catch(() => [])
+    this.recuentos = Object.fromEntries(r)
+  }
+
+  // ---- Consultas ----
+
+  /** Deja en la base las consultas tal como están en el proyecto. Sin `mandar`, respeta las que sean más nuevas. */
+  sincronizar(mandar = true): Promise<void> {
+    clearTimeout(this.#espera)
+    this.#cola = this.#cola.then(() => this.#publicar(mandar)).catch((e) => notar(mensajeError(e), 'error'))
+    return this.#cola
+  }
+  async #publicar(mandar: boolean) {
+    if (!this.conectado || !this.proyecto) return
+    const ruta = this.ruta
+    const consultas = $state.snapshot(this.proyecto.consultas ?? []) as Consulta[]
+    const fallos: Record<string, string> = {}
+    let hecho = false
+    for (const nombre of [...this.#publicadas.keys()])
+      if (!consultas.some((c) => c.nombre === nombre)) {
+        await invoke('consulta_quitar', { nombre })
+        this.#publicadas.delete(nombre)
+        hecho = true
+      }
+    for (const c of consultas) {
+      const texto = JSON.stringify(c)
+      if (this.#publicadas.get(c.nombre) === texto) continue
+      try {
+        await invoke('consultas_poner', { consultas: [c], mandar })
+        this.#publicadas.set(c.nombre, texto)
+        hecho = true
+      } catch (e) {
+        fallos[c.id] = mensajeError(e).replace(`Consulta «${c.nombre}»: `, '')
+      }
+    }
+    if (ruta !== this.ruta) return
+    this.fallosConsultas = fallos
+    if (hecho) await this.leerTablas()
+  }
+  /** Tras restaurar una copia, la base ya no tiene lo que se publicó. */
+  republicar() {
+    this.#publicadas.clear()
+    return this.sincronizar()
+  }
+
+  nuevaConsulta(tabla?: string) {
+    const p = this.proyecto!
+    const c = crearConsulta(nombreConsulta(tabla ? `consulta_${tabla}` : 'consulta', p.consultas ?? [], this.tablas))
+    if (tabla) agregarFuente(c, tabla, this.tablas)
+    this.cambiar(() => {
+      p.consultas = [...(p.consultas ?? []), c]
+      this.mostrar({ que: 'consulta', id: c.id })
+    })
+  }
+  cambiarConsulta(c: Consulta, hacer: (c: Consulta) => void, grupo = '') {
+    this.cambiar(() => {
+      const antes = $state.snapshot(c) as Consulta
+      hacer(c)
+      sellar([antes], [c])
+    }, grupo)
+    clearTimeout(this.#espera)
+    this.#espera = setTimeout(() => this.sincronizar(), 700)
+  }
+  /** Devuelve por qué no se puede usar ese nombre. */
+  renombrarConsulta(c: Consulta, nombre: string): string {
+    const antes = c.nombre
+    if (nombre === antes) return ''
+    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nombre) || nombre.length > 60) return 'Usa letras, números y guion bajo, empezando por letra.'
+    const otro = (n: string) => n !== antes && n.toLowerCase() === nombre.toLowerCase()
+    if (this.tablas.some((t) => otro(t.nombre)) || this.proyecto!.consultas!.some((o) => o !== c && otro(o.nombre))) return `Ya existe «${nombre}».`
+    this.cambiarConsulta(c, () => {
+      renombrarTabla(this.proyecto!, antes, nombre)
+      c.nombre = nombre
+    })
+    return ''
+  }
+  duplicarConsulta(c: Consulta) {
+    const p = this.proyecto!
+    const copia = { ...($state.snapshot(c) as Consulta), id: nuevoId(), nombre: nombreConsulta(`${c.nombre}_copia`, p.consultas!, this.tablas), version: Date.now() }
+    this.cambiar(() => {
+      p.consultas!.push(copia)
+      this.mostrar({ que: 'consulta', id: copia.id })
+    })
+    this.sincronizar()
+  }
+  async eliminarConsulta(c: Consulta) {
+    const p = this.proyecto!
+    const usos = usosDeTabla(p, c.nombre)
+    const texto = usos.length ? `Se usa en ${usos.join(', ')}, que dejarán de funcionar.` : 'No se usa en ningún sitio. Los registros de sus tablas no cambian.'
+    if (!(await preguntar(`Eliminar «${c.nombre}»`, `${texto} Puedes deshacerlo.`, 'Eliminar', true))) return
+    this.cambiar(() => {
+      p.consultas = p.consultas?.filter((o) => o.id !== c.id)
+      this.#limpiarPestanas()
+    })
+    this.sincronizar()
   }
 
   async guardar(): Promise<boolean> {
@@ -226,13 +372,16 @@ class Estado {
       notar(mensajeError(e), 'error')
       return false
     }
-    const fallos = revisar(this.proyecto, this.tablas)
+    await this.sincronizar()
+    const fallos = [...this.avisosConsultas(), ...revisar(this.proyecto, this.tablas)]
     if (fallos.length) {
       await avisar('Revisa esto antes de continuar', fallos.slice(0, 8).map((f) => `• ${f}`).join('\n') + (fallos.length > 8 ? `\ny ${fallos.length - 8} más.` : ''))
       return false
     }
     return this.guardar()
   }
+
+  avisosConsultas = () => (this.proyecto?.consultas ?? []).filter((c) => this.fallosConsultas[c.id]).map((c) => `${c.nombre}: ${this.fallosConsultas[c.id]}`)
 
   async ejecutar(depurar = true) {
     if (!(await this.preparar())) return
@@ -692,6 +841,18 @@ class Estado {
     if (d.que !== 'tabla' && d.que !== 'campo') return
     const t = this.tablas.find((t) => t.nombre === d.tabla)
     if (!t) return
+    // Una consulta solo se puede ver.
+    if (t.vista) {
+      this.cambiar(() => {
+        const c = crearControl(f, 'rejilla', px, py, { tabla: t.nombre, columnas: columnasRejilla(t, this.tablas), ...(d.que === 'campo' && { columnas: [{ campo: d.campo, titulo: aTitulo(d.campo) }] }) })
+        colocar(f, c)
+        f.ancho = Math.max(f.ancho, c.x + c.ancho + 24)
+        f.alto = Math.max(f.alto, c.y + c.alto + 24)
+        this.seleccion = [c.id]
+        this.reubicar([c.id])
+      })
+      return
+    }
     // Una tabla que depende de la del formulario se añade como sus líneas.
     if (d.que === 'tabla' && f.tabla && t.nombre !== f.tabla && t.columnas.some((c) => c.referencia === f.tabla)) {
       this.cambiar(() => {
@@ -851,6 +1012,9 @@ class Estado {
     })
   }
 }
+
+/** Al llegar aquí se deja de contar. */
+export const MAXIMO_CONTADO = 100_000
 
 export type Alinear = 'izquierda' | 'derecha' | 'arriba' | 'abajo' | 'centro_h' | 'centro_v' | 'ancho' | 'alto' | 'repartir_h' | 'repartir_v'
 

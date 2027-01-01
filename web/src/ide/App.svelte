@@ -17,9 +17,15 @@
   import Actualizacion from './Actualizacion.svelte'
   import { actualizar } from './actualizar.svelte'
   import Asistente from './Asistente.svelte'
+  import BaseDatos from './BaseDatos.svelte'
   import Configuracion, { type Seccion } from './Configuracion.svelte'
   import EditorMenu from './EditorMenu.svelte'
   import Depuracion from './Depuracion.svelte'
+  import Diagrama from './Diagrama.svelte'
+  import EditorConsulta from './EditorConsulta.svelte'
+  import EditorSql from './EditorSql.svelte'
+  import Exportar from './Exportar.svelte'
+  import Importar from './Importar.svelte'
   import { depuracion } from './depuracion.svelte'
   import EditorProcedimiento from './EditorProcedimiento.svelte'
   import GuardarPlantilla from './GuardarPlantilla.svelte'
@@ -78,7 +84,7 @@
   // Los servidores piden la contraseña al abrir el proyecto.
   let atendido = ''
   $effect(() => {
-    if (p?.conexion && p.conexion.motor !== 'sqlite' && !ide.conectado && atendido !== ide.ruta) {
+    if (p?.conexion && p.conexion.motor !== 'sqlite' && !ide.conectado && !ide.conectando && atendido !== ide.ruta) {
       atendido = ide.ruta
       configurar = 'conexion'
     }
@@ -172,6 +178,12 @@
       informe: { texto: 'Informe nuevo', icono: 'reporte', hacer: () => (ide.creandoInforme = {}) },
       procedimiento: { texto: 'Procedimiento nuevo', icono: 'procedimiento', hacer: () => ide.nuevoProcedimiento() },
       tabla: { texto: 'Tabla nueva', icono: 'tabla', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'tabla_nueva' }) },
+      consulta: { texto: 'Consulta nueva', icono: 'consulta', activo: ide.propias.length > 0, hacer: () => ide.nuevaConsulta() },
+      base: { texto: 'Administrar la base de datos', icono: 'base', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'base' }) },
+      diagrama: { texto: 'Diagrama de tablas', icono: 'diagrama', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'diagrama' }) },
+      sql: { texto: 'Órdenes SQL', icono: 'sql', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'sql' }) },
+      importar: { texto: 'Importar datos…', icono: 'importar', activo: ide.conectado, hacer: () => (ide.importando = {}) },
+      exportar: { texto: 'Exportar a SQL…', icono: 'descargar', activo: ide.propias.length > 0, hacer: () => (ide.exportando = {}) },
       guardar: { texto: 'Guardar', icono: 'guardar', atajo: 'Ctrl+S', activo: ide.sucio, hacer: guardar },
       cerrar: { texto: 'Cerrar proyecto', icono: 'inicio', hacer: () => ide.cerrar() },
       salir: { texto: 'Salir', icono: 'salir', hacer: () => ventana.close() },
@@ -211,28 +223,31 @@
       acerca: { texto: 'Acerca de VisualCarf', icono: 'informacion', hacer: () => (acerca = true) },
     }
   })
-  const MENUS: [string, string[]][] = [
-    ['Archivo', ['formulario', 'informe', 'procedimiento', 'tabla', '-', 'guardar', 'cerrar', '-', 'salir']],
+  const MENUS = $derived<[string, string[]][]>([
+    ['Archivo', ['formulario', 'informe', 'procedimiento', 'tabla', 'consulta', '-', 'guardar', 'cerrar', '-', 'salir']],
     ['Editar', ['deshacer', 'rehacer', '-', 'cortar', 'copiar', 'pegar', 'duplicar', 'eliminar', '-', 'todo']],
     ['Ver', ['herramientas', 'explorador', 'propiedades', 'errores', 'depuracion', 'asistente', '-', 'cuadricula', 'guias']],
     ['Formato', [...ALINEAR.slice(0, 6).map(([k]) => `al-${k}`), '-', 'al-ancho', 'al-alto', '-', 'al-repartir_h', 'al-repartir_v', '-', 'frente', 'fondo', '-', 'propio']],
     ['Proyecto', ['aplicacion', 'variables', 'usuarios', 'conexion', '-', 'generar']],
+    ['Base de datos', ['tabla', 'consulta', '-', 'base', 'diagrama', ...(pref.sql ? ['sql'] : []), '-', 'importar', 'exportar', '-', 'conexion']],
     ['Depurar', ['ejecutar', 'sin_depurar', 'detener', '-', 'pausar', 'paso', 'sobre', '-', 'depuracion', 'errores']],
     ['Herramientas', ['asistente', 'configuracion']],
     ['Ayuda', ['buscar_version', 'acerca']],
-  ]
+  ])
   const menus = $derived<Opcion[]>(MENUS.map(([texto, l]) => ({
     id: texto, texto, activo: true,
     hijos: l.map((k, i) => (k === '-' ? { id: `s${i}`, texto: '-', activo: true } : { id: k, activo: true, ...ordenes[k] })),
   })))
   const BARRA = ['formulario', 'informe', 'tabla', 'guardar', '-', 'cortar', 'copiar', 'pegar', '-', 'deshacer', 'rehacer', '-', '*ejecutar', 'pausar', 'paso', 'sobre', 'detener', '*generar', '-', ...ALINEAR.map(([k]) => `al-${k}`), '-', 'frente', 'fondo']
 
-  const avisosProyecto = $derived(errores && p ? revisar(p, ide.tablas) : [])
+  const avisosProyecto = $derived(errores && p ? [...ide.avisosConsultas(), ...revisar(p, ide.tablas)] : [])
   /** «frmClientes.btnNuevo: …» lleva a ese control. */
   function irAlError(t: string) {
     const [, form, control] = /^([^.:\s]+)(?:\.([^:\s]+))?/.exec(t) ?? []
     const i = p!.informes?.find((i) => i.nombre === form)
     if (i) return ide.mostrar({ que: 'informe', id: i.id })
+    const k = p!.consultas?.find((c) => c.nombre === form)
+    if (k) return ide.mostrar({ que: 'consulta', id: k.id })
     const q = p!.procedimientos?.find((q) => q.nombre === form)
     if (q) return ide.mostrar({ que: 'procedimiento', id: q.id })
     const f = p!.formularios.find((f) => f.nombre === form)
@@ -241,12 +256,13 @@
     const c = f.controles.find((c) => c.nombre === control)
     if (c) ide.seleccion = [c.id]
   }
-  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'informe' ? (p!.informes?.find((i) => i.id === v.id)?.nombre ?? '') : v.que === 'procedimiento' ? (p!.procedimientos?.find((q) => q.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : 'Tabla nueva')
+  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'informe' ? (p!.informes?.find((i) => i.id === v.id)?.nombre ?? '') : v.que === 'procedimiento' ? (p!.procedimientos?.find((q) => q.id === v.id)?.nombre ?? '') : v.que === 'consulta' ? (p!.consultas?.find((c) => c.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : { tabla_nueva: 'Tabla nueva', base: 'Base de datos', diagrama: 'Diagrama', sql: 'Órdenes SQL' }[v.que])
+  const ICONO_VISTA: Record<NonNullable<Vista>['que'], string> = { formulario: 'formulario', informe: 'reporte', procedimiento: 'procedimiento', tabla: 'tabla', tabla_nueva: 'tabla', consulta: 'consulta', base: 'base', diagrama: 'diagrama', sql: 'sql' }
   const clave = (v: Vista) => JSON.stringify(v)
 
   function tecla(e: KeyboardEvent) {
     if (e.key === 'F5') e.preventDefault()
-    if (!p || dialogo || configurar || acerca || ide.editandoMenu || ide.creandoInforme || ide.guardandoPlantilla) return
+    if (!p || dialogo || configurar || acerca || ide.editandoMenu || ide.creandoInforme || ide.guardandoPlantilla || ide.importando || ide.exportando) return
     const hacer = (k: string) => {
       e.preventDefault()
       if (ordenes[k].activo !== false) ordenes[k].hacer()
@@ -317,7 +333,7 @@
             {#each ide.abiertas as v (clave(v))}
               <div class={['documento', { activo: clave(v) === clave(vista) }]}>
                 <button role="tab" aria-selected={clave(v) === clave(vista)} onclick={() => ide.mostrar(v)} onauxclick={(e) => { if (e.button === 1) ide.cerrarPestana(v) }}>
-                  <Icono nombre={v.que === 'formulario' ? 'formulario' : v.que === 'informe' ? 'reporte' : v.que === 'procedimiento' ? 'procedimiento' : 'tabla'} medida={14} />{nombreVista(v)}
+                  <Icono nombre={ICONO_VISTA[v.que]} medida={14} />{nombreVista(v)}
                 </button>
                 <button class="equis" aria-label="Cerrar {nombreVista(v)}" onclick={() => ide.cerrarPestana(v)}><Icono nombre="cerrar" medida={10} /></button>
               </div>
@@ -335,6 +351,11 @@
             <EditorTabla tabla={null} />
           {:else if tabla}
             {#key tabla.nombre}<EditorTabla {tabla} />{/key}
+          {:else if ide.consulta}
+            {#key ide.consulta.id}<EditorConsulta consulta={ide.consulta} />{/key}
+          {:else if ide.conectado && vista?.que === 'base'}<BaseDatos />
+          {:else if ide.conectado && vista?.que === 'diagrama'}<Diagrama />
+          {:else if ide.conectado && vista?.que === 'sql'}<EditorSql />
           {:else}
             <div class="nada">
               <p>Crea una tabla y genera sus pantallas, o empieza con un formulario vacío.</p>
@@ -388,6 +409,8 @@
   {#if ide.arrastre}<div class="fantasma" style="left:{ide.arrastre.x + 12}px;top:{ide.arrastre.y + 12}px">{rotulo(ide.arrastre.dato)}</div>{/if}
 
   {#if ide.creandoInforme}<AsistenteInforme tabla={ide.creandoInforme.tabla} alCerrar={() => (ide.creandoInforme = null)} />{/if}
+  {#if ide.importando}<Importar tabla={ide.importando.tabla} alCerrar={() => (ide.importando = null)} />{/if}
+  {#if ide.exportando}<Exportar tabla={ide.exportando.tabla} filtro={ide.exportando.filtro} alCerrar={() => (ide.exportando = null)} />{/if}
   {#if ide.guardandoPlantilla}<GuardarPlantilla alCerrar={() => (ide.guardandoPlantilla = false)} />{/if}
   {#if dialogo === 'generar'}<Generar alCerrar={() => (dialogo = null)} />{/if}
   {#if ide.editandoMenu}
