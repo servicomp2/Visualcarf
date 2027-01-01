@@ -230,3 +230,22 @@ describe('código: módulos desde fuera', () => {
     expect(mal('Caja.nada = 1')).toEqual(['El módulo Caja no tiene una variable «nada».'])
   })
 })
+
+describe('código: cálculo exacto', () => {
+  const coma = (0.5).toLocaleString().charAt(1)
+  it('suma céntimos sin perder ninguno', async () => {
+    expect(await da('Dim i, t As Currency\nFor i = 1 To 1000\nt = t + 0.1\nNext\nF = (t = 100) & " " & t')).toBe('Sí 100')
+    expect(await da('F = (0.1 + 0.2 = 0.3) & (1.1 * 3 = 3.3) & (1 / 3 * 3 = 1)')).toBe('SíSíSí')
+    expect(await da('Dim n\nDim x\nFor x = 0 To 1 Step 0.1\nn = n + 1\nNext\nF = n')).toBe(11)
+  })
+  it('no pierde cifras en los números largos', async () => {
+    expect(await da('Const C = 12345678901234567.8901\nDim a As Currency\na = C + 0.0001\nF = a & ""')).toBe(`12345678901234567${coma}8902`)
+    expect(await da('F = (99999999999999999999 + 1) & ""')).toBe('100000000000000000000')
+    expect(await da('F = -12345678901234567.5 < -12345678901234567.4')).toBe(true)
+    expect(await da('F = Igual(12345678901234567.25)\nEnd Function\nFunction Igual(a, Optional b = 12345678901234567.25)\nIgual = (a = b) & IsNumeric(a) & (a - b)')).toBe('SíSí0')
+  })
+  it('redondea los negativos como los positivos', async () => {
+    expect(await da('F = Round(1.005, 2) & "|" & Round(-2.5) & "|" & CInt(-1.5) & "|" & Int(-1.2) & "|" & Fix(-1.8)')).toBe(`1${coma}01|-3|-2|-2|-1`)
+    expect(await da('F = Format(12345678901234567.895, "0.00")')).toBe(`12345678901234567${coma}90`)
+  })
+})

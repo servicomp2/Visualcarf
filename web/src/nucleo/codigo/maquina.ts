@@ -1,7 +1,8 @@
 // Ejecuta las órdenes simples. Va dentro de cada aplicación; no necesita el código escrito.
+import { comparar, Decimal, negar, signo } from '../decimal'
 import { Fallo } from '../valores'
 import type { Instruccion, Programa, RutinaHecha } from './traducir'
-import { Coleccion, Fecha, FUNCIONES, inicial, Lista, logico, numero, operar, pasar, texto, type Dato } from './valores'
+import { Coleccion, decimal, Fecha, FUNCIONES, inicial, Lista, logico, numero, operar, pasar, texto, type Dato } from './valores'
 
 /** Lo que pone quien ejecuta: los controles, la base y los mensajes. */
 export interface Anfitrion {
@@ -147,7 +148,7 @@ export class Maquina {
     const locales = r.locales.map(inicial)
     r.parametros.forEach((p, i) => {
       if (i < datos.length) locales[i] = pasar(p.tipo, datos[i])
-      else if (p.valor !== undefined) locales[i] = pasar(p.tipo, p.valor)
+      else if (p.valor !== undefined) locales[i] = pasar(p.tipo, p.largo ? decimal(p.valor) : p.valor)
       else if (!p.opcional) throw new Fallo(`A «${r.nombre}» le faltan datos.`)
     })
     if (datos.length > r.parametros.length) throw new Fallo(`A «${r.nombre}» le sobran datos.`)
@@ -249,11 +250,12 @@ export class Maquina {
     }
     const objeto = (v: Dato, que: string): object => {
       if (v === null) throw new Fallo(`No hay ningún objeto del que usar «${que}»: falta crearlo con New o el dato está vacío.`)
-      if (typeof v !== 'object' || v instanceof Fecha) throw new Fallo(`«${texto(v)}» es un dato, no un objeto: no tiene «${que}».`)
+      if (typeof v !== 'object' || v instanceof Fecha || v instanceof Decimal) throw new Fallo(`«${texto(v)}» es un dato, no un objeto: no tiene «${que}».`)
       return v
     }
     switch (i[0]) {
       case 'k': pila.push(i[1]); return
+      case 'kd': pila.push(decimal(i[1] as string)); return
       case 'fecha': pila.push(new Fecha(i[1] as string)); return
       case 'll': pila.push(m.locales[i[1] as number]); return
       case 'gl': m.locales[i[1] as number] = saca(); return
@@ -277,7 +279,7 @@ export class Maquina {
         return
       }
       case 'no': pila.push(!logico(saca())); return
-      case 'menos': pila.push(-numero(saca())); return
+      case 'menos': pila.push(negar(decimal(saca()))); return
       case 'salta': m.ip = i[1] as number; return
       case 'sino': if (!logico(saca())) m.ip = i[1] as number; return
       case 'sisi': if (logico(saca())) m.ip = i[1] as number; return
@@ -286,10 +288,10 @@ export class Maquina {
         else pila.pop()
         return
       case 'cabe': {
-        const v = numero(saca())
-        const [hasta, paso] = [m.locales[i[2] as number] as number, m.locales[i[3] as number] as number]
-        if (!paso) throw new Fallo('Step no puede ser 0: el bucle no terminaría nunca.')
-        if (paso > 0 ? v > hasta : v < hasta) m.ip = i[1] as number
+        const v = decimal(saca())
+        const [hasta, paso] = [decimal(m.locales[i[2] as number]), decimal(m.locales[i[3] as number])]
+        if (!signo(paso)) throw new Fallo('Step no puede ser 0: el bucle no terminaría nunca.')
+        if (comparar(v, hasta) * signo(paso) > 0) m.ip = i[1] as number
         return
       }
       case 'lista': pila.push(new Lista(this.huecos(numero(saca()) + 1, i[1] as string), i[1] as string)); return
@@ -308,7 +310,7 @@ export class Maquina {
         const o = saca()
         if (o instanceof Lista) pila.push(o.datos[this.posicion(o, k)])
         else if (o instanceof Coleccion) pila.push(o.leer(k))
-        else if (o !== null && typeof o === 'object' && !(o instanceof Fecha) && !(o instanceof Instancia)) return deja(this.a.llamar(o, 'Item', [k]))
+        else if (o !== null && typeof o === 'object' && !(o instanceof Fecha) && !(o instanceof Decimal) && !(o instanceof Instancia)) return deja(this.a.llamar(o, 'Item', [k]))
         else throw new Fallo('Esto no es una lista: no tiene posiciones.')
         return
       }
@@ -326,7 +328,7 @@ export class Maquina {
         // Se recorre una copia: dentro del bucle se puede añadir o quitar.
         if (o instanceof Lista) return listo([...o.datos])
         if (o instanceof Coleccion) return listo(o.datos.map((d) => d.valor))
-        if (o === null || typeof o !== 'object' || o instanceof Fecha || o instanceof Instancia) throw new Fallo('For Each necesita una lista o un grupo de registros.')
+        if (o === null || typeof o !== 'object' || o instanceof Fecha || o instanceof Decimal || o instanceof Instancia) throw new Fallo('For Each necesita una lista o un grupo de registros.')
         const x = this.a.recorrer(o)
         return esPromesa(x) ? (x as Promise<Iterable<Dato>>).then(listo) : listo(x as Iterable<Dato>)
       }

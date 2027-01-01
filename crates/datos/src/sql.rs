@@ -317,6 +317,39 @@ impl Armador {
     }
 }
 
+/// SQLite guarda los decimales en binario: hasta 15 cifras se recuperan exactas. Los decimales que sobran se redondean
+/// como a mano si quedan al menos cuatro, como en los servidores. Con menos no se guarda: se perderían céntimos.
+fn quince_cifras(numero: &str) -> Option<String> {
+    let (signo, n) = numero.strip_prefix('-').map_or(("", numero.strip_prefix('+').unwrap_or(numero)), |n| ("-", n));
+    if n.contains(['e', 'E']) {
+        return Some(numero.into());
+    }
+    let (entera, dec) = n.split_once('.').unwrap_or((n, ""));
+    let (entera, dec) = (entera.trim_start_matches('0'), dec.trim_end_matches('0'));
+    // En 0,00012 los ceros de delante no gastan cifras.
+    let ceros = if entera.is_empty() { dec.len() - dec.trim_start_matches('0').len() } else { 0 };
+    if entera.len() + dec.len() - ceros <= 15 {
+        return Some(numero.into());
+    }
+    let caben = 15usize.checked_sub(entera.len())? + ceros;
+    if caben < 4 && dec.len() > caben {
+        return None;
+    }
+    let mut cifras: Vec<u8> = format!("0{entera}{}", &dec[..caben.min(dec.len())]).into_bytes();
+    if dec.as_bytes().get(caben).is_some_and(|c| *c >= b'5') {
+        for c in cifras.iter_mut().rev() {
+            if *c < b'9' {
+                *c += 1;
+                break;
+            }
+            *c = b'0';
+        }
+    }
+    let todas = String::from_utf8(cifras).ok()?;
+    let corte = todas.len() - caben.min(dec.len());
+    Some(format!("{signo}{}.{}0", &todas[..corte], &todas[corte..]))
+}
+
 pub fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametro> {
     let malo = |que: &str| Error::Invalido(format!("«{}» debe ser {que}.", c.nombre));
     let texto = match valor {
@@ -343,7 +376,12 @@ pub fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametr
             if !n.is_finite() {
                 return Err(malo("un número"));
             }
-            if sqlite { Parametro::Real(n) } else { Parametro::Texto(limpio.into()) }
+            if sqlite {
+                let justo = quince_cifras(limpio).ok_or_else(|| Error::Invalido(format!("«{limpio}» no cabe en «{}» sin perder cifras: SQLite guarda 15 como mucho. Para importes mayores, usa PostgreSQL o MariaDB.", c.nombre)))?;
+                Parametro::Real(justo.parse().unwrap_or(n))
+            } else {
+                Parametro::Texto(limpio.into())
+            }
         }
         Tipo::Booleano => {
             let b = match limpio.to_lowercase().as_str() {
@@ -727,5 +765,24 @@ pub fn a_json(c: &Columna, texto: Option<String>) -> Value {
         },
         Tipo::Booleano => Value::Bool(matches!(s.as_str(), "1" | "true" | "t")),
         _ => Value::String(s),
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn quince_cifras_sin_perder_ninguna() {
+        let da = |s: &str| quince_cifras(s).map(|s| s.parse::<f64>().unwrap().to_string());
+        assert_eq!(da("99999999999.9999").as_deref(), Some("99999999999.9999"));
+        assert_eq!(da("-0.333333333333333333").as_deref(), Some("-0.333333333333333"));
+        assert_eq!(da("0.000000000000000000123").as_deref(), Some("0.000000000000000000123"));
+        assert_eq!(da("1.9999999999999999").as_deref(), Some("2"));
+        assert_eq!(da("12345678901.23456").as_deref(), Some("12345678901.2346"));
+        assert_eq!(da("123456789012345").as_deref(), Some("123456789012345"));
+        assert_eq!(da("123456789012.50").as_deref(), Some("123456789012.5"));
+        assert_eq!(da("1234567890123.4567"), None);
+        assert_eq!(da("1234567890123456"), None);
     }
 }

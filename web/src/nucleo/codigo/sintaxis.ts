@@ -1,8 +1,9 @@
 // Del código a un árbol. Un fallo en una línea no impide revisar las demás.
+import { leerNumero, type Num } from '../decimal'
 import { Alto, separar, type ErrorCodigo, type Pieza, type Sitio } from './lexico'
 
 export type Expresion = Sitio & (
-  | { t: 'valor'; v: number | string | boolean | null }
+  | { t: 'valor'; v: Num | string | boolean | null }
   | { t: 'fecha'; v: string }
   | { t: 'nombre'; n: string }
   /** `.Text` dentro de With no lleva objeto. */
@@ -147,7 +148,7 @@ class Lector {
     const s = this.sitio
     const p = this.p
     if (p.t === 'fin') this.alto('La línea está incompleta.')
-    if (p.t === 'numero') return this.i++, { ...s, t: 'valor', v: Number(p.v) }
+    if (p.t === 'numero') return this.i++, { ...s, t: 'valor', v: leerNumero(p.v)! }
     if (p.t === 'texto') return this.i++, { ...s, t: 'valor', v: p.v }
     if (p.t === 'fecha') return this.i++, { ...s, t: 'fecha', v: p.v }
     if (p.t === 'signo') {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { aNumero } from './acciones'
+  import { aDecimal } from './acciones'
+  import { cadena } from './decimal'
   import { OTRO_BOTON, type Pregunta } from './avisos.svelte'
   import Dialogo from './Dialogo.svelte'
   import Icono from './Icono.svelte'
@@ -20,7 +21,7 @@
       if (e.obligatorio) return void (error = 'Este dato es obligatorio.')
     } else if (e.tipo === 'numero') {
       try {
-        v = String(aNumero(v))
+        v = cadena(aDecimal(v))
       } catch {
         return void (error = 'Escribe un número.')
       }

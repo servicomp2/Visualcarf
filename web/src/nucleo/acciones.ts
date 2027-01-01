@@ -2,8 +2,9 @@
 // de la interfaz: el formulario le da un `Entorno` con el que leer, escribir y preguntar.
 import { mostrar } from './api'
 import { esFormula, evaluar } from './formula'
-import { aNumero, Fallo, fechaDeHoy, probar, redondo } from './valores'
-export { aNumero, Fallo, fechaDeHoy, probar }
+import { cadena, dividir, multiplicar, restar, sumar } from './decimal'
+import { aDecimal, aNumero, Fallo, fechaDeHoy, guardado, probar } from './valores'
+export { aDecimal, aNumero, Fallo, fechaDeHoy, probar }
 import type { Datos, Lote } from './api'
 import type { Accion, Asignacion, Procedimiento, Clase, Condicion, Condiciones, Control, Dato, ElementoMenu, Entrada, Fila, Formulario, Proyecto, Valor } from './modelo'
 
@@ -276,14 +277,14 @@ async function vuelta(lista: Accion[], e: Entorno, ambito: Ambito): Promise<bool
 async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
   const leer = (n: string) => e.leer(n, ambito)
   const texto = (s: string) => componer(s, leer)
-  const numero = (s: string) => aNumero(valorDeTexto(s, leer))
+  const numero = (s: string) => aDecimal(valorDeTexto(s, leer))
   const lectura = (s: string): Lectura => ({ valor: valorDeTexto(s, leer) || null, visible: texto(s) })
   const resueltas = (l: Condicion[]) => l.map((k) => ({ ...k, valor: String(valorDeTexto(k.valor, leer) ?? '') }))
   await e.antes?.(a, ambito)
   switch (a.tipo) {
     case 'si': return ejecutar(cumple(a.condiciones, e, ambito) ? a.entonces : a.sino, e, ambito)
     case 'repetir': {
-      const veces = Math.floor(numero(a.veces))
+      const veces = Math.floor(Number(numero(a.veces)))
       const contar = contador(e)
       for (let i = 0; i < veces; i++) if (!(await vuelta(a.acciones, e, { ...ambito, vuelta: await contar() }))) return
       return
@@ -322,13 +323,12 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
       return e.poner(a.control, { valor: valor === '' ? null : valor, visible: texto(a.valor) })
     }
     case 'sumar': {
-      const v = redondo(aNumero(e.valor(a.control, ambito)) + numero(a.valor))
+      const v = cadena(sumar(aDecimal(e.valor(a.control, ambito)), numero(a.valor)))
       return e.poner(a.control, { valor: v, visible: v })
     }
     case 'calcular': {
       const [x, y] = [numero(a.a), numero(a.b)]
-      if (a.operacion === '/' && y === 0) throw new Fallo('No se puede dividir entre cero.')
-      const v = redondo(a.operacion === '+' ? x + y : a.operacion === '-' ? x - y : a.operacion === '*' ? x * y : a.operacion === '/' ? x / y : (x * y) / 100)
+      const v = cadena(a.operacion === '+' ? sumar(x, y) : a.operacion === '-' ? restar(x, y) : a.operacion === '*' ? multiplicar(x, y) : a.operacion === '/' ? dividir(x, y) : dividir(multiplicar(x, y), 100))
       return e.poner(a.control, { valor: v, visible: v })
     }
     case 'esperar':
@@ -390,7 +390,7 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
       const condiciones = resueltas(a.filtro.lista).map((k) => ({ campo: k.control, operador: k.operador, valor: k.valor }))
       const v = await e.datos(ambito).calcular(a.tabla, a.calculo, a.campo || null, { condiciones, alguna: a.filtro.unir === 'alguna' })
       const valor = v ?? (a.calculo === 'sumar' || a.calculo === 'contar' ? 0 : null)
-      const limpio = typeof valor === 'string' && NUMERICO.test(valor) ? redondo(Number(valor)) : valor
+      const limpio = typeof valor === 'string' && NUMERICO.test(valor) ? guardado(aDecimal(valor)) : valor
       return e.poner(a.control, { valor: limpio, visible: String(limpio ?? '') })
     }
     case 'llamar': {

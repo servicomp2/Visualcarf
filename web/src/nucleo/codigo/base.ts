@@ -1,9 +1,10 @@
 // La base de datos vista desde el código: DB, sus tablas, sus registros y los Recordset.
 import { claveDe, type Datos, type Lote } from '../api'
 import type { Columna, Fila, Tabla, Valor } from '../modelo'
+import { cadena, Decimal, esEntero, leerNumero } from '../decimal'
 import { Fallo } from '../valores'
 import { Objeto, type Miembros } from './objetos'
-import { Coleccion, Fecha, fecha, leerFecha, Lista, logico, numero, texto, type Dato } from './valores'
+import { Coleccion, decimal, Fecha, fecha, leerFecha, Lista, logico, numero, simple, texto, type Dato } from './valores'
 
 /** Lo que la base necesita de quien ejecuta. */
 export interface Enchufe {
@@ -21,9 +22,7 @@ const igual = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export function deBase(v: Valor | undefined, tipo: Columna['tipo']): Dato {
   if (v === null || v === undefined) return null
   if (tipo === 'decimal' || tipo === 'entero') {
-    const n = Number(v)
-    // Un número que no cabe se deja como texto: no se pierde ninguna cifra.
-    return tipo === 'entero' && !Number.isSafeInteger(n) ? v : n
+    return leerNumero(String(v)) ?? v
   }
   if (tipo === 'booleano') return typeof v === 'boolean' ? v : logico(v)
   if (tipo === 'fecha' || tipo === 'fecha_hora') return leerFecha(String(v)) ?? v
@@ -37,11 +36,11 @@ export function aCampo(v: Dato, c: Columna): Valor {
   try {
     switch (c.tipo) {
       case 'entero': {
-        const n = numero(v)
-        if (!Number.isInteger(n)) throw new Fallo(`${texto(v)} tiene decimales.`)
-        return String(n)
+        const n = decimal(v)
+        if (!esEntero(n)) throw new Fallo(`${texto(v)} tiene decimales.`)
+        return cadena(n)
       }
-      case 'decimal': return String(numero(v))
+      case 'decimal': return cadena(decimal(v))
       case 'booleano': return logico(v)
       case 'fecha': return fecha(v).iso.slice(0, 10)
       case 'fecha_hora': return fecha(v).iso
@@ -55,7 +54,7 @@ export function aCampo(v: Dato, c: Columna): Valor {
 function aDato(v: Dato): Valor | Valor[] {
   if (v instanceof Lista) return v.datos.map((x) => aDato(x) as Valor)
   if (v instanceof Coleccion) return v.datos.map((x) => aDato(x.valor) as Valor)
-  if (v instanceof Fecha) return v.iso
+  if (v instanceof Fecha || v instanceof Decimal) return simple(v)
   if (v !== null && typeof v === 'object') throw new Fallo('A una consulta se le pasan datos, no objetos.')
   return v
 }

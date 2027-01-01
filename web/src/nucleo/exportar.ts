@@ -1,4 +1,5 @@
 // Convierte un informe en texto, CSV, Excel y Word. El PDF y la compresión los hace la parte nativa.
+import { leerNumero } from './decimal'
 import { mostrar } from './api'
 import { aTitulo, type Valor } from './modelo'
 import { anchoUtil, INTERLINEA, medidaPapel, TAMANO, type Desplegado, type Elemento, type Pagina, type Pieza, type Tramo, type Trazo } from './reporte'
@@ -216,7 +217,7 @@ export function aExcel(d: Desplegado): Parte[] {
         const s = estilo(p, fondo)
         const numero = p.de.tipo === 'texto' || p.valor === null || p.valor === '' ? null
           : p.clase === 'fecha' || p.clase === 'fecha_hora' ? serie(String(p.valor))
-          : (p.clase === 'entero' || p.clase === 'decimal') && Number.isFinite(Number(p.valor)) ? Number(p.valor) : null
+          : (p.clase === 'entero' || p.clase === 'decimal') && leerNumero(String(p.valor)) !== null ? String(p.valor) : null
         celdas.set(c, numero !== null ? `<c r="${ref}" s="${s}"><v>${numero}</v></c>`
           : p.texto ? `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(p.texto.slice(0, 32_767))}</t></is></c>` : `<c r="${ref}" s="${s}"/>`)
       }

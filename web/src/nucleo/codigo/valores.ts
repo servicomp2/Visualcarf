@@ -1,5 +1,6 @@
 // Los datos con los que trabaja el código y las funciones que los calculan. Nada de esto toca la pantalla ni la base.
-import { aNumero, esSi, Fallo, fechaDeHoy, probar, redondo } from '../valores'
+import { absoluto, cadena, COMA, comparar as ordenar, Decimal, dividir, escribir, multiplicar, piso, potencia, raiz, redondear, restar, resto, signo, sumar, truncar, type Num } from '../decimal'
+import { aDecimal, esSi, Fallo, fechaDeHoy, probar } from '../valores'
 
 /** Fecha, con hora o sin ella: «2026-01-31» o «2026-01-31 18:30:00». */
 export class Fecha {
@@ -28,12 +29,12 @@ export class Coleccion {
 /** Objetos del formulario, de la base o de una clase: los conoce quien ejecuta. */
 export type Dato = string | number | boolean | null | Fecha | Lista | Coleccion | object
 
-const DECIMAL = (0.5).toLocaleString().replace(/\d/g, '').charAt(0) || '.'
 const MESES = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 15))
 const SEMANA = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i))
 
 export const simple = (v: Dato): string | number | boolean | null => {
   if (v instanceof Fecha) return v.iso
+  if (v instanceof Decimal) return cadena(v)
   if (v instanceof Lista || v instanceof Coleccion) throw new Fallo('Aquí hace falta un solo dato y hay una lista.')
   if (v !== null && typeof v === 'object') throw new Fallo('Aquí hace falta un dato y hay un objeto.')
   return v
@@ -45,20 +46,22 @@ export function texto(v: Dato): string {
     const [a, m, dia] = d.split('-')
     return `${dia}/${m}/${a}${h ? ` ${h.replace(/:00$/, '')}` : ''}`
   }
+  if (esNumero(v)) return cadena(v).replace('.', COMA)
   const s = simple(v)
   if (s === null) return ''
   if (typeof s === 'boolean') return s ? 'Sí' : 'No'
-  return typeof s === 'number' ? redondo(s).replace('.', DECIMAL) : s
+  return String(s)
 }
-export function numero(v: Dato): number {
+export const esNumero = (v: unknown): v is Num => typeof v === 'number' || v instanceof Decimal
+/** El número, con todas sus cifras. */
+export function decimal(v: Dato): Num {
+  if (esNumero(v)) return v
   if (v instanceof Fecha) throw new Fallo(`«${texto(v)}» es una fecha y hace falta un número.`)
-  const s = simple(v)
-  return typeof s === 'number' ? s : aNumero(s)
+  return aDecimal(simple(v))
 }
-export const logico = (v: Dato): boolean => {
-  const s = simple(v)
-  return typeof s === 'number' ? s !== 0 : esSi(s)
-}
+/** Para contar, medir o buscar una posición. Los importes se calculan con `decimal`. */
+export const numero = (v: Dato): number => Number(decimal(v))
+export const logico = (v: Dato): boolean => (esNumero(v) ? signo(v) !== 0 : esSi(simple(v)))
 
 /** Con los días como números no hay saltos por el cambio de hora. */
 const aDia = (f: Fecha) => {
@@ -85,11 +88,7 @@ export function fecha(v: Dato): Fecha {
   return f
 }
 
-const entero = (v: Dato) => Math.round(numero(v))
-const finito = (x: number) => {
-  if (!Number.isFinite(x)) throw new Fallo('El resultado no es un número.')
-  return Number(redondo(x))
-}
+const entero = (v: Dato) => Number(redondear(decimal(v)))
 
 export function operar(op: string, a: Dato, b: Dato): Dato {
   switch (op) {
@@ -98,19 +97,16 @@ export function operar(op: string, a: Dato, b: Dato): Dato {
       // Dos textos se unen; si alguno es un número, se suman.
       if (typeof a === 'string' && typeof b === 'string') return a + b
       if (a instanceof Fecha) return sumarFecha('d', numero(b), a)
-      return finito(numero(a) + numero(b))
+      return sumar(decimal(a), decimal(b))
     case '-':
       if (a instanceof Fecha && b instanceof Fecha) return diferencia('d', b, a)
       if (a instanceof Fecha) return sumarFecha('d', -numero(b), a)
-      return finito(numero(a) - numero(b))
-    case '*': return finito(numero(a) * numero(b))
-    case '^': return finito(numero(a) ** numero(b))
-    case '/': case '\\': case 'mod': {
-      const y = numero(b)
-      if (!y) throw new Fallo('No se puede dividir entre cero.')
-      const x = numero(a)
-      return finito(op === '/' ? x / y : op === '\\' ? Math.trunc(x / y) : x % y)
-    }
+      return restar(decimal(a), decimal(b))
+    case '*': return multiplicar(decimal(a), decimal(b))
+    case '^': return potencia(decimal(a), decimal(b))
+    case '/': return dividir(decimal(a), decimal(b))
+    case '\\': return truncar(dividir(decimal(a), decimal(b)))
+    case 'mod': return resto(decimal(a), decimal(b))
     case 'xor': return logico(a) !== logico(b)
     case 'is': return a === b
     case 'like': return comoPatron(texto(b)).test(texto(a))
@@ -121,17 +117,19 @@ const COMPARA = { '=': 'igual', '<>': 'distinto', '<': 'menor', '>': 'mayor', '<
 /** Igual que en los bloques: «a» y «A» son el mismo texto. */
 function comparar(op: string, a: Dato, b: Dato): boolean {
   // Un dato vacío cuenta como 0 junto a un número, igual que al sumar. Para distinguirlo está IsNull.
-  if (a === null && typeof b === 'number') a = 0
-  else if (b === null && typeof a === 'number') b = 0
-  if (typeof a === 'number' && typeof b === 'number') {
-    return op === '=' ? a === b : op === '<>' ? a !== b : op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b : a >= b
+  if (a === null && esNumero(b)) a = 0
+  else if (b === null && esNumero(a)) b = 0
+  if (esNumero(a) && esNumero(b)) {
+    const r = ordenar(a, b)
+    return op === '=' ? !r : op === '<>' ? !!r : op === '<' ? r < 0 : op === '>' ? r > 0 : op === '<=' ? r <= 0 : r >= 0
   }
-  const objeto = (v: Dato) => v !== null && typeof v === 'object' && !(v instanceof Fecha)
+  const objeto = (v: Dato) => v !== null && typeof v === 'object' && !(v instanceof Fecha) && !(v instanceof Decimal)
   if (objeto(a) || objeto(b)) {
     if (op !== '=' && op !== '<>') throw new Fallo('Los objetos no se pueden ordenar.')
     return (a === b) === (op === '=')
   }
-  const [x, y] = [simple(a), simple(b)]
+  const llano = (v: Dato) => (v instanceof Decimal ? v : simple(v))
+  const [x, y] = [llano(a), llano(b)]
   // «5 > dato»: la comparación mira primero qué es el de la izquierda.
   if (typeof y === 'boolean' && typeof x !== 'boolean') return probar(COMPARA[op as '='], y, x)
   return probar(COMPARA[op as '='], x, y)
@@ -146,9 +144,9 @@ function comoPatron(p: string): RegExp {
 
 const TIPOS: Record<string, { inicial: () => Dato; pasar: (v: Dato) => Dato }> = {
   string: { inicial: () => '', pasar: texto },
-  integer: { inicial: () => 0, pasar: entero },
-  double: { inicial: () => 0, pasar: numero },
-  currency: { inicial: () => 0, pasar: (v) => Number(numero(v).toFixed(4)) },
+  integer: { inicial: () => 0, pasar: (v) => redondear(decimal(v)) },
+  double: { inicial: () => 0, pasar: decimal },
+  currency: { inicial: () => 0, pasar: (v) => redondear(decimal(v), 4) },
   boolean: { inicial: () => false, pasar: logico },
   date: { inicial: () => null, pasar: (v) => (v === null || v === '' ? null : fecha(v)) },
   variant: { inicial: () => null, pasar: (v) => v },
@@ -224,21 +222,18 @@ function formatoFecha(f: Fecha, p: string): string {
     }
   })
 }
-function formatoNumero(x: number, p: string): string {
+function formatoNumero(x: Num, p: string): string {
   const nombres: Record<string, string> = { standard: '#,##0.00', currency: '#,##0.00', fixed: '0.00', percent: '0.00%', 'general number': '' }
   const patrones = (nombres[p.toLowerCase()] ?? p).split(';')
-  const patron = (x < 0 && patrones[1] ? patrones[1] : x === 0 && patrones[2]) || patrones[0]
+  const patron = (signo(x) < 0 && patrones[1] ? patrones[1] : !signo(x) && patrones[2]) || patrones[0]
   if (!patron) return texto(x)
   const m = /[#0][#0,]*(?:\.[#0]*)?|\.[#0]+/.exec(patron)
   if (!m) return patron.replaceAll('"', '')
   const [ent, dec = ''] = m[0].split('.')
-  const n = Math.abs(x) * (patron.includes('%') ? 100 : 1)
-  const s = n.toLocaleString(undefined, {
-    useGrouping: ent.includes(','), minimumIntegerDigits: Math.max(1, (ent.match(/0/g) ?? []).length),
-    minimumFractionDigits: (dec.match(/0/g) ?? []).length, maximumFractionDigits: dec.length,
-  })
-  const signo = x < 0 && !patrones[1] && /[1-9]/.test(s) ? '-' : ''
-  return signo + patron.slice(0, m.index).replaceAll('"', '') + s + patron.slice(m.index + m[0].length).replaceAll('"', '')
+  const n = multiplicar(absoluto(x), patron.includes('%') ? 100 : 1)
+  const s = escribir(n, (dec.match(/0/g) ?? []).length, dec.length, ent.includes(','), Math.max(1, (ent.match(/0/g) ?? []).length))
+  const menos = signo(x) < 0 && !patrones[1] && /[1-9]/.test(s) ? '-' : ''
+  return menos + patron.slice(0, m.index).replaceAll('"', '') + s + patron.slice(m.index + m[0].length).replaceAll('"', '')
 }
 
 // ---- Funciones ----
@@ -266,7 +261,6 @@ const lista = (v: Dato): Lista => {
   if (!(v instanceof Lista)) throw new Fallo('Esto tiene que ser una lista.')
   return v
 }
-const redondear = (x: number, d: number) => Math.sign(x) * Number(`${Math.round(Number(`${Math.abs(Number(x.toPrecision(15)))}e${d}`))}e${-d}`)
 const buscar = (donde: string, que: string, desde: number) => donde.toLocaleLowerCase().indexOf(que.toLocaleLowerCase(), desde)
 
 /** Por su nombre en minúsculas. */
@@ -305,33 +299,33 @@ export const FUNCIONES: Record<string, Funcion> = {
     const p = b === undefined ? '' : texto(b)
     const dia = a instanceof Fecha ? a : typeof a === 'string' ? leerFecha(a) : null
     if (dia) return p ? formatoFecha(dia, p) : texto(dia)
-    return formatoNumero(numero(a), p)
+    return formatoNumero(decimal(a), p)
   }),
   val: f('Val(texto)', 'El número con el que empieza el texto, o 0.', 1, 1, ([a]) => {
-    if (typeof a === 'number') return a
+    if (esNumero(a)) return a
     const s = texto(a).trim()
     try {
-      return aNumero(s)
+      return aDecimal(s)
     } catch {
-      return Number(/^-?\d+([.,]\d+)?/.exec(s)?.[0].replace(',', '.') ?? 0)
+      return aDecimal(/^-?\d+([.,]\d+)?/.exec(s)?.[0] ?? 0)
     }
   }),
   cstr: f('CStr(dato)', 'Lo pasa a texto.', 1, 1, ([a]) => texto(a)),
-  cint: f('CInt(dato)', 'Lo pasa a número entero, redondeando.', 1, 1, ([a]) => entero(a)),
-  clng: f('CLng(dato)', 'Lo pasa a número entero, redondeando.', 1, 1, ([a]) => entero(a)),
-  cdbl: f('CDbl(dato)', 'Lo pasa a número.', 1, 1, ([a]) => numero(a)),
+  cint: f('CInt(dato)', 'Lo pasa a número entero, redondeando.', 1, 1, ([a]) => redondear(decimal(a))),
+  clng: f('CLng(dato)', 'Lo pasa a número entero, redondeando.', 1, 1, ([a]) => redondear(decimal(a))),
+  cdbl: f('CDbl(dato)', 'Lo pasa a número.', 1, 1, ([a]) => decimal(a)),
   ccur: f('CCur(dato)', 'Lo pasa a número con cuatro decimales como mucho.', 1, 1, ([a]) => pasar('currency', a)),
   cbool: f('CBool(dato)', 'Lo pasa a verdadero o falso.', 1, 1, ([a]) => logico(a)),
   cdate: f('CDate(texto)', 'Lo pasa a fecha.', 1, 1, ([a]) => fecha(a)),
-  int: f('Int(número)', 'El entero de abajo.', 1, 1, ([a]) => Math.floor(numero(a))),
-  fix: f('Fix(número)', 'Quita los decimales.', 1, 1, ([a]) => Math.trunc(numero(a))),
-  abs: f('Abs(número)', 'Sin signo.', 1, 1, ([a]) => Math.abs(numero(a))),
-  sgn: f('Sgn(número)', '1, 0 o -1, según el signo.', 1, 1, ([a]) => Math.sign(numero(a))),
-  sqr: f('Sqr(número)', 'Raíz cuadrada.', 1, 1, ([a]) => finito(Math.sqrt(numero(a)))),
-  round: f('Round(número, decimales)', 'Redondea como a mano: 2,5 es 3.', 1, 2, ([a, b]) => redondear(numero(a), b === undefined ? 0 : entero(b))),
+  int: f('Int(número)', 'El entero de abajo.', 1, 1, ([a]) => piso(decimal(a))),
+  fix: f('Fix(número)', 'Quita los decimales.', 1, 1, ([a]) => truncar(decimal(a))),
+  abs: f('Abs(número)', 'Sin signo.', 1, 1, ([a]) => absoluto(decimal(a))),
+  sgn: f('Sgn(número)', '1, 0 o -1, según el signo.', 1, 1, ([a]) => signo(decimal(a))),
+  sqr: f('Sqr(número)', 'Raíz cuadrada.', 1, 1, ([a]) => raiz(decimal(a))),
+  round: f('Round(número, decimales)', 'Redondea como a mano: 2,5 es 3.', 1, 2, ([a, b]) => redondear(decimal(a), b === undefined ? 0 : entero(b))),
   rnd: f('Rnd()', 'Un número al azar entre 0 y 1.', 0, 1, () => Math.random()),
-  min: f('Min(números)', 'El más bajo.', 1, 99, (v) => Math.min(...v.map(numero))),
-  max: f('Max(números)', 'El más alto.', 1, 99, (v) => Math.max(...v.map(numero))),
+  min: f('Min(números)', 'El más bajo.', 1, 99, (v) => v.map(decimal).reduce((a, b) => (ordenar(a, b) <= 0 ? a : b))),
+  max: f('Max(números)', 'El más alto.', 1, 99, (v) => v.map(decimal).reduce((a, b) => (ordenar(a, b) >= 0 ? a : b))),
   date: f('Date', 'La fecha de hoy.', 0, 0, () => new Fecha(fechaDeHoy())),
   now: f('Now', 'La fecha y la hora.', 0, 0, ahora),
   time: f('Time', 'La hora, como texto.', 0, 0, () => ahora().iso.slice(11)),
@@ -354,7 +348,7 @@ export const FUNCIONES: Record<string, Funcion> = {
   isnumeric: f('IsNumeric(dato)', 'Si es un número.', 1, 1, ([a]) => {
     if (a instanceof Fecha || typeof a === 'boolean' || a === null || a === '') return false
     try {
-      return numero(a), true
+      return decimal(a), true
     } catch {
       return false
     }

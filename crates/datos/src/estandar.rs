@@ -1224,6 +1224,11 @@ impl<'a> Escritor<'a> {
     fn como_texto(&self, (s, c): Escrita) -> String {
         if c.as_ref().is_some_and(|c| clase(c.tipo) == Clase::Texto) { s } else { format!("CAST({s} AS {})", texto_en(self.motor)) }
     }
+    /// SQLite calcula en binario: 0.1 + 0.2 no le da 0.3. Con diez decimales, el resultado vuelve a ser el exacto.
+    /// Los servidores ya calculan con decimales.
+    fn exacto(&self, s: String) -> String {
+        if self.motor == Motor::Sqlite { format!("ROUND({s}, 10)") } else { s }
+    }
     fn numero(&mut self, e: &Expr, donde: &str) -> Resultado<Escrita> {
         let pedido = de_tipo(self.motor, Tipo::Decimal, "");
         let (s, c) = self.expresion(e, Some(&pedido))?;
@@ -1286,11 +1291,12 @@ impl<'a> Escritor<'a> {
                     // Siempre con decimales, y vacío al dividir entre cero.
                     "/" => {
                         let real = if self.motor == Motor::Sqlite { "REAL" } else { "DECIMAL(30,10)" };
-                        (format!("(CAST({a} AS {real}) / NULLIF({b}, 0))"), self.tipo(Tipo::Decimal))
+                        (self.exacto(format!("(CAST({a} AS {real}) / NULLIF({b}, 0))")), self.tipo(Tipo::Decimal))
                     }
                     "%" if !entero => return malo("El resto de una división, «%», necesita dos números enteros."),
                     "%" => (format!("({a} % NULLIF({b}, 0))"), self.tipo(Tipo::Entero)),
-                    _ => (format!("({a} {op} {b})"), self.tipo(if entero { Tipo::Entero } else { Tipo::Decimal })),
+                    _ if entero => (format!("({a} {op} {b})"), self.tipo(Tipo::Entero)),
+                    _ => (self.exacto(format!("({a} {op} {b})")), self.tipo(Tipo::Decimal)),
                 }
             }
             Expr::Op(op, a, b) => {
@@ -1515,6 +1521,8 @@ impl<'a> Escritor<'a> {
                     _ => return malo("Los decimales de ROUND son un número del 0 al 10."),
                 };
                 let s = if self.motor == Motor::Postgres { format!("CAST({s} AS NUMERIC)") } else { s };
+                // 1,005 se guarda en binario un poco por debajo: se empuja menos de lo que vale su cifra 15.
+                let s = if self.motor == Motor::Sqlite { format!("({s}) * 1.0000000000000004") } else { s };
                 (format!("ROUND({s}, {n})"), self.tipo(Tipo::Decimal))
             }
             "YEAR" | "MONTH" | "DAY" => {
@@ -1556,7 +1564,8 @@ impl<'a> Escritor<'a> {
         if f == "SUM" || f == "AVG" {
             let (s, c) = self.numero(e, f)?;
             let entero = f == "SUM" && c.as_ref().is_some_and(|c| c.tipo == Tipo::Entero);
-            return Ok((format!("{f}({d}{s})"), self.tipo(if entero { Tipo::Entero } else { Tipo::Decimal })));
+            let total = format!("{f}({d}{s})");
+            return Ok(if entero { (total, self.tipo(Tipo::Entero)) } else { (self.exacto(total), self.tipo(Tipo::Decimal)) });
         }
         let (s, c) = self.expresion(e, None)?;
         if f == "COUNT" {

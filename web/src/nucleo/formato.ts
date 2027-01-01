@@ -1,4 +1,5 @@
 // Formato de las cajas de texto y comprobación de los valores.
+import { comparar, leerNumero } from './decimal'
 import type { Aspecto, Control, Regla, Valor } from './modelo'
 
 const TOKEN: Record<string, RegExp> = { '0': /\d/, L: /\p{L}/u, A: /[\p{L}\d]/u }
@@ -59,9 +60,9 @@ function deFormato(c: Control, v: Valor): string | null {
     if (c.formato === 'mascara' && c.mascara && s.length !== c.mascara.length) return `Falta completar el dato: ${c.mascara}`
   }
   if (c.tipo === 'numero') {
-    const n = Number(s)
-    if (c.minimo !== undefined && n < c.minimo) return `El valor mínimo es ${c.minimo}.`
-    if (c.maximo !== undefined && n > c.maximo) return `El valor máximo es ${c.maximo}.`
+    const n = leerNumero(s) ?? 0
+    if (c.minimo !== undefined && comparar(n, c.minimo) < 0) return `El valor mínimo es ${c.minimo}.`
+    if (c.maximo !== undefined && comparar(n, c.maximo) > 0) return `El valor máximo es ${c.maximo}.`
   }
   return null
 }

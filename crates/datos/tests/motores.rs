@@ -600,6 +600,15 @@ async fn estandar(b: &Base) {
     )
     .await;
     da("SELECT SUM(edad) AS s, AVG(saldo) AS a, MIN(nombre) AS m, MAX(alta) AS x, COUNT(DISTINCT activo) AS d FROM personas", json!([]), "78,15.25,100%,2026-02-28,2").await;
+    // El cálculo es decimal también dentro de la base.
+    da("SELECT COUNT(*) AS n FROM personas WHERE id = 1 AND 0.1 + 0.2 = 0.3 AND 1.1 * 3 = 3.3 AND 1 - 0.9 = 0.1", json!([]), "1").await;
+    da("SELECT ROUND(1.005, 2) AS a, ROUND(-1.005, 2) AS b, ROUND(2.675, 2) AS c, ROUND(1.45, 1) AS d, ROUND(2.5) AS e, ROUND(1.0049, 2) AS f FROM personas WHERE id = 1", json!([]), "1.01,-1.01,2.68,1.5,3,1").await;
+    hacer("INSERT INTO compras (id, persona, total) VALUES (101, 99, 0.1), (102, 99, 0.1), (103, 99, 0.1), (104, 98, 12345678901.2345)", json!([])).await;
+    da("SELECT persona FROM compras GROUP BY persona HAVING SUM(total) = 0.3", json!([]), "99").await;
+    da("SELECT total + 0.0001 AS t FROM compras WHERE total = ?", json!(["12345678901.2345"]), "12345678901.2346").await;
+    hacer("UPDATE compras SET total = total * 1.1 WHERE id = 101", json!([])).await;
+    da("SELECT total FROM compras WHERE total = 0.11", json!([]), "0.11").await;
+    hacer("DELETE FROM compras WHERE id > 100", json!([])).await;
     da("SELECT SUM(total) AS s FROM compras WHERE id > 99", json!([]), "-").await;
     da("SELECT DISTINCT persona FROM compras ORDER BY persona DESC", json!([]), "2 1").await;
     da("SELECT nombre FROM personas WHERE id = 1 UNION SELECT nombre FROM personas WHERE id < 4 UNION ALL SELECT 'z' ORDER BY nombre DESC LIMIT 1", json!([]), "z").await;

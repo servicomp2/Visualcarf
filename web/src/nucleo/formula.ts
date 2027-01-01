@@ -3,8 +3,11 @@
 import { mostrar } from './api'
 import type { Lectura } from './acciones'
 import type { Operador, Valor } from './modelo'
-import { aNumero, esSi, Fallo, fechaDeHoy, probar, redondo } from './valores'
+import { absoluto, comparar, Decimal, dividir, escribir, multiplicar, negar, potencia, raiz, redondear, restar, resto, sumar, truncar, type Num } from './decimal'
+import { aDecimal, aNumero, esSi, Fallo, fechaDeHoy, guardado, probar } from './valores'
 
+/** Durante el cálculo los números conservan todas sus cifras; al terminar se escriben como texto. */
+type Dato = Valor | Decimal
 type Leer = (nombre: string) => Lectura | undefined
 type Nodo =
   | { t: 'valor'; v: Valor }
@@ -24,23 +27,21 @@ interface Funcion {
   ayuda: string
   min: number
   max: number
-  hacer: (v: Valor[]) => Valor
+  hacer: (v: Dato[]) => Dato
 }
-const num = (v: Valor | undefined) => aNumero(v ?? null)
-const txt = (v: Valor | undefined) => (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(v))
-const n = (x: number): Valor => {
-  if (!Number.isFinite(x)) throw new Fallo('El resultado no es un número.')
-  return redondo(x)
-}
+const num = (v: Dato | undefined): Num => aDecimal(v ?? null)
+/** Para posiciones y cantidades de letras. */
+const cuantos = (v: Dato | undefined): number => Math.trunc(aNumero(v ?? null))
+const txt = (v: Dato | undefined) => (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(guardado(v)))
 const dos = (x: number) => String(x).padStart(2, '0')
 /** Fecha en horario local; con los días como números no hay saltos por el cambio de hora. */
-function fecha(v: Valor | undefined): Date {
+function fecha(v: Dato | undefined): Date {
   const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(txt(v))
   if (!m) throw new Fallo(`«${txt(v)}» no es una fecha.`)
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
 }
 const aTexto = (d: Date) => `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())}`
-function sumarMeses(v: Valor | undefined, meses: number): string {
+function sumarMeses(v: Dato | undefined, meses: number): string {
   const d = fecha(v)
   const dia = d.getUTCDate()
   d.setUTCDate(1)
@@ -49,9 +50,9 @@ function sumarMeses(v: Valor | undefined, meses: number): string {
   d.setUTCDate(Math.min(dia, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()))
   return aTexto(d)
 }
-const conDato = (v: Valor[]) => v.filter((x) => x !== null && x !== '')
-/** Redondea como a mano: 1,005 con dos decimales es 1,01. */
-const redondear = (x: number, d: number) => Math.sign(x) * Number(`${Math.round(Number(`${Math.abs(Number(x.toPrecision(15)))}e${d}`))}e${-d}`)
+const conDato = (v: Dato[]) => v.filter((x) => x !== null && x !== '')
+const suma = (v: Dato[]): Num => v.reduce<Num>((s, x) => sumar(s, num(x)), 0)
+const extremo = (v: Dato[], lado: number): Dato => (conDato(v).length ? conDato(v).map(num).reduce((a, b) => (comparar(a, b) * lado >= 0 ? a : b)) : null)
 const f = (uso: string, ayuda: string, min: number, max: number, hacer: Funcion['hacer']): Funcion => ({ uso, ayuda, min, max, hacer })
 
 /** `SI`, `Y`, `O` y `SIERROR` no están aquí: solo calculan lo que hace falta. */
@@ -59,55 +60,52 @@ const FUNCIONES: Record<string, Funcion> = {
   NO: f('NO(condición)', 'Lo contrario.', 1, 1, ([a]) => !esSi(a)),
   VACIO: f('VACIO(dato)', 'Sí, si no hay dato.', 1, 1, ([a]) => !txt(a).trim()),
   SIVACIO: f('SIVACIO(dato; otro)', 'El dato o, si está vacío, el otro.', 2, 2, ([a, b]) => (txt(a).trim() ? a : b)),
-  SUMA: f('SUMA(números)', 'Suma todos. Con una tabla del formulario: SUMA({tblLineas.total}).', 1, 99, (v) => n(v.reduce<number>((s, x) => s + num(x), 0))),
+  SUMA: f('SUMA(números)', 'Suma todos. Con una tabla del formulario: SUMA({tblLineas.total}).', 1, 99, suma),
   PROMEDIO: f('PROMEDIO(números)', 'El promedio, sin contar los vacíos.', 1, 99, (v) => {
     const l = conDato(v)
-    return l.length ? n(l.reduce<number>((s, x) => s + num(x), 0) / l.length) : null
+    return l.length ? dividir(suma(l), l.length) : null
   }),
-  MINIMO: f('MINIMO(números)', 'El más bajo.', 1, 99, (v) => (conDato(v).length ? n(Math.min(...conDato(v).map(num))) : null)),
-  MAXIMO: f('MAXIMO(números)', 'El más alto.', 1, 99, (v) => (conDato(v).length ? n(Math.max(...conDato(v).map(num))) : null)),
-  CONTAR: f('CONTAR(datos)', 'Cuántos no están vacíos.', 1, 99, (v) => n(conDato(v).length)),
-  REDONDEAR: f('REDONDEAR(número; decimales)', 'Redondea. Sin decimales, a entero.', 1, 2, ([a, b]) => n(redondear(num(a), Math.trunc(num(b))))),
-  ENTERO: f('ENTERO(número)', 'Quita los decimales.', 1, 1, ([a]) => n(Math.trunc(num(a)))),
-  ABSOLUTO: f('ABSOLUTO(número)', 'Sin signo.', 1, 1, ([a]) => n(Math.abs(num(a)))),
-  RESTO: f('RESTO(número; divisor)', 'Lo que sobra de la división.', 2, 2, ([a, b]) => {
-    if (!num(b)) throw new Fallo('No se puede dividir entre cero.')
-    return n(num(a) % num(b))
-  }),
-  RAIZ: f('RAIZ(número)', 'Raíz cuadrada.', 1, 1, ([a]) => n(Math.sqrt(num(a)))),
-  ALEATORIO: f('ALEATORIO(desde; hasta)', 'Un entero al azar entre los dos.', 2, 2, ([a, b]) => n(Math.floor(Math.random() * (num(b) - num(a) + 1)) + num(a))),
+  MINIMO: f('MINIMO(números)', 'El más bajo.', 1, 99, (v) => extremo(v, -1)),
+  MAXIMO: f('MAXIMO(números)', 'El más alto.', 1, 99, (v) => extremo(v, 1)),
+  CONTAR: f('CONTAR(datos)', 'Cuántos no están vacíos.', 1, 99, (v) => conDato(v).length),
+  REDONDEAR: f('REDONDEAR(número; decimales)', 'Redondea. Sin decimales, a entero.', 1, 2, ([a, b]) => redondear(num(a), cuantos(b))),
+  ENTERO: f('ENTERO(número)', 'Quita los decimales.', 1, 1, ([a]) => truncar(num(a))),
+  ABSOLUTO: f('ABSOLUTO(número)', 'Sin signo.', 1, 1, ([a]) => absoluto(num(a))),
+  RESTO: f('RESTO(número; divisor)', 'Lo que sobra de la división.', 2, 2, ([a, b]) => resto(num(a), num(b))),
+  RAIZ: f('RAIZ(número)', 'Raíz cuadrada.', 1, 1, ([a]) => raiz(num(a))),
+  ALEATORIO: f('ALEATORIO(desde; hasta)', 'Un entero al azar entre los dos.', 2, 2, ([a, b]) => Math.floor(Math.random() * (cuantos(b) - cuantos(a) + 1)) + cuantos(a)),
   MAYUSCULAS: f('MAYUSCULAS(texto)', 'Todo en mayúsculas.', 1, 1, ([a]) => txt(a).toLocaleUpperCase()),
   MINUSCULAS: f('MINUSCULAS(texto)', 'Todo en minúsculas.', 1, 1, ([a]) => txt(a).toLocaleLowerCase()),
   RECORTAR: f('RECORTAR(texto)', 'Quita los espacios sobrantes.', 1, 1, ([a]) => txt(a).trim().replace(/\s+/g, ' ')),
-  LARGO: f('LARGO(texto)', 'Cuántos caracteres tiene.', 1, 1, ([a]) => n([...txt(a)].length)),
-  IZQUIERDA: f('IZQUIERDA(texto; cuántos)', 'Los primeros caracteres.', 2, 2, ([a, b]) => [...txt(a)].slice(0, Math.max(0, num(b))).join('')),
-  DERECHA: f('DERECHA(texto; cuántos)', 'Los últimos caracteres.', 2, 2, ([a, b]) => (num(b) > 0 ? [...txt(a)].slice(-num(b)).join('') : '')),
-  EXTRAER: f('EXTRAER(texto; desde; cuántos)', 'Una parte del texto. El primero es el 1.', 3, 3, ([a, b, c]) => [...txt(a)].slice(Math.max(0, num(b) - 1), Math.max(0, num(b) - 1) + Math.max(0, num(c))).join('')),
+  LARGO: f('LARGO(texto)', 'Cuántos caracteres tiene.', 1, 1, ([a]) => [...txt(a)].length),
+  IZQUIERDA: f('IZQUIERDA(texto; cuántos)', 'Los primeros caracteres.', 2, 2, ([a, b]) => [...txt(a)].slice(0, Math.max(0, cuantos(b))).join('')),
+  DERECHA: f('DERECHA(texto; cuántos)', 'Los últimos caracteres.', 2, 2, ([a, b]) => (cuantos(b) > 0 ? [...txt(a)].slice(-cuantos(b)).join('') : '')),
+  EXTRAER: f('EXTRAER(texto; desde; cuántos)', 'Una parte del texto. El primero es el 1.', 3, 3, ([a, b, c]) => [...txt(a)].slice(Math.max(0, cuantos(b) - 1), Math.max(0, cuantos(b) - 1) + Math.max(0, cuantos(c))).join('')),
   REEMPLAZAR: f('REEMPLAZAR(texto; buscado; nuevo)', 'Cambia una parte por otra.', 3, 3, ([a, b, c]) => (txt(b) ? txt(a).split(txt(b)).join(txt(c)) : txt(a))),
-  RELLENAR: f('RELLENAR(texto; largo; carácter)', 'Completa por la izquierda: RELLENAR(7; 4; "0") es 0007.', 3, 3, ([a, b, c]) => txt(a).padStart(Math.min(1000, num(b)), txt(c) || ' ')),
+  RELLENAR: f('RELLENAR(texto; largo; carácter)', 'Completa por la izquierda: RELLENAR(7; 4; "0") es 0007.', 3, 3, ([a, b, c]) => txt(a).padStart(Math.min(1000, cuantos(b)), txt(c) || ' ')),
   CONTIENE: f('CONTIENE(texto; buscado)', 'Sí, si el texto lo contiene.', 2, 2, ([a, b]) => txt(a).toLocaleLowerCase().includes(txt(b).toLocaleLowerCase())),
   FORMATO: f('FORMATO(número; decimales)', 'El número escrito con separadores: 1.234,50.', 1, 2, ([a, b]) => {
-    const d = Math.min(8, Math.max(0, b === undefined ? 2 : num(b)))
-    return num(a).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true })
+    const d = Math.min(8, Math.max(0, b === undefined ? 2 : cuantos(b)))
+    return escribir(num(a), d)
   }),
   FECHATEXTO: f('FECHATEXTO(fecha)', 'La fecha escrita para leerla.', 1, 1, ([a]) => mostrar(txt(a), txt(a).length > 10 ? 'fecha_hora' : 'fecha')),
   HOY: f('HOY()', 'La fecha de hoy.', 0, 0, () => fechaDeHoy()),
   SUMARDIAS: f('SUMARDIAS(fecha; días)', 'La fecha tantos días después. Con número negativo, antes.', 2, 2, ([a, b]) => {
     const d = fecha(a)
-    d.setUTCDate(d.getUTCDate() + Math.trunc(num(b)))
+    d.setUTCDate(d.getUTCDate() + cuantos(b))
     return aTexto(d)
   }),
-  SUMARMESES: f('SUMARMESES(fecha; meses)', 'La fecha tantos meses después.', 2, 2, ([a, b]) => sumarMeses(a, Math.trunc(num(b)))),
-  DIAS: f('DIAS(desde; hasta)', 'Días que hay entre dos fechas.', 2, 2, ([a, b]) => n(Math.round((fecha(b).getTime() - fecha(a).getTime()) / 864e5))),
+  SUMARMESES: f('SUMARMESES(fecha; meses)', 'La fecha tantos meses después.', 2, 2, ([a, b]) => sumarMeses(a, cuantos(b))),
+  DIAS: f('DIAS(desde; hasta)', 'Días que hay entre dos fechas.', 2, 2, ([a, b]) => Math.round((fecha(b).getTime() - fecha(a).getTime()) / 864e5)),
   EDAD: f('EDAD(fecha)', 'Años cumplidos hasta hoy.', 1, 1, ([a]) => {
     const d = fecha(a)
     const h = fecha(fechaDeHoy())
     const falta = h.getUTCMonth() * 100 + h.getUTCDate() < d.getUTCMonth() * 100 + d.getUTCDate()
-    return n(h.getUTCFullYear() - d.getUTCFullYear() - (falta ? 1 : 0))
+    return h.getUTCFullYear() - d.getUTCFullYear() - (falta ? 1 : 0)
   }),
-  ANIO: f('ANIO(fecha)', 'El año.', 1, 1, ([a]) => n(fecha(a).getUTCFullYear())),
-  MES: f('MES(fecha)', 'El mes, del 1 al 12.', 1, 1, ([a]) => n(fecha(a).getUTCMonth() + 1)),
-  DIA: f('DIA(fecha)', 'El día del mes.', 1, 1, ([a]) => n(fecha(a).getUTCDate())),
+  ANIO: f('ANIO(fecha)', 'El año.', 1, 1, ([a]) => fecha(a).getUTCFullYear()),
+  MES: f('MES(fecha)', 'El mes, del 1 al 12.', 1, 1, ([a]) => fecha(a).getUTCMonth() + 1),
+  DIA: f('DIA(fecha)', 'El día del mes.', 1, 1, ([a]) => fecha(a).getUTCDate()),
 }
 const PEREZOSAS: Record<string, [string, string, number, number]> = {
   SI: ['SI(condición; valor; otro)', 'Un valor si se cumple y otro si no: SI({total} > 100; "Grande"; "Pequeño").', 2, 3],
@@ -227,7 +225,9 @@ function analizar(texto: string): Nodo {
 
 const COMPARA: Record<string, Operador> = { '=': 'igual', '<>': 'distinto', '<': 'menor', '>': 'mayor', '<=': 'menor_igual', '>=': 'mayor_igual' }
 
-function calcular(k: Nodo, leer: Leer): Valor {
+const CALCULA: Record<string, (a: Num, b: Num) => Num> = { '+': sumar, '-': restar, '*': multiplicar, '/': dividir, '^': potencia }
+
+function calcular(k: Nodo, leer: Leer): Dato {
   switch (k.t) {
     case 'valor': return k.v
     case 'cita': {
@@ -235,16 +235,14 @@ function calcular(k: Nodo, leer: Leer): Valor {
       if (!l) throw new Fallo(`No existe el dato «${k.n}».`)
       return l.valor
     }
-    case 'menos': return n(-num(calcular(k.a, leer)))
-    case 'ciento': return n(num(calcular(k.a, leer)) / 100)
+    case 'menos': return negar(num(calcular(k.a, leer)))
+    case 'ciento': return dividir(num(calcular(k.a, leer)), 100)
     case 'op': {
       const a = calcular(k.a, leer)
       const b = calcular(k.b, leer)
       if (COMPARA[k.op]) return probar(COMPARA[k.op], a, b)
       if (k.op === '&') return txt(a) + txt(b)
-      const [x, y] = [num(a), num(b)]
-      if (k.op === '/' && y === 0) throw new Fallo('No se puede dividir entre cero.')
-      return n(k.op === '+' ? x + y : k.op === '-' ? x - y : k.op === '*' ? x * y : k.op === '/' ? x / y : x ** y)
+      return CALCULA[k.op](num(a), num(b))
     }
     case 'fn': {
       const de = (i: number) => (k.args[i] ? calcular(k.args[i], leer) : null)
@@ -265,7 +263,7 @@ function calcular(k: Nodo, leer: Leer): Valor {
   }
 }
 
-export const evaluar = (formula: string, leer: Leer): Valor => calcular(analizar(formula), leer)
+export const evaluar = (formula: string, leer: Leer): Valor => guardado(calcular(analizar(formula), leer))
 
 /** Motivo por el que una fórmula no está bien escrita, o `null`. */
 export function errorDeFormula(formula: string): string | null {

@@ -1,7 +1,8 @@
 // Informes por secciones. Primero se resuelven los datos (`desplegar`) y luego se reparten en páginas (`paginar`).
 // La vista previa, la impresión y todos los archivos salen de ese mismo resultado.
 // Las medidas son píxeles de 1/96 de pulgada, como en los formularios.
-import { aNumero, fechaDeHoy, probar, valorDeTexto, type Lectura } from './acciones'
+import { absoluto, cadena, comparar as compararNumeros, dividir, escribir, leerNumero, multiplicar, redondear, restar, signo, sumar, type Num } from './decimal'
+import { aDecimal, fechaDeHoy, probar, valorDeTexto, type Lectura } from './acciones'
 import { mostrar } from './api'
 import type { Caja } from './geometria'
 import { aTitulo, nuevoId, type Condiciones, type Entrada, type Fila, type Grafico, type Operacion, type Relacion, type Tabla, type Tipo, type Valor } from './modelo'
@@ -265,17 +266,6 @@ export function cumpleInforme(k: Condiciones | undefined, f: Fuente, c: Contexto
 }
 
 /** Suma con enteros: miles de importes no acumulan errores de decimales. */
-function sumar(l: string[]): string {
-  const dec = Math.max(0, ...l.map((s) => (s.split('.')[1] ?? '').length))
-  const total = l.reduce((t, s) => {
-    const [e, d = ''] = s.replace('-', '').split('.')
-    const n = BigInt((e || '0') + d.padEnd(dec, '0'))
-    return s.startsWith('-') ? t - n : t + n
-  }, 0n)
-  if (!dec) return String(total)
-  const s = String(total < 0n ? -total : total).padStart(dec + 1, '0')
-  return `${total < 0n ? '-' : ''}${s.slice(0, -dec)}.${s.slice(-dec)}`
-}
 export function calcular(calculo: Calculo, valores: Valor[]): Valor {
   const hay = valores.filter((v) => v !== null && v !== '')
   if (calculo === 'contar') return hay.length
@@ -284,9 +274,9 @@ export function calcular(calculo: Calculo, valores: Valor[]): Valor {
     const signo = calculo === 'minimo' ? 1 : -1
     return hay.reduce((a, b) => (comparar(a, b) * signo <= 0 ? a : b))
   }
-  const llanos = hay.map((v) => (/^-?\d+(\.\d+)?$/.test(String(v)) ? String(v) : null))
-  const suma = llanos.every((s) => s !== null) ? Number(sumar(llanos as string[])) : hay.reduce<number>((t, v) => t + aNumero(v), 0)
-  return calculo === 'sumar' ? suma : suma / hay.length
+  const suma = hay.reduce<Num>((t, v) => sumar(t, aDecimal(v)), 0)
+  const r = calculo === 'sumar' ? suma : dividir(suma, hay.length)
+  return typeof r === 'number' ? r : cadena(r)
 }
 
 const colador = new Intl.Collator(undefined, { numeric: false, sensitivity: 'base' })
@@ -295,9 +285,9 @@ export function comparar(a: Valor, b: Valor): number {
   const va = a === null || a === ''
   const vb = b === null || b === ''
   if (va || vb) return va === vb ? 0 : va ? -1 : 1
-  const na = Number(a)
-  const nb = Number(b)
-  return Number.isFinite(na) && Number.isFinite(nb) ? na - nb : colador.compare(String(a), String(b))
+  const na = numeroDe(a)
+  const nb = numeroDe(b)
+  return na !== null && nb !== null ? compararNumeros(na, nb) : colador.compare(String(a), String(b))
 }
 
 const CORTE = { dia: 10, mes: 7, anio: 4 }
@@ -325,15 +315,17 @@ export function darFormato(v: Valor, clase: Tipo, e: Elemento): string {
     if (Number.isNaN(d.getTime())) return s
     return new Intl.DateTimeFormat(undefined, f === 'hora' ? { timeStyle: 'short' } : { dateStyle: f === 'fecha' ? 'short' : 'long' }).format(d)
   }
-  const n = Number(v)
-  if (typeof v === 'boolean' || !Number.isFinite(n)) return mostrar(v, clase)
+  const n = typeof v === 'boolean' ? null : numeroDe(v)
+  if (n === null) return mostrar(v, clase)
   if (f === 'automatico') return clase === 'entero' && e.decimales === undefined ? String(v) : clase === 'entero' || clase === 'decimal' ? numero(n, e.decimales ?? 0, e.decimales ?? 6) : mostrar(v, clase)
   const dec = f === 'entero' ? 0 : (e.decimales ?? 2)
   if (f === 'porcentaje') return `${numero(n, dec, dec)} %`
   // El signo va delante del símbolo: «-$ 5,00».
-  return f === 'moneda' ? `${n < 0 ? '-' : ''}${e.simbolo ?? '$'} ${numero(Math.abs(n), dec, dec)}` : numero(n, dec, dec)
+  return f === 'moneda' ? `${signo(redondear(n, dec)) < 0 ? '-' : ''}${e.simbolo ?? '$'} ${numero(absoluto(n), dec, dec)}` : numero(n, dec, dec)
 }
-const numero = (n: number, min: number, max: number) => new Intl.NumberFormat(undefined, { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' as never }).format(n)
+const numero = (n: Num, min: number, max: number) => escribir(n, min, Math.max(min, max), 'always')
+/** Un texto de mil cifras no es un importe. */
+const numeroDe = (v: Valor): Num | null => (typeof v === 'boolean' ? Number(v) : String(v).length > 400 ? null : leerNumero(String(v)))
 
 const DE_PAGINA = /\{paginas?\}/
 
@@ -374,9 +366,10 @@ function operar(e: Elemento, leer: (n: string) => Lectura | undefined): Valor {
   try {
     const [va, vb] = [e.a ?? '', e.b ?? ''].map((t) => valorDeTexto(t, leer))
     if (va === null || va === '' || vb === null || vb === '') return null
-    const [a, b] = [aNumero(va), aNumero(vb)]
-    const n = { '+': a + b, '-': a - b, '*': a * b, '/': a / b, '%': (a * b) / 100 }[e.operacion ?? '*']
-    return Number.isFinite(n) ? Number(n.toFixed(6)) : null
+    const [a, b] = [aDecimal(va), aDecimal(vb)]
+    const op = e.operacion ?? '*'
+    const r = op === '+' ? sumar(a, b) : op === '-' ? restar(a, b) : op === '*' ? multiplicar(a, b) : op === '/' ? dividir(a, b) : dividir(multiplicar(a, b), 100)
+    return typeof r === 'number' ? r : cadena(r)
   } catch {
     return null
   }

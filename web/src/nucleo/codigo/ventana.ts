@@ -4,6 +4,7 @@ import { FORMATOS as FORMATOS_ARCHIVO } from '../exportar'
 import { dialogo, notar, OTRO_BOTON } from '../avisos.svelte'
 import { globales, ponerGlobal } from '../globales.svelte'
 import type { Clase, Condicion, Entrada, Fila, Formulario, ModoInforme, Operador, Proyecto, Valor } from '../modelo'
+import { Decimal, leerNumero } from '../decimal'
 import { Fallo } from '../valores'
 import { BaseCodigo, type Enchufe } from './base'
 import { Maquina, type Anfitrion, type Instancia, type Lugar } from './maquina'
@@ -25,7 +26,7 @@ export interface Aplicacion {
 /** Los bloques guardan casi todo como texto: un número o una fecha recuperan aquí su tipo. «0414» sigue siendo un texto. */
 export function deBloque(v: Valor): Dato {
   if (typeof v !== 'string') return v
-  if (/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(v)) return Number(v)
+  if (/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(v)) return leerNumero(v)
   return (/^\d{4}-\d\d-\d\d/.test(v) && leerFecha(v)) || v
 }
 
@@ -33,6 +34,7 @@ export function deBloque(v: Valor): Dato {
 function empaquetar(v: Dato): string | null {
   const ir = (x: Dato): unknown => {
     if (x instanceof Fecha) return { f: x.iso }
+    if (x instanceof Decimal) return { d: String(x) }
     if (x instanceof Lista) return { l: x.datos.map(ir), t: x.tipo }
     return simple(x)
   }
@@ -46,7 +48,8 @@ function empaquetar(v: Dato): string | null {
 function desempaquetar(s: string): Dato {
   const ir = (x: unknown): Dato => {
     if (x !== null && typeof x === 'object') {
-      const o = x as { f?: string; l?: unknown[]; t?: string }
+      const o = x as { f?: string; d?: string; l?: unknown[]; t?: string }
+      if (o.d) return leerNumero(o.d)
       return o.l ? new Lista(o.l.map(ir), o.t) : new Fecha(o.f!)
     }
     return x as Dato

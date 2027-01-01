@@ -1,3 +1,4 @@
+import { escribir, leerNumero } from './decimal'
 import { invoke } from '@tauri-apps/api/core'
 import type { Columna, Fila, Grafico, Tabla, Valor } from './modelo'
 
@@ -98,14 +99,16 @@ export const claveDe = (t: Tabla | undefined): Columna | undefined => {
 
 export const mensajeError = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
-const numero = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 })
 const fecha = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const fechaHora = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function mostrar(v: Valor | undefined, tipo: Columna['tipo'] | undefined): string {
   if (v === null || v === undefined || v === '') return ''
   if (tipo === 'booleano') return v ? 'Sí' : 'No'
-  if (tipo === 'decimal') return Number.isFinite(Number(v)) ? numero.format(Number(v)) : String(v)
+  if (tipo === 'decimal') {
+    const n = leerNumero(String(v))
+    return n === null ? String(v) : escribir(n, 0, 6)
+  }
   if (tipo === 'fecha' || tipo === 'fecha_hora') {
     const s = String(v)
     // Sin hora, el navegador la interpretaría en UTC y podría restar un día.

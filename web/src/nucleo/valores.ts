@@ -1,24 +1,26 @@
 // Números, fechas y comparaciones, iguales en acciones, reglas y fórmulas.
+import { cadena, comparar, Decimal, Fallo, leerNumero, plena, type Num } from './decimal'
 import type { Operador, Valor } from './modelo'
-
-/** Algo no se pudo hacer. El mensaje es para la persona que usa la aplicación. */
-export class Fallo extends Error {}
+export { Fallo }
 
 const NUMERO = /^-?(\d+([.,]\d+)?|[.,]\d+)$/
 /** «1.234,5» y «1234.5» son el mismo número. Vacío es 0. */
-export function aNumero(v: Valor): number {
+export function aDecimal(v: Valor | Decimal): Num {
+  if (v instanceof Decimal) return v
   let s = v === null ? '' : String(v).trim()
   if (!s) return 0
   if (typeof v === 'boolean') return v ? 1 : 0
   if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replaceAll('.', '')
   s = s.replace(',', '.')
-  const n = Number(s)
-  if (!Number.isFinite(n)) throw new Fallo(`«${v}» no es un número.`)
+  const n = leerNumero(s)
+  if (n === null) throw new Fallo(`«${v}» no es un número.`)
   return n
 }
-export const esSi = (v: Valor) => v === true || ['true', 'sí', 'si', '1'].includes(String(v ?? '').trim().toLowerCase())
-/** Evita que 0,1 + 0,2 deje decimales sobrantes. */
-export const redondo = (n: number) => String(Number(n.toFixed(8)))
+/** Para contar o medir. Los importes se calculan con `aDecimal`, que no pierde cifras. */
+export const aNumero = (v: Valor | Decimal): number => Number(aDecimal(v))
+export const esSi = (v: Valor | Decimal) => v === true || ['true', 'sí', 'si', '1'].includes(String(v ?? '').trim().toLowerCase())
+/** Un resultado, como lo guardan los bloques. */
+export const guardado = (v: Valor | Decimal): Valor => (typeof v === 'number' || v instanceof Decimal ? cadena(v) : v)
 
 function aFecha(s: string, hoy: string): string {
   if (['hoy', 'ahora'].includes(s.toLowerCase())) return hoy
@@ -27,9 +29,10 @@ function aFecha(s: string, hoy: string): string {
 }
 
 /** Compara un dato con un valor. «valido» y «no_valido» no llegan aquí: dependen del control. */
-export function probar(op: Operador, dato: Valor, con: Valor, hoy = fechaDeHoy()): boolean {
-  let a = dato === null ? '' : String(dato).trim()
-  let b = con === null ? '' : String(con).trim()
+export function probar(op: Operador, dato: Valor | Decimal, con: Valor | Decimal, hoy = fechaDeHoy()): boolean {
+  const escrito = (v: Valor | Decimal) => (v === null ? '' : typeof v === 'number' || v instanceof Decimal ? plena(v) : String(v).trim())
+  let a = escrito(dato)
+  let b = escrito(con)
   switch (op) {
     case 'vacio': return !a
     case 'no_vacio': return !!a
@@ -50,7 +53,7 @@ export function probar(op: Operador, dato: Valor, con: Valor, hoy = fechaDeHoy()
   let orden: number
   // «0414» y «414» son códigos distintos, aunque como números sean iguales.
   const codigo = (s: string) => /^-?0\d/.test(s)
-  if (NUMERO.test(a) && NUMERO.test(b) && !(op === 'igual' && (codigo(a) || codigo(b)))) orden = aNumero(a) - aNumero(b)
+  if (a.length < 400 && b.length < 400 && NUMERO.test(a) && NUMERO.test(b) && !(op === 'igual' && (codigo(a) || codigo(b)))) orden = comparar(aDecimal(a), aDecimal(b))
   else orden = a.localeCompare(b, undefined, { sensitivity: 'accent' })
   if (op === 'igual') return orden === 0
   // Un dato vacío no es mayor ni menor que otro.

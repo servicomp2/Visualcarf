@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { comparar, Decimal, fijo, leerNumero } from '../nucleo/decimal'
   import { invoke } from '@tauri-apps/api/core'
   import { onMount, tick, untrack } from 'svelte'
   import { claveDe, datos, Lote, mensajeError, mostrar, type Datos, type Filtro } from '../nucleo/api'
@@ -334,7 +335,8 @@
       } catch (e) {
         if (!(e instanceof Fallo)) throw e
       }
-      if (v !== null && c.decimales !== undefined && Number.isFinite(Number(v))) v = Number(v).toFixed(c.decimales)
+      const calculado = v === null || v === '' || typeof v === 'boolean' ? null : leerNumero(String(v))
+      if (calculado !== null && c.decimales !== undefined) v = fijo(calculado, c.decimales)
       untrack(() => {
         if (!CATALOGO[c.tipo].dato) {
           const texto = mostrar(v, typeof v === 'string' && /^-?\d+\.\d+$/.test(v) ? 'decimal' : typeof v === 'boolean' ? 'booleano' : undefined)
@@ -342,7 +344,7 @@
           return
         }
         const hay = valorDe(c)
-        const iguales = String(hay ?? '') === String(v ?? '') || (hay !== null && v !== null && hay !== '' && v !== '' && Number(hay) === Number(v))
+        const iguales = String(hay ?? '') === String(v ?? '') || (hay !== null && v !== null && hay !== '' && v !== '' && mismoNumero(hay, v))
         if (iguales) return
         if (c.campo) valores[c.campo] = v
         else locales[c.id] = v
@@ -525,10 +527,14 @@
     },
   }
 
+  function mismoNumero(a: Valor, b: Valor) {
+    const [x, y] = [leerNumero(String(a)), leerNumero(String(b))]
+    return x !== null && y !== null && comparar(x, y) === 0
+  }
   /** Un dato del código, para un bloque. */
   function deCodigo(d: DatoCodigo): Lectura {
     const v = simple(d)
-    return lectura(v, typeof v === 'boolean' ? 'booleano' : typeof v === 'number' && !Number.isInteger(v) ? 'decimal' : typeof v === 'string' && leerFecha(v) && /^\d{4}-/.test(v) ? (v.length > 10 ? 'fecha_hora' : 'fecha') : undefined)
+    return lectura(v, typeof v === 'boolean' ? 'booleano' : d instanceof Decimal || (typeof v === 'number' && !Number.isInteger(v)) ? 'decimal' : typeof v === 'string' && leerFecha(v) && /^\d{4}-/.test(v) ? (v.length > 10 ? 'fecha_hora' : 'fecha') : undefined)
   }
   /** Lo que el código puede hacer con este formulario. */
   const puente: Puente = {

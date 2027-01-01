@@ -1,9 +1,10 @@
 // El formulario y sus controles, vistos desde el código.
+import { cadena } from '../decimal'
 import { Fallo } from '../valores'
 import { CATALOGO, type Aspecto, type Columna, type Control, type Fila, type Formulario, type Procedimiento, type Tabla, type TipoControl, type Valor } from '../modelo'
 import { aCampo, deBase, Registro, type BaseCodigo } from './base'
 import { Objeto, type Ahora, type Miembro, type Miembros } from './objetos'
-import { Coleccion, Fecha, Lista, logico, numero, texto, type Dato } from './valores'
+import { Coleccion, esNumero, Fecha, Lista, logico, numero, texto, type Dato } from './valores'
 
 /** Lo que el formulario abierto deja hacer. */
 export interface Puente {
@@ -245,7 +246,7 @@ export class OtroFormulario extends Objeto {
   }
   get nombre() { return this.f.nombre }
   dar(n: string, v: Dato) {
-    this.datos[n] = v === null ? '' : v instanceof Fecha ? v.iso : typeof v === 'boolean' ? String(v) : typeof v === 'number' ? String(v) : texto(v)
+    this.datos[n] = v === null ? '' : v instanceof Fecha ? v.iso : typeof v === 'boolean' ? String(v) : esNumero(v) ? cadena(v) : texto(v)
   }
   protected miembros(): Miembros<this> { return OTRO as Miembros<this> }
   protected otro(n: string): never {

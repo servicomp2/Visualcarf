@@ -1,14 +1,17 @@
 // Comprueba el código y lo traduce a órdenes simples, que son las que lleva la aplicación. Solo hace falta en VisualCarf.
 import { analizar, type Arbol, type Declarada, type Expresion, type Orden, type Rutina } from './sintaxis'
 import { Alto, type ErrorCodigo, type Sitio } from './lexico'
-import { CONSTANTES, FUNCIONES, leerFecha, tipoBasico } from './valores'
+import { Decimal, negar, type Num } from '../decimal'
+import { CONSTANTES, esNumero, FUNCIONES, leerFecha, tipoBasico } from './valores'
 
 export type Instruccion = [string, ...(string | number | boolean | null)[]]
+/** Un número de más de 15 cifras no cabe en un JSON corriente: va como texto. */
+const enPrograma = (v: string | Num | boolean | null) => (v instanceof Decimal ? { valor: String(v), largo: true } : { valor: v })
 export interface RutinaHecha {
   nombre: string
   clase: Rutina['clase']
   /** Tipo de cada dato que recibe y, si puede faltar, lo que vale entonces. */
-  parametros: { tipo: string; opcional?: boolean; valor?: string | number | boolean | null }[]
+  parametros: { tipo: string; opcional?: boolean; valor?: string | number | boolean | null; largo?: boolean }[]
   /** Tipo de cada variable, empezando por los parámetros. */
   locales: string[]
   /** Variable con el resultado, si es una función. */
@@ -66,7 +69,7 @@ interface Variable {
   tipo: string
   i: number
   lista: boolean
-  constante?: string | number | boolean | null
+  constante?: string | Num | boolean | null
 }
 interface Ficha {
   u: Unidad
@@ -185,6 +188,7 @@ class Traductor {
     this.hecha.codigo.push(i)
     return this.hecha.codigo.length - 1
   }
+  private constante(v: string | Num | boolean | null) { v instanceof Decimal ? this.pon('kd', String(v)) : this.pon('k', v) }
   private get ip() { return this.hecha.codigo.length }
   private hasta(ip: number, lugar = 1) { this.hecha.codigo[ip][lugar] = this.ip }
   private nueva(nombre: string, clase: Rutina['clase']) {
@@ -210,11 +214,11 @@ class Traductor {
     }
   }
   /** Valor de una constante: se calcula al traducir. */
-  private fijo(e: Expresion): string | number | boolean | null {
+  private fijo(e: Expresion): string | Num | boolean | null {
     if (e.t === 'valor') return e.v
     if (e.t === 'menos') {
       const v = this.fijo(e.a)
-      if (typeof v === 'number') return -v
+      if (esNumero(v)) return negar(v)
     }
     if (e.t === 'nombre') {
       const v = this.locales.get(bajo(e.n)) ?? this.f.variables.get(bajo(e.n))
@@ -268,7 +272,7 @@ class Traductor {
         tipo = this.x.tipoDe(p.tipo, p)
       } finally {
         this.local(p.nombre, tipo, !!p.medidas)
-        this.hecha.parametros.push({ tipo: p.medidas ? 'variant' : tipo, ...(p.opcional && { opcional: true, ...(p.valor && { valor: this.fijo(p.valor) }) }) })
+        this.hecha.parametros.push({ tipo: p.medidas ? 'variant' : tipo, ...(p.opcional && { opcional: true, ...(p.valor && { ...enPrograma(this.fijo(p.valor)) }) }) })
       }
     })
     if (r.clase === 'function' || r.clase === 'get') this.intentar(() => {
@@ -813,7 +817,7 @@ class Traductor {
     this.pon('en')
   }
   private leer(v: Variable, op: string, k?: number) {
-    if (v.i < 0) this.pon('k', v.constante ?? null)
+    if (v.i < 0) this.constante(v.constante ?? null)
     else if (k === undefined) this.pon(op, v.i)
     else this.pon(op, k, v.i)
   }
@@ -821,7 +825,7 @@ class Traductor {
   /** `entero`: se admite un objeto, no solo un dato. */
   private expresion(e: Expresion, entero = false): void {
     switch (e.t) {
-      case 'valor': return void this.pon('k', e.v)
+      case 'valor': return void this.constante(e.v)
       case 'fecha': {
         const f = leerFecha(e.v)
         if (!f) this.alto(`«#${e.v}#» no es una fecha. Se escribe #31/12/2026# o #2026-12-31#.`, e)
@@ -832,7 +836,7 @@ class Traductor {
         this.expresion(e.a)
         return void this.pon('no')
       case 'menos':
-        if (e.a.t === 'valor' && typeof e.a.v === 'number') return void this.pon('k', -e.a.v)
+        if (e.a.t === 'valor' && esNumero(e.a.v)) return void this.constante(negar(e.a.v))
         this.expresion(e.a)
         return void this.pon('menos')
       case 'op': {

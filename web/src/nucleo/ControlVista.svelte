@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fijo, leerNumero } from './decimal'
   import { invoke } from '@tauri-apps/api/core'
   import { claveDe, datos, mensajeError, mostrar, type Filtro } from './api'
   import Arbol from './Arbol.svelte'
@@ -258,12 +259,12 @@
   <textarea class="campo lleno" value={actual} placeholder={c.ayuda} readonly={c.soloLectura} maxlength={c.largo} {...comun} oninput={leer}></textarea>
 {:else if c.tipo === 'numero'}
   <input class="campo lleno num" type="number" step={c.paso ?? (decimal ? 'any' : 1)} min={c.minimo} max={c.maximo} placeholder={c.ayuda} readonly={c.soloLectura}
-    value={c.decimales !== undefined && numero !== '' && diseno ? Number(numero).toFixed(c.decimales) : numero} {...comun} oninput={leer}
+    value={c.decimales !== undefined && numero !== '' && diseno ? fijo(leerNumero(String(numero)) ?? 0, c.decimales) : numero} {...comun} oninput={leer}
     onchange={(e) => {
       if (c.decimales === undefined || !e.currentTarget.value) return
-      const fijo = Number(e.currentTarget.value).toFixed(c.decimales)
-      e.currentTarget.value = fijo
-      alCambiar?.(fijo)
+      const justo = fijo(leerNumero(e.currentTarget.value) ?? 0, c.decimales)
+      e.currentTarget.value = justo
+      alCambiar?.(justo)
     }} />
 {:else if c.tipo === 'deslizador'}
   <input class="deslizador" type="range" min={minimo} max={maximo} step={c.paso ?? 1} value={actual || minimo} {...comun} oninput={leer} />
