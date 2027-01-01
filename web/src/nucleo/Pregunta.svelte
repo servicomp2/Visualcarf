@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { aNumero } from './acciones'
-  import type { Pregunta } from './avisos.svelte'
+  import { OTRO_BOTON, type Pregunta } from './avisos.svelte'
   import Dialogo from './Dialogo.svelte'
   import Icono from './Icono.svelte'
   import { ICONO_CLASE } from './iconos'
@@ -51,6 +51,7 @@
       {/if}
       <div class="botones">
         {#if p.cancelar}<button type="button" class="btn" onclick={() => p.responder(null)}>{p.cancelar}</button>{/if}
+        {#if p.otro}<button type="button" class="btn" onclick={() => p.responder(OTRO_BOTON)}>{p.otro}</button>{/if}
         <!-- En lo que no se puede deshacer, Intro no debe aceptar sin querer. -->
         <button class={['btn', p.peligro ? 'peligro' : 'principal']} data-foco={e || p.peligro ? undefined : ''}>{p.aceptar}</button>
       </div>

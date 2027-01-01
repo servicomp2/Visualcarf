@@ -10,8 +10,10 @@ export interface Anfitrion {
   poner: (objeto: object, nombre: string, valor: Dato) => void | Promise<void>
   llamar: (objeto: object, nombre: string, datos: Dato[]) => Dato | Promise<Dato>
   recorrer: (objeto: object) => Iterable<Dato> | Promise<Iterable<Dato>>
-  funcion: (nombre: string, datos: Dato[]) => Dato | Promise<Dato>
+  funcion: (nombre: string, datos: Dato[], de: Instancia) => Dato | Promise<Dato>
   crear?: (tipo: string, datos: Dato[]) => object | Promise<object>
+  /** Al preparar un módulo, el valor de cada variable: otra ventana puede haberla cambiado. */
+  compartida?: (nombre: string, valor: Dato) => Dato
   /** Antes de cada orden, al depurar. */
   paso?: (lugar: Lugar, variables: () => Record<string, Dato>) => void | Promise<void>
 }
@@ -78,9 +80,33 @@ export class Maquina {
     return this.p.unidades.findIndex((u) => u.nombre.toLowerCase() === nombre.toLowerCase())
   }
   /** Prepara las variables de un formulario. `null` si no tiene código. */
-  async abrir(nombre: string): Promise<Instancia | null> {
+  async abrir(nombre: string, antes?: (i: Instancia) => void): Promise<Instancia | null> {
     const u = this.unidad(nombre)
-    return u < 0 ? null : this.instancia(u)
+    if (u < 0) return null
+    const i = this.vacia(u)
+    antes?.(i)
+    const inicio = this.p.unidades[u].inicio
+    if (inicio !== undefined) await this.correr(this.marco(inicio, i, []))
+    return i
+  }
+  /** Cuántos datos puede recibir una rutina. */
+  cuantos(de: Instancia, rutina: string): number {
+    const r = this.p.unidades[de.u].rutinas[rutina.toLowerCase()]
+    return r === undefined ? 0 : this.p.rutinas[r].parametros.length
+  }
+  /** Cambia una variable pública. Da `false` si no la hay. */
+  ponerVariable(de: Instancia, nombre: string, v: Dato): boolean {
+    const l = this.p.unidades[de.u].variables
+    const k = l.findIndex((x) => x.publica && x.nombre.toLowerCase() === nombre.toLowerCase())
+    if (k >= 0) de.variables[k] = pasar(l[k].tipo, v)
+    return k >= 0
+  }
+  /** Las variables de los módulos ya en uso: nombre, valor y cómo cambiarla. */
+  *deModulos(): Generator<[string, Dato, (v: Dato) => void]> {
+    for (const [u, i] of this.modulos) {
+      const { nombre, variables } = this.p.unidades[u]
+      for (let k = 0; k < variables.length; k++) yield [`${nombre}.${variables[k].nombre}`, i.variables[k], (v) => void (i.variables[k] = v)]
+    }
   }
   tiene(de: Instancia, rutina: string): boolean {
     return this.p.unidades[de.u].rutinas[rutina.toLowerCase()] !== undefined
@@ -97,12 +123,6 @@ export class Maquina {
     return this.llamar(await this.modulo(u), rutina, datos)
   }
 
-  private async instancia(u: number): Promise<Instancia> {
-    const i = this.vacia(u)
-    const inicio = this.p.unidades[u].inicio
-    if (inicio !== undefined) await this.correr(this.marco(inicio, i, []))
-    return i
-  }
   private vacia(u: number): Instancia {
     const i = new Instancia(u)
     i.variables = this.p.unidades[u].variables.map((v) => inicial(v.tipo))
@@ -114,8 +134,12 @@ export class Maquina {
     const i = this.vacia(u)
     // Se anota antes de prepararlo: dos módulos pueden usarse el uno al otro.
     this.modulos.set(u, i)
-    const inicio = this.p.unidades[u].inicio
-    return inicio === undefined ? i : this.correr(this.marco(inicio, i, [])).then(() => i)
+    const { inicio, nombre, variables } = this.p.unidades[u]
+    const lista = () => {
+      if (this.a.compartida) variables.forEach((v, k) => (i.variables[k] = this.a.compartida!(`${nombre}.${v.nombre}`, i.variables[k])))
+      return i
+    }
+    return inicio === undefined ? lista() : this.correr(this.marco(inicio, i, [])).then(lista)
   }
 
   private marco(k: number, de: Instancia, datos: Dato[]): Marco {
@@ -313,7 +337,7 @@ export class Maquina {
         return
       }
       case 'funcion': pila.push(FUNCIONES[i[1] as string].hacer(sacar(i[2] as number))); return
-      case 'ajena': return deja(this.a.funcion(i[1] as string, sacar(i[2] as number)))
+      case 'ajena': return deja(this.a.funcion(i[1] as string, sacar(i[2] as number), m.de))
       case 'objeto': pila.push(this.a.objeto(i[1] as string, m.de)); return
       case 'rutina': return entrar(i[1] as number, m.de, sacar(i[2] as number))
       case 'rutinade': {

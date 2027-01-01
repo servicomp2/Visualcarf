@@ -290,6 +290,7 @@ function acciones(p: Proyecto, f: Formulario, tablas: Tabla[], plan: AccionPlan[
         return { tipo: a.tipo, tabla: t.nombre, filtro: condiciones(a, (n) => existeCampo(t, n).nombre), acciones: bloque(false)[0] }
       }
       case 'sino': case 'fin': throw new Error(`Hay un «${a.tipo}» sin su bloque.`)
+      case 'codigo': throw new Error('El asistente no usa código: hazlo con acciones.')
       default: return { tipo: a.tipo }
     }
   }

@@ -10,6 +10,8 @@ export interface Pregunta {
   /** Sin él, solo se puede aceptar. */
   cancelar?: string
   peligro?: boolean
+  /** Un tercer botón, entre los otros dos. Al pulsarlo se responde `OTRO_BOTON`. */
+  otro?: string
   /** Pide un dato en lugar de solo una respuesta. */
   entrada?: { tipo: Entrada; opciones: string[]; inicial: string; obligatorio: boolean }
   /** Lo escrito, o `null` si se cancela. */
@@ -21,6 +23,8 @@ interface Nota {
   texto: string
   tipo: TipoNota
 }
+
+export const OTRO_BOTON = '\u0001otro'
 
 /** Las preguntas esperan su turno: se ve la primera. */
 export const avisos = $state<{ preguntas: Pregunta[]; notas: Nota[] }>({ preguntas: [], notas: [] })

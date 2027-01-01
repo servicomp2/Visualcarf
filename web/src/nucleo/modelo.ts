@@ -2,6 +2,7 @@
 
 import type { FormatoArchivo } from './exportar'
 import medidas from './medidas.json'
+import type { Programa } from './codigo/traducir'
 import type { Informe } from './reporte'
 
 export type Tipo = 'texto' | 'texto_largo' | 'entero' | 'decimal' | 'booleano' | 'fecha' | 'fecha_hora' | 'otro'
@@ -168,6 +169,8 @@ type AccionBase =
   // Procedimientos
   | { tipo: 'llamar'; procedimiento: string; datos: Asignacion[]; control: Dato }
   | { tipo: 'devolver'; valor: string }
+  /** Una función pública de un módulo escrito en código. `datos` va en su orden. */
+  | { tipo: 'codigo'; modulo: string; rutina: string; datos: Asignacion[]; control: Dato }
   // Administración
   | { tipo: 'respaldar' }
   | { tipo: 'restaurar' }
@@ -440,6 +443,8 @@ export interface Formulario {
   alCerrarse?: Accion[]
   /** Fallos que ninguna acción «Intentar» haya atendido. */
   alError?: Accion[]
+  /** Lo que se ha escrito en lugar de usar bloques, o además de ellos. */
+  codigo?: string
 }
 
 export const ventanaDe = (f: Formulario): Ventana => ({ ...VENTANA, ...f.ventana })
@@ -450,6 +455,13 @@ export interface Procedimiento {
   /** Datos que recibe; dentro se citan por su nombre. */
   parametros: string[]
   acciones: Accion[]
+}
+/** Código que se usa desde cualquier sitio. Un módulo es único; de una clase se crean objetos. */
+export interface Modulo {
+  id: string
+  nombre: string
+  clase: 'modulo' | 'clase'
+  codigo: string
 }
 /** Variable de toda la aplicación, la misma en todas sus ventanas. */
 export interface Variable {
@@ -490,6 +502,9 @@ export interface Proyecto {
   formularios: Formulario[]
   informes?: Informe[]
   procedimientos?: Procedimiento[]
+  modulos?: Modulo[]
+  /** El código ya traducido. Solo lo lleva la aplicación, en lugar de lo escrito. */
+  programa?: Programa
   variables?: Variable[]
   plantillas?: Plantilla[]
   /** Con roles, la aplicación pide usuario y contraseña. */

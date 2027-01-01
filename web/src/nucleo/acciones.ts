@@ -207,6 +207,8 @@ export interface Entorno {
   valor(dato: Dato, ambito: Ambito): Valor
   motivo(control: string): string | null
   poner(dato: Dato, valor: Lectura): void
+  /** Una función de un módulo escrito en código. */
+  codigo(modulo: string, rutina: string, datos: Valor[], ambito: Ambito): Promise<Lectura>
   filas(tabla: string, condiciones: Condicion[], alguna: boolean, ambito: Ambito, limite?: number): Promise<Fila[]>
   preguntar(p: { titulo?: string; texto: string; clase?: Clase; si: string; no: string }): Promise<boolean>
   pedir(p: { titulo?: string; texto: string; entrada: Entrada; opciones: string[]; inicial: string; obligatorio: boolean }): Promise<string | null>
@@ -408,6 +410,11 @@ async function una(a: Accion, e: Entorno, ambito: Ambito): Promise<void> {
       return
     }
     case 'devolver': throw new Corte('devolver', lectura(a.valor))
+    case 'codigo': {
+      const r = await e.codigo(a.modulo, a.rutina, a.datos.map((d) => lectura(d.valor).valor), ambito)
+      if (a.control) e.poner(a.control, r)
+      return
+    }
     case 'abrir':
       return e.hacer({ ...a, clave: a.clave ? String(valorDeTexto(a.clave, leer) ?? '') : undefined, datos: a.datos?.map((d) => ({ nombre: d.nombre, valor: String(valorDeTexto(d.valor, leer) ?? '') })) }, ambito)
     default: return e.hacer(a, ambito)

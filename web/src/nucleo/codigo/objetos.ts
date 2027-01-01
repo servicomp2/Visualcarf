@@ -17,8 +17,9 @@ export type Miembros<T> = Record<string, Miembro<T>>
 export abstract class Objeto {
   /** Cómo se nombra en los mensajes. */
   abstract readonly nombre: string
-  protected abstract miembros(): Miembros<this>
-  private buscar(n: string): [string, Miembro<this>] | undefined {
+  // Con `any`, los objetos de distinta clase se pueden guardar juntos como `Objeto`.
+  protected abstract miembros(): Miembros<any>
+  private buscar(n: string): [string, Miembro<any>] | undefined {
     const k = n.toLowerCase()
     return Object.entries(this.miembros()).find(([m]) => m.toLowerCase() === k)
   }
