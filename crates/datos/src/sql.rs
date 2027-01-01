@@ -77,7 +77,7 @@ pub fn predeterminado(motor: Motor, c: &Columna) -> Resultado<Option<String>> {
         Some(Predeterminado::Expresion { sql }) => format!("({sql})"),
         Some(Predeterminado::Valor { valor }) => {
             if c.tipo == Tipo::TextoLargo && motor == Motor::Mariadb {
-                format!("({})", valor_literal(motor, c, &Value::String(valor.clone()))?)
+                format!("({})", valor_literal(motor, c, &para_guardar(motor, c, &Value::String(valor.clone()))?)?)
             } else {
                 valor_literal(motor, c, &Value::String(valor.clone()))?
             }
@@ -199,8 +199,7 @@ pub fn tipo_sql(motor: Motor, tipo: Tipo) -> Resultado<&'static str> {
 
 pub fn definicion(motor: Motor, c: &Columna, existentes: &[Tabla], propia: &Tabla, creando: bool) -> Resultado<String> {
     validar_nombre(&c.nombre)?;
-    // Un tipo propio del motor solo se puede repetir en ese mismo motor.
-    let tipo = if c.tipo == Tipo::Otro && !c.nativo.is_empty() { c.nativo.as_str() } else { tipo_sql(motor, c.tipo)? };
+    let tipo = tipo_de(motor, c)?;
     let mut s = format!("{} {tipo}", id(&c.nombre));
     if c.automatica {
         if !(c.clave && c.tipo == Tipo::Entero) {
@@ -284,9 +283,11 @@ impl Armador {
     }
 
     fn poner(&mut self, c: &Columna, valor: &Value) -> Resultado<String> {
+        // Al comparar, 1,005 no es 1,01 aunque el campo tenga dos decimales. Lo que se guarda ya llega redondeado.
+        let nativo = if c.tipo == Tipo::Decimal { "NUMERIC" } else { c.nativo.as_str() };
         if self.literales {
             let v = valor_literal(self.motor, c, valor)?;
-            return Ok(if self.motor == Motor::Postgres { format!("CAST({v} AS {})", c.nativo) } else { v });
+            return Ok(if self.motor == Motor::Postgres { format!("CAST({v} AS {nativo})") } else { v });
         }
         let p = convertir(self.motor, c, valor)?;
         self.parametros.push(p);
@@ -294,7 +295,7 @@ impl Armador {
         Ok(match self.motor {
             Motor::Sqlite => format!("?{n}"),
             // Todo viaja como texto y PostgreSQL lo convierte al tipo real del campo.
-            Motor::Postgres => format!("CAST(${n}::text AS {})", c.nativo),
+            Motor::Postgres => format!("CAST(${n}::text AS {nativo})"),
             Motor::Mariadb => "?".into(),
         })
     }
@@ -317,26 +318,41 @@ impl Armador {
     }
 }
 
-/// SQLite guarda los decimales en binario: hasta 15 cifras se recuperan exactas. Los decimales que sobran se redondean
-/// como a mano si quedan al menos cuatro, como en los servidores. Con menos no se guarda: se perderían céntimos.
-fn quince_cifras(numero: &str) -> Option<String> {
+/// Cuántas cifras y cuántos decimales admite un campo: «numeric(12,2)» son 12 y 2.
+pub fn medida(nativo: &str) -> Option<(usize, usize)> {
+    let n = nativo.trim().to_lowercase();
+    let dentro = n.strip_prefix("numeric").or_else(|| n.strip_prefix("decimal"))?.trim_start().strip_prefix('(')?.split(')').next()?;
+    let (cifras, decimales) = dentro.split_once(',').unwrap_or((dentro, "0"));
+    let (c, d) = (cifras.trim().parse().ok()?, decimales.trim().parse().ok()?);
+    // Lo que admiten a la vez PostgreSQL y MariaDB.
+    (c >= 1 && c <= 65 && d <= c && d <= 30).then_some((c, d))
+}
+
+/// La de todos los decimales hasta la 0.0.5, también en SQLite, que no la aplicaba: allí se respetan los decimales de más.
+pub const MEDIDA: (usize, usize) = (18, 4);
+
+/// El tipo con el que se crea un campo.
+pub fn tipo_de(motor: Motor, c: &Columna) -> Resultado<String> {
+    Ok(match c.tipo {
+        // Un tipo propio del motor solo se puede repetir en ese mismo motor.
+        Tipo::Otro if !c.nativo.is_empty() => c.nativo.clone(),
+        Tipo::Decimal if let Some((n, d)) = medida(&c.nativo) => format!("NUMERIC({n},{d})"),
+        t => tipo_sql(motor, t)?.into(),
+    })
+}
+
+/// Signo, parte entera y decimales de un número escrito sin exponente, sin ceros de más.
+fn partes(numero: &str) -> Option<(&'static str, &str, &str)> {
     let (signo, n) = numero.strip_prefix('-').map_or(("", numero.strip_prefix('+').unwrap_or(numero)), |n| ("-", n));
-    if n.contains(['e', 'E']) {
-        return Some(numero.into());
-    }
     let (entera, dec) = n.split_once('.').unwrap_or((n, ""));
-    let (entera, dec) = (entera.trim_start_matches('0'), dec.trim_end_matches('0'));
-    // En 0,00012 los ceros de delante no gastan cifras.
-    let ceros = if entera.is_empty() { dec.len() - dec.trim_start_matches('0').len() } else { 0 };
-    if entera.len() + dec.len() - ceros <= 15 {
-        return Some(numero.into());
-    }
-    let caben = 15usize.checked_sub(entera.len())? + ceros;
-    if caben < 4 && dec.len() > caben {
-        return None;
-    }
-    let mut cifras: Vec<u8> = format!("0{entera}{}", &dec[..caben.min(dec.len())]).into_bytes();
-    if dec.as_bytes().get(caben).is_some_and(|c| *c >= b'5') {
+    (entera.len() + dec.len() > 0 && entera.bytes().chain(dec.bytes()).all(|b| b.is_ascii_digit())).then(|| (signo, entera.trim_start_matches('0'), dec.trim_end_matches('0')))
+}
+
+/// Deja los decimales que se piden, redondeando como a mano.
+fn redondear(signo: &str, entera: &str, dec: &str, decimales: usize) -> String {
+    let quedan = decimales.min(dec.len());
+    let mut cifras: Vec<u8> = format!("0{entera}{}", &dec[..quedan]).into_bytes();
+    if dec.as_bytes().get(decimales).is_some_and(|c| *c >= b'5') {
         for c in cifras.iter_mut().rev() {
             if *c < b'9' {
                 *c += 1;
@@ -345,9 +361,54 @@ fn quince_cifras(numero: &str) -> Option<String> {
             *c = b'0';
         }
     }
-    let todas = String::from_utf8(cifras).ok()?;
-    let corte = todas.len() - caben.min(dec.len());
-    Some(format!("{signo}{}.{}0", &todas[..corte], &todas[corte..]))
+    let todas: String = cifras.into_iter().map(char::from).collect();
+    let (e, d) = todas.split_at(todas.len() - quedan);
+    let e = e.trim_start_matches('0');
+    let d = d.trim_end_matches('0');
+    let signo = if e.is_empty() && d.is_empty() { "" } else { signo };
+    format!("{signo}{}{}{d}", if e.is_empty() { "0" } else { e }, if d.is_empty() { "" } else { "." })
+}
+
+/// SQLite guarda los decimales en binario: hasta 15 cifras se recuperan exactas. Los decimales que sobran se redondean
+/// si quedan al menos cuatro, como en los servidores. Con menos no se guarda: se perderían céntimos.
+fn quince_cifras(numero: &str) -> Option<String> {
+    let Some((signo, entera, dec)) = partes(numero) else { return Some(numero.into()) };
+    // En 0,00012 los ceros de delante no gastan cifras.
+    let ceros = if entera.is_empty() { dec.len() - dec.trim_start_matches('0').len() } else { 0 };
+    if entera.len() + dec.len() - ceros <= 15 {
+        return Some(numero.into());
+    }
+    let caben = 15usize.checked_sub(entera.len())? + ceros;
+    if caben < 4 && dec.len() > caben { None } else { Some(redondear(signo, entera, dec, caben)) }
+}
+
+/// «1.50» y «1.5» son el mismo número.
+pub fn mismo_numero(a: &Value, b: &Value) -> bool {
+    let (Some(a), Some(b)) = (a.as_str(), b.as_str()) else { return a == b };
+    match (partes(a.trim()), partes(b.trim())) {
+        (Some(x), Some(y)) => x == y || (x.1.is_empty() && x.2.is_empty() && y.1.is_empty() && y.2.is_empty()),
+        _ => a == b,
+    }
+}
+
+/// Un valor que se va a guardar: con los decimales del campo y sin que se pierda nunca la parte alta.
+pub fn para_guardar(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Value> {
+    if c.tipo != Tipo::Decimal {
+        return Ok(valor.clone());
+    }
+    let texto = match valor {
+        Value::String(s) => s.trim().to_string(),
+        Value::Number(n) => n.to_string(),
+        _ => return Ok(valor.clone()),
+    };
+    let (Some((n, d)), Some((signo, entera, dec))) = (medida(&c.nativo), partes(&texto)) else { return Ok(valor.clone()) };
+    let justo = if motor == Motor::Sqlite && (n, d) == MEDIDA { texto.clone() } else { redondear(signo, entera, dec, d) };
+    let enteras = partes(&justo).map_or(0, |p| p.1.len());
+    if enteras > n - d {
+        let con = if d > 0 { format!(" y {d} decimales") } else { String::new() };
+        return Err(Error::Invalido(format!("«{texto}» no cabe en «{}»: admite {} cifras enteras{con}.", c.nombre, n - d)));
+    }
+    Ok(Value::String(justo))
 }
 
 pub fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametro> {
@@ -715,7 +776,7 @@ pub fn insertar(motor: Motor, t: &Tabla, valores: &Fila) -> Resultado<Consulta> 
             continue;
         }
         campos.push(id(nombre));
-        marcas.push(a.poner(c, valor)?);
+        marcas.push(a.poner(c, &para_guardar(motor, c, valor)?)?);
     }
     let cuerpo = if campos.is_empty() {
         if motor == Motor::Mariadb { "() VALUES ()" } else { "DEFAULT VALUES" }.to_string()
@@ -732,7 +793,8 @@ pub fn actualizar(motor: Motor, t: &Tabla, clave: &Value, valores: &Fila) -> Res
     let mut a = Armador::new(motor);
     let mut cambios = vec![];
     for (nombre, valor) in valores {
-        let marca = a.poner(t.columna(nombre)?, valor)?;
+        let c = t.columna(nombre)?;
+        let marca = a.poner(c, &para_guardar(motor, c, valor)?)?;
         cambios.push(format!("{} = {marca}", id(nombre)));
     }
     let c = t.clave()?;
@@ -784,5 +846,21 @@ mod pruebas {
         assert_eq!(da("123456789012.50").as_deref(), Some("123456789012.5"));
         assert_eq!(da("1234567890123.4567"), None);
         assert_eq!(da("1234567890123456"), None);
+    }
+
+    #[test]
+    fn los_campos_tienen_medida() {
+        assert_eq!([medida("numeric(12,2)"), medida("DECIMAL (5)"), medida("decimal(10,2) unsigned"), medida("numeric"), medida("VARCHAR(9)"), medida("numeric(2,3)")], [Some((12, 2)), Some((5, 0)), Some((10, 2)), None, None, None]);
+        let c = |nativo: &str| Columna { nombre: "total".into(), tipo: Tipo::Decimal, nativo: nativo.into(), ..Columna::default() };
+        let da = |m, n: &str, v: &str| para_guardar(m, &c(n), &Value::from(v)).map(|v| v.as_str().unwrap().to_string()).map_err(|e| e.to_string());
+        for m in [Motor::Sqlite, Motor::Postgres, Motor::Mariadb] {
+            assert_eq!(da(m, "numeric(6,2)", "1234.565").unwrap(), "1234.57");
+            assert_eq!(da(m, "numeric(6,2)", "-0.001").unwrap(), "0");
+            assert_eq!(da(m, "numeric(6,2)", "9999.994").unwrap(), "9999.99");
+            assert!(da(m, "numeric(6,2)", "9999.995").unwrap_err().contains("4 cifras enteras y 2 decimales"));
+        }
+        assert_eq!(da(Motor::Postgres, "numeric(18,4)", "0.123456").unwrap(), "0.1235");
+        assert_eq!(da(Motor::Sqlite, "NUMERIC(18,4)", "0.123456").unwrap(), "0.123456");
+        assert_eq!(tipo_de(Motor::Mariadb, &c("numeric(30,8)")).unwrap(), "NUMERIC(30,8)");
     }
 }

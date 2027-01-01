@@ -27,8 +27,8 @@ después de empaquetar y adaptar la lectura, porque la firma se añade al final 
 el esquema y los valores van como parámetros.
 
 **Valores como texto.** Se leen con `CAST(... AS TEXT)` y se convierten según el tipo de columna; los decimales llegan a la
-interfaz como texto para no perder precisión. En SQLite los decimales se guardan como número de coma flotante: para
-importes que exijan exactitud total conviene PostgreSQL. Al ordenar o agrupar hay que poner la tabla delante de la columna;
+interfaz como texto para no perder precisión. En SQLite son exactos hasta 15 cifras;
+para importes mayores hace falta PostgreSQL o MariaDB (ver «Cálculo exacto»). Al ordenar o agrupar hay que poner la tabla delante de la columna;
 si no, PostgreSQL ordena por el texto.
 
 **La contraseña no está en el proyecto ni en el ejecutable.** La pide la aplicación en cada equipo.
@@ -97,7 +97,7 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
   registra en `HKCU\Software\Classes\AppUserModelId`.
 
 ### Datos y lógica avanzada
-- `formula.ts` analiza y calcula las fórmulas; no usa `eval`. Los decimales se calculan sin los errores de coma flotante a la vista.
+- `formula.ts` analiza y calcula las fórmulas; no usa `eval`.
 - **Transacciones.** El puente abre una y devuelve su número (`lote`); las órdenes que lo llevan van por esa conexión. Si la
   interfaz se cierra a medias, se deshace. `Lote.alDeshacer` devuelve también la pantalla a como estaba.
 - **Líneas de detalle** (`detalle.svelte.ts`): las filas viven en memoria hasta guardar y van en la transacción de su registro.
@@ -127,6 +127,21 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
 - **SQL.** El editor separa las órdenes y las clasifica en lectura, cambio y peligro; las dos últimas piden confirmación. Lo que
   no se reconoce cuenta como cambio. Una exportación para MariaDB empieza activando `ANSI_QUOTES`.
 - Nada de esto pesa en las aplicaciones: la lectura de archivos y estas órdenes solo están en el IDE.
+
+### Cálculo exacto
+`nucleo/decimal.ts` opera con cifras decimales (`BigInt` y una escala), no en coma flotante. Lo usan las fórmulas, las acciones, el código,
+los informes y los controles. **Un importe no se suma nunca con `+` ni se redondea con `toFixed`:** se usan `sumar`, `redondear`, `fijo`…
+
+- Suma, resta, producto y resto son exactos. División, raíz y potencia llevan 50 cifras; al comparar cuentan 40, y así 1 / 3 * 3 es 1.
+  COBOL usa 30 o 31 en los pasos intermedios.
+- Un número de hasta 15 cifras es un `number` corriente, que se escribe igual que se leyó. Los más largos son un `Decimal`.
+- Al pasar a texto se escriben hasta 18 decimales. Un resultado de más de 50 cifras enteras da un error.
+- Medida fija: `Decimal(12, 2)` en el código (`encajar`) y `NUMERIC(12,2)` en los campos (`para_guardar`, en `datos/src/sql.rs`).
+  Primero se redondea y después se mira si cabe. COBOL, sin `ON SIZE ERROR`, cortaría la parte alta sin decir nada; aquí siempre se avisa.
+- SQLite guarda los decimales en binario, con 15 cifras exactas. Un valor que necesite más no se guarda: da un error. Dentro del SQL, los
+  cálculos se redondean a 10 decimales, y `ROUND` se corrige para los medios (1,005). PostgreSQL y MariaDB ya son exactos.
+- La medida (18,4), la de siempre, no recorta decimales en SQLite: las bases de antes de la 0.0.6 podían tener más.
+- `herramientas/contraste_decimal.py` compara miles de operaciones con el módulo `decimal` de Python.
 
 ### Informes
 - `reporte.ts` hace dos pasos sin depender de la interfaz: `desplegar` agrupa y calcula; `paginar` coloca los trazos de cada

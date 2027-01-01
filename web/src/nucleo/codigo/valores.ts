@@ -1,5 +1,5 @@
 // Los datos con los que trabaja el código y las funciones que los calculan. Nada de esto toca la pantalla ni la base.
-import { absoluto, cadena, COMA, comparar as ordenar, Decimal, dividir, escribir, multiplicar, piso, potencia, raiz, redondear, restar, resto, signo, sumar, truncar, type Num } from '../decimal'
+import { absoluto, cadena, COMA, comparar as ordenar, Decimal, dividir, encajar, escribir, MODOS, modoDe, multiplicar, piso, potencia, raiz, redondear, restar, resto, signo, sumar, truncar, type Num } from '../decimal'
 import { aDecimal, esSi, Fallo, fechaDeHoy, probar } from '../valores'
 
 /** Fecha, con hora o sin ella: «2026-01-31» o «2026-01-31 18:30:00». */
@@ -151,15 +151,21 @@ const TIPOS: Record<string, { inicial: () => Dato; pasar: (v: Dato) => Dato }> =
   date: { inicial: () => null, pasar: (v) => (v === null || v === '' ? null : fecha(v)) },
   variant: { inicial: () => null, pasar: (v) => v },
 }
-const IGUALES: Record<string, string> = { '': 'variant', long: 'integer', byte: 'integer', longlong: 'integer', single: 'double', decimal: 'currency', object: 'variant', recordset: 'variant' }
+const IGUALES: Record<string, string> = { '': 'variant', long: 'integer', byte: 'integer', longlong: 'integer', single: 'double', decimal: 'double', object: 'variant', recordset: 'variant' }
 /** El tipo con su nombre corriente, o `null` si no es de los que vienen de serie. */
 export const tipoBasico = (t: string): string | null => {
   const k = t.toLowerCase()
   const r = IGUALES[k] ?? k
-  return TIPOS[r] ? r : null
+  return TIPOS[r] || CON_MEDIDA.test(r) ? r : null
 }
-export const inicial = (t: string): Dato => TIPOS[t]?.inicial() ?? null
-export const pasar = (t: string, v: Dato): Dato => (TIPOS[t] ? TIPOS[t].pasar(v) : v)
+/** `Decimal(12, 2)`: doce cifras, dos de ellas decimales. */
+const CON_MEDIDA = /^decimal\((\d+),(\d+)\)$/
+export const inicial = (t: string): Dato => (CON_MEDIDA.test(t) ? 0 : (TIPOS[t]?.inicial() ?? null))
+export function pasar(t: string, v: Dato): Dato {
+  if (TIPOS[t]) return TIPOS[t].pasar(v)
+  const m = CON_MEDIDA.exec(t)
+  return m ? encajar(decimal(v), +m[1], +m[2]) : v
+}
 
 // ---- Fechas y formatos ----
 
@@ -322,7 +328,7 @@ export const FUNCIONES: Record<string, Funcion> = {
   abs: f('Abs(número)', 'Sin signo.', 1, 1, ([a]) => absoluto(decimal(a))),
   sgn: f('Sgn(número)', '1, 0 o -1, según el signo.', 1, 1, ([a]) => signo(decimal(a))),
   sqr: f('Sqr(número)', 'Raíz cuadrada.', 1, 1, ([a]) => raiz(decimal(a))),
-  round: f('Round(número, decimales)', 'Redondea como a mano: 2,5 es 3.', 1, 2, ([a, b]) => redondear(decimal(a), b === undefined ? 0 : entero(b))),
+  round: f('Round(número, decimales, modo)', `Redondea. El modo puede ser ${Object.entries(MODOS).map(([k, t]) => `"${k}": ${t}`).join('; ')}.`, 1, 3, ([a, b, c]) => redondear(decimal(a), b === undefined ? 0 : entero(b), c === undefined ? 'normal' : modoDe(texto(c)))),
   rnd: f('Rnd()', 'Un número al azar entre 0 y 1.', 0, 1, () => Math.random()),
   min: f('Min(números)', 'El más bajo.', 1, 99, (v) => v.map(decimal).reduce((a, b) => (ordenar(a, b) <= 0 ? a : b))),
   max: f('Max(números)', 'El más alto.', 1, 99, (v) => v.map(decimal).reduce((a, b) => (ordenar(a, b) >= 0 ? a : b))),

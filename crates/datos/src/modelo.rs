@@ -38,6 +38,10 @@ impl From<sqlx::Error> for Error {
         // Quien usa la aplicación lee un mensaje sencillo; el detalle queda para quien la depura.
         if let sqlx::Error::Database(d) = &e {
             eprintln!("Base de datos: {d}");
+            // Así avisa SQLite de un resultado que no cabe: ver `para` en `estandar.rs`.
+            if d.message().contains("malformed JSON") {
+                return Error::Invalido("Un resultado no cabe en el campo donde se guarda. No se ha cambiado nada.".into());
+            }
         }
         Error::Sql(e)
     }

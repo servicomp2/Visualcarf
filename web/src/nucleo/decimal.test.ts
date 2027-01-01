@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { absoluto, cadena, comparar, Decimal, dividir, escribir, fijo, leerNumero, multiplicar, negar, piso, potencia, raiz, redondear, restar, resto, sumar, truncar, type Num } from './decimal'
+import { absoluto, cadena, comparar, Decimal, dividir, encajar, escribir, fijo, leerNumero, modoDe, multiplicar, negar, piso, potencia, raiz, redondear, restar, resto, sumar, truncar, type Modo, type Num } from './decimal'
 
 const n = (s: string) => leerNumero(s)!
 const da = (x: Num) => x.toString()
@@ -30,6 +30,24 @@ describe('cálculo decimal', () => {
     for (const [x, d, r] of casos) expect(redondear(x, d)).toBe(r)
     expect([fijo(1.005, 2), fijo(-0.001, 2), fijo(3, 2), fijo(2.5, 0)]).toEqual(['1.01', '0.00', '3.00', '3'])
     expect([truncar(-2.7), piso(-2.1), piso(2.9), piso(-2)]).toEqual([-2, -3, 2, -2])
+  })
+  it('tiene los modos de redondeo de COBOL', () => {
+    const valores = [2.5, -2.5, 3.5, 2.1, -2.1, 2.9]
+    const con = (m: Modo) => valores.map((v) => redondear(v, 0, m))
+    expect(con('normal')).toEqual([3, -3, 4, 2, -2, 3])
+    expect(con('par')).toEqual([2, -2, 4, 2, -2, 3])
+    expect(con('cortar')).toEqual([2, -2, 3, 2, -2, 2])
+    expect(con('alejar')).toEqual([3, -3, 4, 3, -3, 3])
+    expect(con('arriba')).toEqual([3, -2, 4, 3, -2, 3])
+    expect(con('abajo')).toEqual([2, -3, 3, 2, -3, 2])
+    expect(redondear(2.25, 2, 'exacto')).toBe(2.25)
+    expect(() => redondear(2.255, 2, 'exacto')).toThrow('más decimales')
+    expect(() => modoDe('raro')).toThrow('no es una forma')
+  })
+  it('un dato con medida avisa si no cabe', () => {
+    expect([encajar(99999999.994, 10, 2), encajar(-1.005, 10, 2), encajar(0.999, 3, 3)]).toEqual([99999999.99, -1.01, 0.999])
+    expect(() => encajar(99999999.995, 10, 2)).toThrow('8 cifras enteras y 2 decimales')
+    expect(() => encajar(-10, 1, 0)).toThrow('1 cifra entera')
   })
   it('lo que no termina no se nota al volver', () => {
     const tercio = dividir(1, 3)

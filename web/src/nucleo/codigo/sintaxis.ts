@@ -203,7 +203,13 @@ class Lector {
   tipo(): { tipo: string; nuevo: boolean } {
     if (!this.si('as')) return { tipo: '', nuevo: false }
     const nuevo = this.si('new')
-    return { tipo: this.nombre('un tipo'), nuevo }
+    const tipo = this.nombre('un tipo')
+    if (tipo.toLowerCase() !== 'decimal' || !this.es('(')) return { tipo, nuevo }
+    // Decimal(cifras, decimales), como la cláusula PIC de COBOL.
+    const s = this.sitio
+    const [c, d] = this.argumentos().map((e) => (e.t === 'valor' && typeof e.v === 'number' ? e.v : NaN)).concat(0)
+    if (!Number.isInteger(c) || !Number.isInteger(d) || c < 1 || c > 38 || d > c) this.alto('Escribe cuántas cifras y cuántas son decimales: Decimal(12, 2). Como mucho, 38.', s)
+    return { tipo: `decimal(${c},${d})`, nuevo }
   }
   declarada(): Declarada {
     const s = this.sitio

@@ -12,6 +12,7 @@
   import { ide } from './estado.svelte'
   import EstructuraTabla from './EstructuraTabla.svelte'
   import { columnaVacia, duplicarTabla, eliminarTabla, pedirNombreTabla, TIPOS, vaciarTabla } from './tablas'
+  import MedidaDecimal from './MedidaDecimal.svelte'
   import ValorPorDefecto from './ValorPorDefecto.svelte'
 
   let { tabla }: { tabla: Tabla | null } = $props()
@@ -78,6 +79,7 @@
               <td><input class="campo" aria-label="Nombre del campo {i + 1}" bind:value={c.nombre} /></td>
               <td>
                 <select class="campo" aria-label="Tipo" bind:value={c.tipo} disabled={!!c.referencia} onchange={() => { c.automatica = c.clave && c.tipo === 'entero'; c.predeterminado = null }}>{#each TIPOS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select>
+                {#if c.tipo === 'decimal'}<MedidaDecimal columna={c} etiqueta="Campo {i + 1}" alCambiar={(n) => (c.nativo = n)} />{/if}
               </td>
               <td>
                 <select class="campo" aria-label="Se relaciona con" value={c.referencia ?? ''} disabled={c.clave} onchange={(e) => relacionar(c, e.currentTarget.value)}><option value="">—</option>{#each ide.propias as t (t.nombre)}<option>{t.nombre}</option>{/each}</select>

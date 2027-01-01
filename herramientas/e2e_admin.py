@@ -157,6 +157,16 @@ def usar_datos(n):
     n.cumple("return document.querySelector(\"[aria-label='Tipo de nombre']\").value === 'texto'", "el tipo vuelve a ser el que era")
     cambia(n, "[aria-label='Nombre del campo saldo']", "deuda")
     n.espera("[aria-label='Nombre del campo deuda']")
+    # Cifras del campo: no deja perder ninguna al estrecharlo y redondea lo que se guarda después.
+    marcado = lambda quien, valor: n.cumple(f"return document.querySelector(\"[aria-label='deuda: {quien}']:not(:disabled)\")?.value === '{valor}'", f"deuda: {quien} {valor}")
+    marcado("decimales", 4)
+    cambia(n, "[aria-label='deuda: decimales']", "0")
+    n.espera(".encima p", "sin perder cifras")
+    n.clic(".encima button", "Aceptar")
+    marcado("decimales", 4)
+    cambia(n, "[aria-label='deuda: decimales']", "2")
+    marcado("decimales", 2)
+    queda("PRAGMA table_info(clientes)", ["NUMERIC(16,2)"], lambda sql: [c[2] for c in filas(sql) if c[1] == "deuda"])
     n.captura("a3-estructura")
 
     # Duplicar, cambiar el nombre y vaciar.

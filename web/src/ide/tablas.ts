@@ -11,6 +11,13 @@ export const TIPOS: [Tipo, string][] = [
   ['booleano', 'Sí / No'], ['fecha', 'Fecha'], ['fecha_hora', 'Fecha y hora'],
 ]
 export const nombreTipo = (c: Pick<Columna, 'tipo' | 'nativo'>) => TIPOS.find(([t]) => t === c.tipo)?.[1] ?? c.nativo ?? ''
+/** Cifras de un campo decimal a cada lado de la coma. Si no lo dice, las de siempre: 14 y 4. */
+export function medidaDe(nativo: string | undefined): { enteras: number; decimales: number } {
+  const m = /^(?:numeric|decimal)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)/i.exec(nativo ?? '')
+  const decimales = Number(m?.[2] ?? 0)
+  return m ? { enteras: Number(m[1]) - decimales, decimales } : { enteras: 14, decimales: 4 }
+}
+export const conMedida = (m: { enteras: number; decimales: number }) => `NUMERIC(${m.enteras + m.decimales},${m.decimales})`
 export const ICONO_TIPO: Record<string, string> = { texto: 'solo_texto', texto_largo: 'texto_largo', entero: 'solo_numeros', decimal: 'solo_numeros', booleano: 'casilla', fecha: 'fecha', fecha_hora: 'fecha_hora' }
 export const iconoCampo = (c: Columna) => (c.clave ? 'candado' : c.referencia ? 'enlace' : (ICONO_TIPO[c.tipo] ?? 'texto'))
 export const columnaVacia = (): Columna => ({ nombre: '', tipo: 'texto', obligatoria: false, clave: false, automatica: false, referencia: null })

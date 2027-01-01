@@ -3,7 +3,7 @@
 import { mostrar } from './api'
 import type { Lectura } from './acciones'
 import type { Operador, Valor } from './modelo'
-import { absoluto, comparar, Decimal, dividir, escribir, multiplicar, negar, potencia, raiz, redondear, restar, resto, sumar, truncar, type Num } from './decimal'
+import { absoluto, comparar, Decimal, dividir, escribir, MODOS, modoDe, multiplicar, negar, potencia, raiz, redondear, restar, resto, sumar, truncar, type Num } from './decimal'
 import { aDecimal, aNumero, esSi, Fallo, fechaDeHoy, guardado, probar } from './valores'
 
 /** Durante el cálculo los números conservan todas sus cifras; al terminar se escriben como texto. */
@@ -68,7 +68,7 @@ const FUNCIONES: Record<string, Funcion> = {
   MINIMO: f('MINIMO(números)', 'El más bajo.', 1, 99, (v) => extremo(v, -1)),
   MAXIMO: f('MAXIMO(números)', 'El más alto.', 1, 99, (v) => extremo(v, 1)),
   CONTAR: f('CONTAR(datos)', 'Cuántos no están vacíos.', 1, 99, (v) => conDato(v).length),
-  REDONDEAR: f('REDONDEAR(número; decimales)', 'Redondea. Sin decimales, a entero.', 1, 2, ([a, b]) => redondear(num(a), cuantos(b))),
+  REDONDEAR: f('REDONDEAR(número; decimales; modo)', `Redondea. Sin decimales, a entero. El modo puede ser ${Object.entries(MODOS).map(([k, t]) => `"${k}": ${t}`).join('; ')}.`, 1, 3, ([a, b, c]) => redondear(num(a), cuantos(b), c === undefined ? 'normal' : modoDe(txt(c)))),
   ENTERO: f('ENTERO(número)', 'Quita los decimales.', 1, 1, ([a]) => truncar(num(a))),
   ABSOLUTO: f('ABSOLUTO(número)', 'Sin signo.', 1, 1, ([a]) => absoluto(num(a))),
   RESTO: f('RESTO(número; divisor)', 'Lo que sobra de la división.', 2, 2, ([a, b]) => resto(num(a), num(b))),

@@ -30,6 +30,9 @@ En **Estructura** se cambia cada campo: nombre, tipo, si es obligatorio, si no s
 relación. **Al borrarlo** decide qué pasa al borrar el registro relacionado: impedirlo, borrar también los que dependen
 de él o dejarlos sin relación. Si los datos que ya hay no admiten el cambio, no se hace.
 
+Un número decimal lleva dos casillas: las cifras que admite delante y detrás de la coma. Lo que se guarda se redondea a esos
+decimales. Si la parte entera no cabe, se avisa y no se guarda. Con SQLite el total es de 15 cifras; PostgreSQL y MariaDB llegan a 38.
+
 Más abajo están los índices, que aceleran las búsquedas. En **Más** se cambia el nombre de la tabla, se duplica, se vacía y se elimina.
 
 ### Diagrama
@@ -179,6 +182,14 @@ Las de **Proyecto > Variables de la aplicación** las comparten todas las ventan
 **Fórmulas.** Donde se pide un valor, el botón *fx* abre el editor: `={cantidad} * {precio}`. Hay funciones de números,
 textos, fechas y condiciones, con `;` entre sus datos: `=SI({total} > 100; {total} * 0,9; {total})`. `SUMA({tblLineas.importe})`
 suma una columna de una tabla que se edita. Un control con fórmula en **Calculado** se actualiza solo.
+
+**Precisión.** Los cálculos son decimales y exactos: no aparecen diferencias de céntimos. Una división que no termina, como 1 / 3, se
+calcula con 50 cifras. Con importes, redondea donde toque: `=REDONDEAR({total} * 0,16; 2)`. El tercer dato elige cómo:
+- `"normal"`: la mitad sube, 2,5 es 3. Es lo que se usa si no se dice nada.
+- `"par"`: la mitad va al par más cercano, 2,5 es 2 y 3,5 es 4. Se usa en la banca.
+- `"cortar"`: quita lo que sobra. `"alejar"`: cualquier resto sube la cifra.
+- `"arriba"` y `"abajo"`: hacia el número mayor o el menor.
+- `"exacto"`: no redondea; avisa si sobran decimales.
 
 En los textos, el botón **+** inserta un dato: un control `{txtNombre}`, una variable `{total}`, `{fecha}`, `{hora}` o, dentro
 de «Por cada registro», un campo `{ventas.total}`. Al cambiar el nombre de un control, sus citas se cambian solas. Un reloj

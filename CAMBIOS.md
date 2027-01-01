@@ -1,6 +1,11 @@
 # Cambios
 
 ## Sin publicar
+- Los cálculos son decimales y exactos, como en COBOL: 0,1 + 0,2 es 0,3 y no se pierde ni un céntimo, sumes lo que sumes. Vale para
+  las fórmulas, las acciones, los informes, los gráficos y las consultas, con 50 cifras en los pasos intermedios.
+- Siete formas de redondear en `REDONDEAR`, incluida la de la banca: `REDONDEAR({total}; 2; "par")`.
+- Los campos decimales dicen cuántas cifras y cuántos decimales tienen. Si un valor no cabe, se avisa y no se guarda nada.
+- Corregido: con SQLite, redondear 1,005 a dos decimales en una consulta daba 1,00 en vez de 1,01.
 
 ## 0.0.5 (2027-01-01)
 - Administrador de la base de datos dentro de VisualCarf, para SQLite, PostgreSQL y MariaDB, con menú propio. El explorador

@@ -19,12 +19,34 @@ function diez(k: number): bigint {
 }
 const sinSigno = (n: bigint) => (n < 0n ? -n : n)
 const cifras = (n: bigint) => sinSigno(n).toString().length
-/** División con redondeo como a mano: la mitad se aleja del cero. */
-function partir(a: bigint, b: bigint): bigint {
+/** Los modos de redondeo de COBOL (`ROUNDED MODE`). */
+export const MODOS = {
+  normal: 'como a mano: la mitad sube (2,5 es 3)',
+  par: 'la mitad va al par más cercano (2,5 es 2 y 3,5 es 4), como en la banca',
+  cortar: 'quita lo que sobra',
+  alejar: 'cualquier resto sube la cifra, también en los negativos',
+  arriba: 'hacia el número mayor',
+  abajo: 'hacia el número menor',
+  exacto: 'no redondea: avisa si sobran cifras',
+} as const
+export type Modo = keyof typeof MODOS
+export function modoDe(texto: string): Modo {
+  const k = texto.trim().toLowerCase()
+  if (Object.hasOwn(MODOS, k)) return k as Modo
+  throw new Fallo(`«${texto}» no es una forma de redondear. Usa ${Object.keys(MODOS).map((m) => `"${m}"`).join(', ')}.`)
+}
+/** División entera que redondea una sola vez. */
+function partir(a: bigint, b: bigint, modo: Modo = 'normal'): bigint {
   const negativo = a < 0n !== b < 0n
   const [x, y] = [sinSigno(a), sinSigno(b)]
-  const c = (x * 2n + y) / (y * 2n)
-  return negativo ? -c : c
+  const c = x / y
+  const sobra = x % y
+  if (!sobra) return negativo ? -c : c
+  if (modo === 'exacto') throw new Fallo('El número tiene más decimales de los pedidos.')
+  const mitad = sobra * 2n - y
+  const sube = modo === 'normal' ? mitad >= 0n : modo === 'par' ? mitad > 0n || (!mitad && c % 2n === 1n) : modo === 'alejar' ? true : modo === 'arriba' ? !negativo : modo === 'abajo' ? negativo : false
+  const r = sube ? c + 1n : c
+  return negativo ? -r : r
 }
 
 /** El número `n` entre 10 elevado a `e`. */
@@ -135,18 +157,25 @@ export function comparar(a: Num, b: Num): number {
 }
 export const absoluto = (a: Num): Num => (signo(a) < 0 ? negar(a) : a)
 /** Redondea como a mano: 2,5 es 3 y -2,5 es -3. Con decimales negativos, a decenas, centenas… */
-export function redondear(a: Num, d = 0): Num {
+export function redondear(a: Num, d = 0, modo: Modo = 'normal'): Num {
   const x = abrir(a)
   if (d >= x.e) return a
   const sobran = x.e - d
-  if (sobran > 400) return 0
-  const n = partir(x.n, diez(sobran))
+  if (sobran > 400) throw new Fallo('Son demasiados decimales.')
+  const n = partir(x.n, diez(sobran), modo)
   return d < 0 ? dar(n * diez(-d), 0) : dar(n, d)
 }
 /** Quita los decimales. */
 export const truncar = (a: Num): Num => {
   const x = abrir(a)
   return x.e ? dar(x.n / diez(x.e), 0) : a
+}
+/** Un dato con medida fija, como `PIC S9(8)V99`: se redondea a sus decimales y, si no cabe, avisa. Nunca se pierde la parte alta. */
+export function encajar(a: Num, cifrasTotales: number, decimales: number): Num {
+  const r = redondear(a, decimales)
+  const enteras = cifrasTotales - decimales
+  if (sinSigno(abrir(truncar(r)).n) >= diez(enteras)) throw new Fallo(`${cadena(r).replace('.', COMA)} no cabe: el máximo son ${enteras} ${enteras === 1 ? 'cifra entera' : 'cifras enteras'}${decimales ? ` y ${decimales} decimales` : ''}.`)
+  return r
 }
 /** El entero de abajo: el de -2,5 es -3. */
 export const piso = (a: Num): Num => {

@@ -609,6 +609,27 @@ async fn estandar(b: &Base) {
     hacer("UPDATE compras SET total = total * 1.1 WHERE id = 101", json!([])).await;
     da("SELECT total FROM compras WHERE total = 0.11", json!([]), "0.11").await;
     hacer("DELETE FROM compras WHERE id > 100", json!([])).await;
+    // Un campo con medida redondea a sus decimales y nunca pierde la parte alta.
+    let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
+    crear("Medidas", vec![id, Columna { nativo: "numeric(6,2)".into(), ..col("v", Tipo::Decimal) }]).await;
+    hacer("INSERT INTO medidas (v) VALUES (1.005), (?), (9999.994)", json!(["-2.675"])).await;
+    da("SELECT v FROM medidas ORDER BY id", json!([]), "1.01 -2.68 9999.99").await;
+    for (s, v) in [("UPDATE medidas SET v = v + 0.01 WHERE id = ?", json!([3])), ("INSERT INTO medidas (v) VALUES (?)", json!(["12345"]))] {
+        assert!(b.hacer(s, v.as_array().unwrap()).await.is_err(), "{s}");
+    }
+    assert!(mensaje(b.insertar("Medidas", &fila(json!({ "v": "9999.995" }))).await).contains("4 cifras enteras"));
+    let f = b.insertar("Medidas", &fila(json!({ "v": "0.125" }))).await.unwrap();
+    assert_eq!(numero(&f["v"]), 0.13);
+    da("SELECT COUNT(*) AS n FROM medidas", json!([]), "4").await;
+    let medida = |c: &str| Columna { nativo: c.into(), ..col("v", Tipo::Decimal) };
+    let m = async || vcarf_datos::medida(&b.esquema().await.unwrap().into_iter().find(|t| t.nombre == "Medidas").unwrap().columnas[1].nativo);
+    assert_eq!(m().await, Some((6, 2)));
+    assert!(mensaje(b.cambiar_columna("Medidas", "v", &medida("numeric(6,1)")).await).contains("sin perder cifras"));
+    assert!(mensaje(b.cambiar_columna("Medidas", "v", &medida("numeric(5,2)")).await).contains("sin perder cifras"));
+    b.cambiar_columna("Medidas", "v", &medida("numeric(15,6)")).await.unwrap();
+    assert_eq!(m().await, Some((15, 6)));
+    hacer("UPDATE medidas SET v = 1.1234565 WHERE id = 1", json!([])).await;
+    da("SELECT v FROM medidas ORDER BY id LIMIT 2", json!([]), "1.123457 -2.68").await;
     da("SELECT SUM(total) AS s FROM compras WHERE id > 99", json!([]), "-").await;
     da("SELECT DISTINCT persona FROM compras ORDER BY persona DESC", json!([]), "2 1").await;
     da("SELECT nombre FROM personas WHERE id = 1 UNION SELECT nombre FROM personas WHERE id < 4 UNION ALL SELECT 'z' ORDER BY nombre DESC LIMIT 1", json!([]), "z").await;

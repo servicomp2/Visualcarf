@@ -29,7 +29,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 pub use modelo::*;
-pub use sql::Repetidos;
+pub use sql::{Repetidos, medida};
 
 /// Tablas propias de VisualCarf: las aplicaciones no las ven ni las usan como las demás.
 const RESERVADAS: &str = "vcarf_";

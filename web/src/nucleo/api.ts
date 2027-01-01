@@ -107,7 +107,8 @@ export function mostrar(v: Valor | undefined, tipo: Columna['tipo'] | undefined)
   if (tipo === 'booleano') return v ? 'Sí' : 'No'
   if (tipo === 'decimal') {
     const n = leerNumero(String(v))
-    return n === null ? String(v) : escribir(n, 0, 6)
+    // Los de un campo se ven todos; los que no terminan, como 1/3, con seis.
+    return n === null ? String(v) : escribir(n, 0, /\.\d{11}/.test(String(v)) ? 6 : 10)
   }
   if (tipo === 'fecha' || tipo === 'fecha_hora') {
     const s = String(v)

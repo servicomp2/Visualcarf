@@ -67,6 +67,10 @@
       case 'buscar': return { tipo, tabla, filtro: sin(), entonces: [], sino: [] }
       case 'cuenta': return { tipo, tabla, filtro: sin(), calculo: 'contar', campo: '', control }
       case 'llamar': return { tipo, procedimiento: p.procedimientos?.find((o) => o.id !== ide.procedimiento?.id)?.id ?? '', datos: [], control: '' }
+      case 'codigo': {
+        const m = p.modulos?.find((m) => m.clase === 'modulo')
+        return { tipo, modulo: m?.nombre ?? '', rutina: '', datos: [], control: '' }
+      }
       case 'devolver': return { tipo, valor: '' }
       case 'por_cada': return { tipo, tabla, filtro: sin(), acciones: [] }
       case 'intentar': return { tipo, acciones: [], error: [{ tipo: 'mensaje', texto: '{error}', clase: 'error' }] }

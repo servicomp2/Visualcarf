@@ -106,6 +106,21 @@ Private Sub btnFalla_Click()
     n = n / 0
 End Sub
 
+Private Sub btnExacto_Click()
+    Dim t As Decimal(9, 2), i
+    For i = 1 To 1000
+        t = t + 0.1
+    Next
+    Dim grande As Currency
+    grande = 12345678901234567.8901
+    lblEstado.Caption = (t = 100) & " " & (1 / 3 * 3 = 1) & " " & Format(grande + 0.0001, "0.0000") & " " & DB.Value("SELECT ROUND(1.005, 2) + 0.1 + 0.2")
+    On Error GoTo Largo
+    t = 9999999.995
+    Exit Sub
+Largo:
+    lblEstado.Caption = lblEstado.Caption & ". " & Err.Description
+End Sub
+
 Private Sub btnAbrir_Click()
     frmProducto.Caption = "No"
 End Sub
@@ -182,9 +197,10 @@ def proyecto():
     principal = [
         c("lblEstado", "etiqueta", 10, 10, 420, texto="—"), c("lblFila", "etiqueta", 440, 10, 250, texto="—"), c("lblReloj", "etiqueta", 700, 10, 80, texto="—"),
         c("lstNombres", "lista", 10, 50, opciones=["Sobra"]), c("numPrecio", "numero", 190, 50, inicial="100"), c("txtMayus", "texto", 370, 50),
-        *[boton(n, 10 + 120 * (i % 6), 100 + 42 * (i // 6)) for i, n in enumerate(["btnCuenta", "btnIva", "btnFactura", "btnPregunta", "btnTodoNada", "btnOlvido", "btnFalla", "btnQueso", "btnEditar"])],
+        *[boton(n, 10 + 120 * (i % 6), 100 + 42 * (i // 6)) for i, n in enumerate(["btnCuenta", "btnIva", "btnFactura", "btnPregunta", "btnTodoNada", "btnOlvido", "btnFalla", "btnQueso", "btnEditar", "btnExacto"])],
         # Un bloque que usa una función escrita en código, y un control con bloques y código.
-        boton("btnBloque", 370, 142, clic=[{"tipo": "codigo", "modulo": "Impuestos", "rutina": "ConIva", "datos": [{"nombre": "monto", "valor": "{numPrecio}"}, {"nombre": "tasa", "valor": "10"}], "control": "lblEstado"}]),
+        boton("btnFormula", 610, 142, clic=[{"tipo": "poner", "control": "lblEstado", "valor": "={numPrecio} / 3 * 3 + 0.1 + 0.2 + REDONDEAR(2.5; 0; \"par\")"}]),
+        boton("btnBloque", 490, 142, clic=[{"tipo": "codigo", "modulo": "Impuestos", "rutina": "ConIva", "datos": [{"nombre": "monto", "valor": "{numPrecio}"}, {"nombre": "tasa", "valor": "10"}], "control": "lblEstado"}]),
         c("tblProductos", "rejilla", 10, 200, 600, 220, tabla="productos", columnas=[{"campo": "nombre", "titulo": "Nombre"}, {"campo": "precio", "titulo": "Precio"}]),
         c("tmrUno", "temporizador", intervalo=200),
         c("mnuPrincipal", "menu", elementos=[e("m1", "Saludar")]),
@@ -227,6 +243,10 @@ def usar(n):
     n.cumple("return /^116[.,]00 [/] 1$/.test(document.querySelector('[data-nombre=lblEstado]').innerText.trim())", "función de un módulo")
     pulsar("btnBloque")
     texto(n, "lblEstado", "110")
+    pulsar("btnExacto")
+    n.cumple("return /^Sí Sí 12345678901234567[.,]8902 1[.,]31[.] 10000000 no cabe: el máximo son 7 cifras enteras y 2 decimales[.]$/.test(document.querySelector('[data-nombre=lblEstado]').innerText.trim())", "cálculo exacto y aviso si no cabe")
+    pulsar("btnFormula")
+    texto(n, "lblEstado", "102.3")
     pulsar("btnFactura")
     texto(n, "lblEstado", "Total 25. La cantidad tiene que ser positiva.")
     pulsar("btnPregunta")

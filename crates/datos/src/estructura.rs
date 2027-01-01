@@ -89,7 +89,9 @@ impl Base {
     pub async fn cambiar_columna(&self, tabla: &str, nombre: &str, nueva: &Columna) -> Resultado<()> {
         let t = self.solo_tabla(tabla).await?;
         let actual = t.columna(nombre)?.clone();
-        let otro_tipo = actual.tipo != nueva.tipo;
+        // Con más o menos cifras también es otro tipo para la base, aunque siga siendo un decimal.
+        let otra_medida = nueva.tipo == Tipo::Decimal && actual.tipo == Tipo::Decimal && sql::medida(&nueva.nativo).is_some_and(|m| Some(m) != sql::medida(&actual.nativo));
+        let otro_tipo = actual.tipo != nueva.tipo || otra_medida;
         if actual.clave && (otro_tipo || nueva.predeterminado != actual.predeterminado) {
             return Err(Error::Invalido("El campo clave no se puede cambiar: identifica cada registro.".into()));
         }
@@ -103,7 +105,7 @@ impl Base {
             tipo: nueva.tipo,
             obligatoria: nueva.obligatoria,
             predeterminado: nueva.predeterminado.clone(),
-            nativo: if otro_tipo { sql::tipo_sql(self.motor(), nueva.tipo)?.into() } else { actual.nativo.clone() },
+            nativo: if otro_tipo { sql::tipo_de(self.motor(), nueva)? } else { actual.nativo.clone() },
             ..actual.clone()
         };
         if quedaria == actual {
@@ -114,16 +116,16 @@ impl Base {
     }
 
     async fn cambiar_de_verdad(&self, t: &Tabla, actual: &Columna, quedaria: Columna) -> Resultado<()> {
-        let (tabla, nombre, otro_tipo) = (t.nombre.as_str(), actual.nombre.as_str(), actual.tipo != quedaria.tipo);
+        let (tabla, nombre, otro_tipo) = (t.nombre.as_str(), actual.nombre.as_str(), actual.tipo != quedaria.tipo || actual.nativo != quedaria.nativo);
         if quedaria.obligatoria && actual.al_borrar == AlBorrar::Vaciar {
             return Err(Error::Invalido(format!("«{nombre}» se vacía al borrar el registro relacionado: no puede ser obligatorio.")));
         }
         let defecto = sql::predeterminado(self.motor(), &quedaria)?;
         if otro_tipo {
-            self.comprobar_conversion(t, actual, quedaria.tipo).await?;
+            self.comprobar_conversion(t, actual, &quedaria).await?;
         }
         let c = id(nombre);
-        let cambiado = if otro_tipo { conversion(self.motor(), actual.tipo, quedaria.tipo, &c) } else { c.clone() };
+        let cambiado = if otro_tipo { conversion(self.motor(), actual.tipo, &quedaria, &c) } else { c.clone() };
         if quedaria.obligatoria && defecto.is_none() {
             let vacios = self.contar(Consulta::simple(format!("SELECT COUNT(*) FROM {} WHERE {cambiado} IS NULL", id(tabla)))).await?;
             if vacios > 0 {
@@ -219,25 +221,26 @@ impl Base {
     }
 
     /// Cada valor distinto debe poder leerse con el tipo nuevo.
-    async fn comprobar_conversion(&self, t: &Tabla, c: &Columna, a: Tipo) -> Resultado<()> {
+    async fn comprobar_conversion(&self, t: &Tabla, c: &Columna, quedaria: &Columna) -> Resultado<()> {
+        let a = quedaria.tipo;
         if matches!(a, Tipo::TextoLargo) {
             return Ok(());
         }
         let texto = Columna { nombre: "valor".into(), tipo: Tipo::Texto, ..Columna::default() };
         let campo = id(&c.nombre);
         let consulta = format!("SELECT DISTINCT CAST({campo} AS {}) FROM {} WHERE {campo} IS NOT NULL", sql::texto_en(self.motor()), id(&t.nombre));
-        let prueba = Columna { nombre: c.nombre.clone(), tipo: a, ..Columna::default() };
+        let prueba = Columna { nombre: c.nombre.clone(), tipo: a, nativo: quedaria.nativo.clone(), ..Columna::default() };
         let mut malos = vec![];
         for f in self.filas(Consulta::simple(consulta), &[texto]).await? {
             let Some(v) = f.get("valor").and_then(|v| v.as_str()) else { continue };
-            let sirve = if a == Tipo::Texto { v.chars().count() <= 255 } else { sql::convertir(self.motor(), &prueba, &normal(c.tipo, a, v).into()).is_ok() };
+            let sirve = if a == Tipo::Texto { v.chars().count() <= 255 } else { sirve(self.motor(), &prueba, normal(c.tipo, a, v)) };
             if !sirve {
                 malos.push(v.to_string());
             }
         }
         let Some(uno) = malos.first() else { return Ok(()) };
         let muestra: String = uno.chars().take(40).collect();
-        let cuales = if a == Tipo::Texto { "no caben en un texto de 255 letras" } else { "no se pueden convertir" };
+        let cuales = if a == Tipo::Texto { "no caben en un texto de 255 letras" } else if a == Tipo::Decimal && c.tipo == a { "no caben sin perder cifras" } else { "no se pueden convertir" };
         Err(Error::Invalido(format!("Hay {} valores de «{}» que {cuales}. Por ejemplo: «{muestra}». Corrígelos y vuelve a intentarlo.", malos.len(), c.nombre)))
     }
 
@@ -628,8 +631,19 @@ fn normal(de: Tipo, a: Tipo, v: &str) -> String {
     }
 }
 
+/// Se puede convertir sin perder nada: un decimal tiene que caber con todas sus cifras.
+fn sirve(motor: Motor, c: &Columna, v: String) -> bool {
+    let v = serde_json::Value::String(v);
+    if sql::convertir(motor, c, &v).is_err() {
+        return false;
+    }
+    let Ok(justo) = sql::para_guardar(motor, c, &v) else { return false };
+    c.tipo != Tipo::Decimal || sql::mismo_numero(&justo, &v)
+}
+
 /// Expresión que convierte un campo de un tipo a otro. Los valores ya se han comprobado.
-fn conversion(motor: Motor, de: Tipo, a: Tipo, campo: &str) -> String {
+fn conversion(motor: Motor, de: Tipo, quedaria: &Columna, campo: &str) -> String {
+    let (a, nativo) = (quedaria.tipo, &quedaria.nativo);
     let texto = format!("CAST({campo} AS {})", sql::texto_en(motor));
     let lleno = format!("NULLIF(TRIM({texto}), '')");
     let entero = if motor == Motor::Mariadb { "SIGNED" } else { "BIGINT" };
@@ -638,9 +652,9 @@ fn conversion(motor: Motor, de: Tipo, a: Tipo, campo: &str) -> String {
         Tipo::Entero if de == Tipo::Booleano && motor == Motor::Postgres => format!("CAST(CAST({campo} AS INTEGER) AS BIGINT)"),
         Tipo::Entero if motor == Motor::Sqlite => format!("CAST({lleno} AS INTEGER)"),
         Tipo::Entero => format!("CAST(CAST({lleno} AS DECIMAL(38, 10)) AS {entero})"),
-        Tipo::Decimal if de == Tipo::Booleano && motor == Motor::Postgres => format!("CAST(CAST({campo} AS INTEGER) AS NUMERIC(18, 4))"),
+        Tipo::Decimal if de == Tipo::Booleano && motor == Motor::Postgres => format!("CAST(CAST({campo} AS INTEGER) AS {nativo})"),
         Tipo::Decimal if motor == Motor::Sqlite => format!("CAST({lleno} AS REAL)"),
-        Tipo::Decimal => format!("CAST({lleno} AS DECIMAL(18, 4))"),
+        Tipo::Decimal => format!("CAST({lleno} AS {nativo})").replace("NUMERIC", "DECIMAL"),
         Tipo::Booleano => {
             let (si, no) = if motor == Motor::Postgres { ("TRUE", "FALSE") } else { ("1", "0") };
             let numero = if de == Tipo::Decimal { format!("{campo} = 1") } else { format!("LOWER({lleno}) IN ('1', 'true', 't', 'sí', 'si')") };

@@ -5,6 +5,7 @@
   import type { AlBorrar, Columna, Tabla, Tipo } from '../nucleo/modelo'
   import { ide } from './estado.svelte'
   import { cambiarBase, columnaVacia, nombreTipo, renombrarColumna, TIPOS } from './tablas'
+  import MedidaDecimal from './MedidaDecimal.svelte'
   import ValorPorDefecto from './ValorPorDefecto.svelte'
 
   let { tabla }: { tabla: Tabla } = $props()
@@ -78,6 +79,7 @@
                   <select class="campo" aria-label="Tipo de {c.nombre}" disabled={ocupado || !!c.referencia} value={c.tipo} onchange={(e) => cambiarTipo(c, e.currentTarget.value as Tipo)}>
                     {#each TIPOS as [v, t] (v)}<option value={v}>{t}</option>{/each}{#if c.tipo === 'otro'}<option value="otro">{c.nativo}</option>{/if}
                   </select>
+                  {#if c.tipo === 'decimal'}<MedidaDecimal columna={c} etiqueta={c.nombre} activo={!ocupado && !c.referencia} alCambiar={(nativo) => cambiar(c, { nativo })} />{/if}
                 {/if}
               </td>
               <td class="centro"><input type="checkbox" aria-label="{c.nombre}: obligatorio" checked={c.obligatoria || c.clave} disabled={c.clave || ocupado} onchange={(e) => cambiar(c, { obligatoria: e.currentTarget.checked })} /></td>
@@ -90,7 +92,7 @@
           {/each}
           <tr class="otro">
             <td><input class="campo" aria-label="Campo nuevo" placeholder="Campo nuevo" bind:value={nuevo.nombre} required /></td>
-            <td><select class="campo" aria-label="Tipo" bind:value={nuevo.tipo} disabled={!!nuevo.referencia} onchange={() => (nuevo.predeterminado = null)}>{#each TIPOS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></td>
+            <td><select class="campo" aria-label="Tipo" bind:value={nuevo.tipo} disabled={!!nuevo.referencia} onchange={() => (nuevo.predeterminado = null)}>{#each TIPOS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select>{#if nuevo.tipo === 'decimal'}<MedidaDecimal columna={nuevo} etiqueta="Campo nuevo" alCambiar={(n) => (nuevo.nativo = n)} />{/if}</td>
             <td class="centro"><input type="checkbox" aria-label="Obligatorio" bind:checked={nuevo.obligatoria} /></td>
             <td></td>
             <td><ValorPorDefecto columna={nuevo} etiqueta="Valor por defecto" alCambiar={(p) => (nuevo.predeterminado = p)} /></td>

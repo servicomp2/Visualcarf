@@ -248,4 +248,14 @@ describe('código: cálculo exacto', () => {
     expect(await da('F = Round(1.005, 2) & "|" & Round(-2.5) & "|" & CInt(-1.5) & "|" & Int(-1.2) & "|" & Fix(-1.8)')).toBe(`1${coma}01|-3|-2|-2|-1`)
     expect(await da('F = Format(12345678901234567.895, "0.00")')).toBe(`12345678901234567${coma}90`)
   })
+  it('declara cifras y decimales, como PIC', async () => {
+    expect(await da('Dim t As Decimal(7, 2)\nt = 12345.675\nF = t')).toBe(12345.68)
+    expect(await da('Dim t As Decimal(5)\nt = 2.5\nF = t')).toBe(3)
+    expect(await da('Dim t As Decimal(7, 2)\nt = 5\nOn Error Resume Next\nt = 99999.995\nF = t & "|" & (Err.Number <> 0)')).toBe('5|Sí')
+    expect(await da('Dim l(2) As Decimal(4, 1)\nl(0) = 1.25\nF = l(0)')).toBe(1.3)
+    expect(traducir([{ nombre: 'M', clase: 'modulo', codigo: 'Dim a As Decimal(40, 2)' }], contexto).errores[0].mensaje).toContain('Decimal(12, 2)')
+  })
+  it('redondea de las formas de COBOL', async () => {
+    expect(await da('F = Round(2.5, 0, "par") & Round(2.5) & Round(2.9, 0, "cortar") & Round(2.1, 0, "alejar")')).toBe('2323')
+  })
 })

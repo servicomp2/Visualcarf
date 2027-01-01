@@ -773,6 +773,16 @@ impl<'a> Escritor<'a> {
         if !encajan(&Some(c.clone()), &t) {
             return malo(format!("No se puede guardar {} en {}.", describir(&t), describir(&Some(c))));
         }
+        // Los servidores aplican solos la medida del campo; en SQLite hay que hacerlo aquí.
+        if self.motor == Motor::Sqlite
+            && c.tipo == Tipo::Decimal
+            && !matches!(e, Expr::Nulo)
+            && let Some((n, d)) = sql::medida(&c.nativo)
+        {
+            let s = if (n, d) == sql::MEDIDA { s } else { format!("ROUND(({s}) * 1.0000000000000004, {d})") };
+            // `json` con algo que no lo es detiene la orden: no hay otra forma de dar un error dentro de una expresión.
+            return Ok(format!("CASE WHEN ABS({s}) >= 1e{} THEN json('no cabe') ELSE {s} END", (n - d).min(15)));
+        }
         Ok(s)
     }
 
