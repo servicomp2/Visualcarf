@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest'
+import { Detenido, FalloCodigo, Maquina, type Anfitrion } from './maquina'
+import { traducir, type Contexto, type Unidad } from './traducir'
+import { Fecha, texto, type Dato } from './valores'
+
+const contexto: Contexto = {
+  objetos: (u): ReturnType<Contexto['objetos']> => (u.clase === 'formulario' ? { me: { nombre: 'Me' }, txtNombre: { nombre: 'txtNombre', miembros: ['Text', 'SetFocus'] }, lstDatos: { nombre: 'lstDatos', miembros: ['AddItem', 'ListCount'] } } : {}),
+  funciones: { msgbox: { nombre: 'MsgBox', min: 1, max: 3 } },
+}
+function preparar(unidades: Unidad[]) {
+  const { programa, errores } = traducir(unidades, contexto)
+  expect(errores).toEqual([])
+  const dichos: string[] = []
+  const controles: Record<string, Record<string, Dato>> = { txtNombre: { Text: 'Ana' }, lstDatos: {}, Me: { Caption: '' } }
+  const a: Anfitrion = {
+    objeto: (n) => controles[n],
+    leer: (o, n) => (o as Record<string, Dato>)[n] ?? null,
+    poner: (o, n, v) => void ((o as Record<string, Dato>)[n] = v),
+    llamar: async (_, n, d) => {
+      await Promise.resolve()
+      dichos.push(`${n}:${d.map(texto).join('|')}`)
+      return null
+    },
+    recorrer: () => [],
+    funcion: async (_, d) => (dichos.push(texto(d[0])), 6),
+  }
+  // Lo que viaja en la aplicación es texto: tiene que sobrevivir al viaje.
+  return { m: new Maquina(JSON.parse(JSON.stringify(programa)), a), dichos, controles }
+}
+/** Ejecuta el cuerpo de una función y devuelve su resultado. */
+async function da(cuerpo: string, resto = ''): Promise<Dato> {
+  const { m } = preparar([{ nombre: 'M', clase: 'modulo', codigo: `Public Function F()\n${cuerpo}\nEnd Function\n${resto}` }])
+  return m.llamarEn('M', 'F')
+}
+const errores = (codigo: string, clase: Unidad['clase'] = 'formulario') => traducir([{ nombre: 'U', clase, codigo }], contexto).errores.map((e) => `${e.linea}: ${e.mensaje}`)
+const dentro = (cuerpo: string) => errores(`Sub P()\n${cuerpo}\nEnd Sub`)
+
+describe('código: cálculos', () => {
+  it('respeta el orden de los signos', async () => {
+    expect(await da('F = 2 + 3 * 4 ^ 2 - 10 / 4')).toBe(47.5)
+    expect(await da('F = -2 ^ 2')).toBe(-4)
+    // Como en VB6: primero *, después \\ y después Mod.
+    expect(await da('F = 17 \\ 5 * 10 + 17 Mod 5')).toBe(2)
+    expect(await da('F = 0.1 + 0.2')).toBe(0.3)
+    expect(await da('F = "Total: " & 2 + 3')).toBe('Total: 5')
+    expect(await da('F = Not 1 = 2 And 3 > 2')).toBe(true)
+  })
+  it('une textos y suma números', async () => {
+    expect(await da('F = "a" + "b" & 1')).toBe('ab1')
+    expect(await da('F = "2" + 1')).toBe(3)
+    expect(await da('F = "dice ""hola"""')).toBe('dice "hola"')
+  })
+  it('compara como los bloques', async () => {
+    expect(await da('F = "ANA" = "ana"')).toBe(true)
+    expect(await da('F = "10" > "9"')).toBe(true)
+    expect(await da('F = #2026-01-31# < #1/2/2026#')).toBe(true)
+    expect(await da('F = "factura-01" Like "factura-##"')).toBe(true)
+  })
+  it('no calcula la segunda parte si no hace falta', async () => {
+    expect(await da('Dim x\nx = 0\nF = x <> 0 And 10 / x > 1')).toBe(false)
+    expect(await da('F = IIf(True, 1, 1 / 0)')).toBe(1)
+  })
+  it('pasa cada dato al tipo de su variable', async () => {
+    expect(await da('Dim n As Integer\nn = "7"\nF = n + 1')).toBe(8)
+    expect(await da('Dim n As Long\nn = 2.5\nF = n')).toBe(3)
+    expect(await da('Dim d As Date\nd = "31/12/2026"\nF = d')).toEqual(new Fecha('2026-12-31'))
+    await expect(da('Dim n As Integer\nn = "hola"')).rejects.toThrow('«hola» no es un número.')
+  })
+})
+
+describe('código: funciones', () => {
+  it('de texto', async () => {
+    expect(await da('F = Mid("Factura", 2, 3) & Left("abc", 2) & Right("abc", 1) & Len("año")')).toBe('actabc3')
+    expect(await da('F = InStr("Hola mundo", "MUNDO") & Replace("a-b", "-", "+") & UCase(Trim(" ñ "))')).toBe('6a+bÑ')
+    expect(await da('F = Join(Split("a,b,c", ","), ";") & UBound(Split("a,b,c", ","))')).toBe('a;b;c2')
+  })
+  it('de fecha', async () => {
+    expect(await da('F = DateAdd("m", 1, #31/01/2026#)')).toEqual(new Fecha('2026-02-28'))
+    expect(await da('F = DateDiff("d", #2026-02-01#, #2026-03-01#)')).toBe(28)
+    expect(await da('F = Format(#2026-02-05 18:07:00#, "dd/mm/yy hh:nn") & Format(#2026-02-05 18:07:00#, " h:mm AM/PM")')).toBe('05/02/26 18:07 6:07 PM')
+    expect(await da('F = #2026-03-01# - 1')).toEqual(new Fecha('2026-02-28'))
+    expect(await da('F = IsDate("31/02/2026")')).toBe(false)
+  })
+  it('de número', async () => {
+    expect(await da('F = Round(2.5) + Round(1.005, 2)')).toBe(4.01)
+    expect(await da('F = Int(-1.5) & Fix(-1.5) & Val("12 años")')).toBe('-2-112')
+    expect(await da('F = Format(7, "0000") & Format(-3, "0")')).toBe('0007-3')
+    expect(await da('F = Format(0.256, "0%")')).toBe('26%')
+  })
+})
+
+describe('código: órdenes', () => {
+  it('condiciones', async () => {
+    const f = (n: number) => da(`Dim n\nn = ${n}\nIf n < 0 Then\nF = "menos"\nElseIf n = 0 Then\nF = "cero"\nElse\nF = "más"\nEnd If`)
+    expect([await f(-1), await f(0), await f(1)]).toEqual(['menos', 'cero', 'más'])
+    expect(await da('If 1 = 2 Then F = "a": F = "b" Else F = "c"')).toBe('c')
+    expect(await da('F = "x"\nIf 1 = 2 Then F = "a": F = "b"')).toBe('x')
+  })
+  it('elegir entre casos', async () => {
+    const f = (v: string) => da(`Select Case ${v}\nCase 1, 2\nF = "a"\nCase 3 To 5\nF = "b"\nCase "Contado"\nF = "d"\nCase Is > 100\nF = "c"\nCase Else\nF = "e"\nEnd Select`)
+    expect(await Promise.all(['2', '4', '101', '"contado"', '50'].map(f))).toEqual(['a', 'b', 'c', 'd', 'e'])
+  })
+  it('bucles', async () => {
+    expect(await da('Dim i As Integer, s\nFor i = 1 To 10 Step 3\ns = s & i\nNext i\nF = s & "/" & i')).toBe('14710/13')
+    expect(await da('Dim i, s\nFor i = 3 To 1 Step -1\nIf i = 1 Then Exit For\ns = s & i\nNext\nF = s')).toBe('32')
+    expect(await da('Dim n\nDo\nn = n + 1\nLoop Until n >= 5\nDo While n < 8\nn = n + 1\nLoop\nWhile n < 10\nn = n + 1\nWend\nF = n')).toBe(10)
+    expect(await da('Dim a, s\nFor Each a In Array("x", "y")\ns = s & a\nNext\nF = s')).toBe('xy')
+    await expect(da('Dim i\nFor i = 1 To 2 Step 0\nNext')).rejects.toThrow('Step')
+  })
+  it('listas y colecciones', async () => {
+    expect(await da('Dim a(2) As Integer\na(1) = 5\na (2) = 6\nF = a(0) + a(1) + a(2) & "," & UBound(a)')).toBe('11,2')
+    expect(await da('Dim a() As String\nReDim a(1)\na(0) = "x"\nReDim Preserve a(5)\nF = a(0) & UBound(a)')).toBe('x5')
+    await expect(da('Dim a(2)\na(3) = 1')).rejects.toThrow('La lista va de 0 a 2')
+    expect(await da('Dim c As New Collection\nc.Add "uno", "a"\nc.Add "dos"\nc.Remove 1\nF = c.Count & c(1)')).toBe('1dos')
+  })
+  it('funciones propias, con datos opcionales y que se llaman a sí mismas', async () => {
+    const otras = 'Function Fact(n As Integer) As Double\nIf n < 2 Then Return 1\nFact = n * Fact(n - 1)\nEnd Function\nFunction Iva(monto As Currency, Optional tasa As Double = 16)\nIva = monto * tasa / 100\nEnd Function'
+    expect(await da('F = Fact(5) & "," & Iva(100) & "," & Iva(100, 8)', otras)).toBe('120,16,8')
+    await expect(da('F = Sin(1)', 'Function Sin(n)\nSin = Sin(n)\nEnd Function')).rejects.toThrow('se llama a sí misma')
+  })
+  it('sigue una línea en la de abajo y admite comentarios', async () => {
+    expect(await da("Dim a ' un dato\nRem otro\na = 1 + _\n  2\nF = a ' \"fin\"")).toBe(3)
+  })
+})
+
+describe('código: fallos', () => {
+  it('On Error GoTo, con Resume', async () => {
+    expect(await da('On Error GoTo Mal\nDim x\nx = 1 / 0\nF = "no"\nExit Function\nMal:\nF = Err.Description & " " & Err.Line')).toBe('No se puede dividir entre cero. 4')
+    expect(await da('Dim n\nOn Error GoTo Mal\nF = 10 / n\nF = F & "!"\nExit Function\nMal:\nn = 5\nResume')).toBe('2!')
+    expect(await da('On Error Resume Next\nF = "a"\nF = 1 / 0\nF = F & Err.Number')).toBe('a1')
+  })
+  it('Try, Catch y Finally', async () => {
+    expect(await da('Dim s\nTry\ns = "a"\nErr.Raise "ups"\ns = "no"\nCatch\ns = s & Err.Description\nFinally\ns = s & "."\nEnd Try\nF = s')).toBe('aups.')
+    // Finally también se hace al salir antes de tiempo.
+    const { m, dichos } = preparar([{ nombre: 'M', clase: 'modulo', codigo: 'Function F()\nDim i\nFor i = 1 To 3\nTry\nIf i = 2 Then Return i\nFinally\nMsgBox "fin " & i\nEnd Try\nNext\nEnd Function' }])
+    expect(await m.llamarEn('M', 'F')).toBe(2)
+    expect(dichos).toEqual(['fin 1', 'fin 2'])
+  })
+  it('un fallo llega hasta quien lo atiende y dice dónde fue', async () => {
+    expect(await da('Try\nA\nCatch\nF = Err.Line\nEnd Try', 'Sub A()\nB\nEnd Sub\nSub B()\nErr.Raise 7, "", "mal"\nEnd Sub')).toBe(12)
+    const e = await da('F = 1\nF = 1 / 0').catch((x) => x)
+    expect(e).toBeInstanceOf(FalloCodigo)
+    expect(e.lugar).toMatchObject({ unidad: 'M', rutina: 'F', linea: 3 })
+  })
+  it('se puede detener un bucle sin fin', async () => {
+    const { m } = preparar([{ nombre: 'M', clase: 'modulo', codigo: 'Sub F()\nOn Error Resume Next\nDo\nLoop\nEnd Sub' }])
+    setTimeout(() => m.detener(), 20)
+    await expect(m.llamarEn('M', 'F')).rejects.toBeInstanceOf(Detenido)
+  })
+})
+
+describe('código: formularios, módulos y clases', () => {
+  it('usa los controles y los mensajes', async () => {
+    const { m, dichos, controles } = preparar([{ nombre: 'frm', clase: 'formulario', codigo: `
+Private veces As Integer
+Private Sub btnAceptar_Click()
+    veces = veces + 1
+    If MsgBox("¿Seguro?", vbYesNo) = vbYes Then txtNombre.Text = txtNombre.Text & veces
+    With lstDatos
+        .AddItem "a" & veces
+    End With
+    Me.Caption = "Listo"
+End Sub` }])
+    const f = (await m.abrir('frm'))!
+    expect(m.tiene(f, 'BTNACEPTAR_CLICK')).toBe(true)
+    await m.llamar(f, 'btnAceptar_Click')
+    await m.llamar(f, 'btnAceptar_Click')
+    expect(controles.txtNombre.Text).toBe('Ana12')
+    expect(controles.Me.Caption).toBe('Listo')
+    expect(dichos).toEqual(['¿Seguro?', 'AddItem:a1', '¿Seguro?', 'AddItem:a2'])
+  })
+  it('los módulos se comparten y cada objeto tiene sus datos', async () => {
+    const { m } = preparar([
+      { nombre: 'Impuestos', clase: 'modulo', codigo: 'Public Const TASA = 16\nPublic usos As Integer\nPublic Function ConIva(n As Currency) As Currency\nusos = usos + 1\nReturn n * (1 + TASA / 100)\nEnd Function' },
+      { nombre: 'Factura', clase: 'clase', codigo: 'Public cliente As String\nPrivate lineas As New Collection\nSub Class_Initialize(Optional n As String = "nadie")\ncliente = n\nEnd Sub\nPublic Sub Agregar(monto As Currency)\nlineas.Add monto\nEnd Sub\nProperty Get Total() As Currency\nDim x\nFor Each x In lineas\nTotal = Total + x\nNext\nEnd Property\nProperty Let Nota(s As String)\ncliente = cliente & s\nEnd Property' },
+      { nombre: 'P', clase: 'modulo', codigo: 'Function F()\nDim a As New Factura, b As Factura\nSet b = New Factura("Eva")\na.Agregar 10\nb.Agregar 100\nb.Agregar ConIva(100)\nb.Nota = "!"\nF = a.cliente & a.Total & b.cliente & b.Total & "," & Impuestos.usos & (a Is b) & (b Is Nothing)\nEnd Function' },
+    ])
+    expect(await m.llamarEn('P', 'F')).toBe('nadie10Eva!216,1NoNo')
+  })
+})
+
+describe('código: errores al escribir', () => {
+  it('señala la línea y sugiere', () => {
+    expect(dentro('txtNombr.Text = 1')).toEqual(['2: «txtNombr» no existe. ¿Querías decir «txtNombre»?'])
+    expect(dentro('txtNombre.Txt = 1')).toEqual(['2: «txtNombre» no tiene «Txt». ¿Querías decir «Text»?'])
+    expect(dentro('total = 1')).toEqual(['2: «total» no existe. Si es una variable, decláralo antes: Dim total.'])
+    expect(dentro('txtNombre = "a"')).toEqual(['2: «txtNombre» es un objeto. Indica qué parte quieres: txtNombre.Text.'])
+    expect(dentro('Dim x\nx = Left("a")')).toEqual(['3: Faltan datos: es Left(texto, cuántas).'])
+  })
+  it('sigue revisando después de un error', () => {
+    expect(dentro('Dim a As Cosa\na = 1 +\na = (2\nMsgBox a')).toEqual([
+      '2: No existe el tipo «Cosa». Los más usados son String, Integer, Double, Currency, Boolean y Date.',
+      '3: La línea está incompleta.',
+      '4: Falta «)» al final de la línea.',
+    ])
+  })
+  it('avisa de los bloques sin cerrar', () => {
+    expect(dentro('If 1 = 1 Then\nMsgBox "a"')).toEqual(['2: Falta «End If»: aquí se cierra con «End Sub», en la línea 4.'])
+    expect(dentro('For i = 1 To 2')).toContain('2: Falta «Next».')
+    expect(dentro('Next')).toEqual(['2: «Next» no tiene un For abierto.'])
+    expect(dentro('Exit For')).toEqual(['2: «Exit For» tiene que ir dentro de un For.'])
+  })
+  it('explica lo que no existe aquí', () => {
+    expect(errores('Private Declare Function Beep Lib "kernel32" ()')[0]).toContain('no funcionaría en otros sistemas')
+    expect(errores('Sub P(ByRef a)\nEnd Sub')[0]).toContain('ByRef no existe')
+    expect(dentro('Dim s\ns = "abc')).toEqual(['3: Falta la comilla que cierra el texto.'])
+  })
+  it('acepta un código vacío o a medio escribir sin romperse', () => {
+    const entero = 'Sub P()\nDim a(3) As Integer, i\nFor i = 0 To 3\nIf a(i) > 1 Then\na(i) = i\nElse\nMsgBox "x" & a(i), vbYesNo\nEnd If\nNext i\nSelect Case i\nCase 1 To 2: i = 3\nCase Else\nEnd Select\nTry\nWith txtNombre\n.Text = "a"\nEnd With\nCatch\nEnd Try\nEnd Sub'
+    expect(errores(entero)).toEqual([])
+    for (let i = 0; i < entero.length; i++) errores(entero.slice(0, i))
+    for (let i = 0; i < entero.length; i += 3) errores(entero.slice(0, i) + entero.slice(i + 4))
+  })
+})
