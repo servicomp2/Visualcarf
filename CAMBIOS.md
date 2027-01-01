@@ -1,6 +1,8 @@
 # Cambios
 
 ## Sin publicar
+
+## 0.0.5 (2027-01-01)
 - Administrador de la base de datos dentro de VisualCarf, para SQLite, PostgreSQL y MariaDB, con menú propio. El explorador
   enseña los registros, las relaciones y los índices de cada tabla.
 - Registros: ordenar y filtrar por cualquier columna, borrar varios a la vez, y copiar y pegar con Excel.
