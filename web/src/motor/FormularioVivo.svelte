@@ -2,8 +2,13 @@
   import { invoke } from '@tauri-apps/api/core'
   import { onMount, tick, untrack } from 'svelte'
   import { claveDe, datos, Lote, mensajeError, mostrar, type Datos, type Filtro } from '../nucleo/api'
-  import { componer, Corte, ejecutar, Fallo, fechaDeHoy, probar, todosLosElementos, valorDeTexto, type Ambito, type Entorno, type Lectura } from '../nucleo/acciones'
+  import { componer, Corte, ejecutar, Fallo, fechaDeHoy, probar, todosLosElementos, valorDeTexto, type Ambito, type Entorno, type Evento, type Lectura } from '../nucleo/acciones'
   import { avisar, dialogo, notar, preguntar } from '../nucleo/avisos.svelte'
+  import { rutinaDe, unidadesDelFormulario } from '../nucleo/codigo/eventos'
+  import { Detenido, FalloCodigo } from '../nucleo/codigo/maquina'
+  import type { Puente } from '../nucleo/codigo/pantalla'
+  import { leerFecha, simple, type Dato as DatoCodigo } from '../nucleo/codigo/valores'
+  import { deBloque, type Abierta, type CodigoVentana } from '../nucleo/codigo/ventana'
   import BarraHerramientas from '../nucleo/BarraHerramientas.svelte'
   import BarraMenu from '../nucleo/BarraMenu.svelte'
   import ControlVista from '../nucleo/ControlVista.svelte'
@@ -33,6 +38,9 @@
     /** Lee el registro con el que se abre otro formulario. */
     buscarRegistro: (formulario: string, clave: string) => Promise<Fila>
     depurar?: Depurar
+    /** El código del proyecto en marcha. Sin él, solo hay bloques. */
+    codigo?: CodigoVentana
+    alTitular?: (titulo: string) => Promise<void> | void
     alAbrir: (formulario: string, registro: Fila | null, inicio?: Record<string, string>) => void
     /** Usuarios, contraseña y cierre de sesión, que son de toda la aplicación. */
     alAdministrar: (a: 'usuarios' | 'cambiar_clave' | 'cerrar_sesion') => Promise<void> | void
@@ -40,7 +48,7 @@
     alCambiarDatos: () => void
     alEditar?: (hayCambios: boolean) => void
   }
-  let { formulario: f, tablas, registro = null, refresco, dentro = false, inicio, procedimientos = [], permisos = ['ver', 'crear', 'cambiar', 'eliminar'], usuario = null, buscarRegistro, depurar, alAbrir, alAdministrar, alCerrar, alCambiarDatos, alEditar }: Props = $props()
+  let { formulario: f, tablas, registro = null, refresco, dentro = false, inicio, procedimientos = [], permisos = ['ver', 'crear', 'cambiar', 'eliminar'], usuario = null, buscarRegistro, depurar, codigo, alTitular, alAbrir, alAdministrar, alCerrar, alCambiarDatos, alEditar }: Props = $props()
 
   const tabla = $derived(tablas.find((t) => t.nombre === f.tabla))
   const clave = $derived(claveDe(tabla)?.nombre)
@@ -49,7 +57,7 @@
   /** Valor de los controles que no guardan en la tabla. */
   let locales = $state<Record<string, Valor>>(untrack(() => Object.fromEntries(f.controles.filter((c) => CATALOGO[c.tipo].dato && !c.campo).map((c) => [c.id, inicialDe(c)]))))
   /** Lo que las acciones han cambiado de cada control. */
-  let cambios = $state<Record<string, Partial<Pick<Control, 'visible' | 'activo' | 'texto'>>>>({})
+  let cambios = $state<Record<string, Partial<Control>>>({})
   let paginas = $state<Record<string, number>>({})
   /** Lo que le falta al dato de cada control para poder guardarlo. */
   let errores = $state<Record<string, string>>({})
@@ -66,6 +74,10 @@
   let editado = false
   let contextual = $state<{ control: Control; x: number; y: number } | null>(null)
   let contenedor: HTMLElement
+  /** El código de este formulario, desde que está preparado. */
+  let abierta: Abierta | undefined
+  let titulo = untrack(() => f.titulo)
+  const atiende = (evento: Evento, c?: Control, e?: ElementoMenu) => !!codigo && codigo.atiende(abierta, rutinaDe(evento, c, e))
   const ocupados = new Set<string>()
   let abierto = true
   let guardando = false
@@ -116,11 +128,11 @@
     } else locales[c.id] = v
     delete errores[c.id]
     tocados.add(c.id)
-    if (!c.cambio?.length) return
+    if (!c.cambio?.length && !atiende('cambio', c)) return
     // Al escribir no se actúa en cada tecla, sino al hacer una pausa.
     clearTimeout(esperas[c.id])
     const seguido = ['texto', 'texto_largo', 'texto_rico', 'numero', 'deslizador'].includes(c.tipo)
-    esperas[c.id] = setTimeout(() => hacer(c.cambio!, `cambio-${c.id}`), seguido ? 350 : 0)
+    esperas[c.id] = setTimeout(() => evento('cambio', c.cambio, `cambio-${c.id}`, c), seguido ? 350 : 0)
   }
 
   /** Enseña la pestaña en la que está un control. */
@@ -156,6 +168,7 @@
     try {
       exigir(original ? 'cambiar' : 'crear')
       await ejecutar(f.antesGuardar ?? [], entorno, { lote: ambito.lote })
+      if (!(await conCodigo('antesGuardar', [], ambito))) throw new Corte('detener')
       await validar()
       for (const d of enlazados()) d.validar()
       await Lote.hacer(ambito.lote, escribir)
@@ -164,6 +177,7 @@
     }
     if (!callado) notar('Guardado')
     await ejecutar(f.alGuardar ?? [], entorno, { lote: ambito.lote })
+    await conCodigo('alGuardar', [], ambito)
   }
   const enlazados = () => f.controles.filter((c) => c.enlace && detalles[c.id]).map((c) => detalles[c.id])
   const NOMBRE_PERMISO: Record<Permiso, string> = { ver: 'ver esta pantalla', crear: 'crear registros', cambiar: 'cambiar registros', eliminar: 'eliminar registros' }
@@ -185,6 +199,12 @@
       if (!CATALOGO[c.tipo].dato || !c.campo) continue
       const v = valores[c.campo] ?? null
       if (original ? v !== (original[c.campo] ?? null) : v !== null) nuevos[c.campo] = v
+    }
+    // El código también puede cambiar un campo que no está en la pantalla.
+    for (const k of tabla.columnas) {
+      if (k.nombre in nuevos || f.controles.some((c) => c.campo === k.nombre && CATALOGO[c.tipo].dato)) continue
+      const v = valores[k.nombre] ?? null
+      if (v !== (original?.[k.nombre] ?? null)) nuevos[k.nombre] = v
     }
     if (original && clave) {
       if (Object.keys(nuevos).length) original = await datos.actualizar(tabla.nombre, original[clave], nuevos)
@@ -300,7 +320,7 @@
   }
   function elegirFila(c: Control, fila: Fila) {
     elegidas[c.id] = fila
-    hacer(c.elegirFila, `elegir-${c.id}`, c.tabla ? { filas: { [c.tabla]: fila } } : {})
+    evento('elegirFila', c.elegirFila, `elegir-${c.id}`, c, c.tabla ? { filas: { [c.tabla]: fila } } : {})
   }
 
   // Los campos calculados siguen a los datos de los que dependen.
@@ -326,7 +346,7 @@
         if (iguales) return
         if (c.campo) valores[c.campo] = v
         else locales[c.id] = v
-        if (c.cambio?.length) hacer(c.cambio, `cambio-${c.id}`)
+        evento('cambio', c.cambio, `cambio-${c.id}`, c)
       })
     }
   })
@@ -447,6 +467,11 @@
       return typeof v === 'boolean' ? l.visible : String(v)
     },
     procedimiento: (id) => procedimientos.find((p) => p.id === id),
+    async codigo(modulo, rutina, datos, ambito) {
+      if (!codigo || !abierta) throw new Fallo(`No existe «${modulo}.${rutina}».`)
+      const r = await codigo.llamar(abierta, modulo, rutina, datos.map(deBloque), ambito.lote)
+      return deCodigo(r)
+    },
     get antes() {
       if (!depurar) return undefined
       return (a: Accion, ambito: Ambito) => depurar!(a, ambito.llamadas?.at(-1) ?? f.titulo, ambito.llamadas?.length ?? 0, () => aLaVistaDe(ambito), (n) => leer(n, ambito))
@@ -500,26 +525,109 @@
     },
   }
 
+  /** Un dato del código, para un bloque. */
+  function deCodigo(d: DatoCodigo): Lectura {
+    const v = simple(d)
+    return lectura(v, typeof v === 'boolean' ? 'booleano' : typeof v === 'number' && !Number.isInteger(v) ? 'decimal' : typeof v === 'string' && leerFecha(v) && /^\d{4}-/.test(v) ? (v.length > 10 ? 'fecha_hora' : 'fecha') : undefined)
+  }
+  /** Lo que el código puede hacer con este formulario. */
+  const puente: Puente = {
+    get formulario() { return f },
+    tablas: () => tablas,
+    control: (id) => vivo(id)!,
+    cambiar: (id, que) => void (cambios[id] = { ...cambios[id], ...que }),
+    valor: (id) => valorDe(vivo(id)!),
+    poner(id, v) {
+      const c = vivo(id)!
+      // Poner lo mismo no es un cambio: así, un Change que corrige lo escrito no se llama sin fin.
+      if (String(valorDe(c) ?? '') !== String(v ?? '')) cambiar(c, v)
+    },
+    enfocar: (id) => enfocar(vivo(id)!),
+    error(id, motivo) {
+      if (motivo === null) delete errores[id]
+      else if (motivo !== undefined) errores[id] = motivo
+      return errores[id] ?? ''
+    },
+    pagina(id, n) {
+      if (n === undefined) return pagina(id)
+      const c = vivo(id)!
+      if (!Number.isInteger(n) || n < 0 || n >= (c.paginas?.length ?? 1)) throw new Fallo(`«${c.nombre}» no tiene la pestaña ${n}: la primera es la 0.`)
+      return (paginas[id] = n)
+    },
+    elegido: (id) => $state.snapshot(detalles[id] ? (detalles[id].actual?.original ?? null) : (elegidas[id] ?? null)) as Fila | null,
+    filas: (id) => detalles[id]?.filas.map((d) => $state.snapshot(d.valores) as Fila) ?? null,
+    releer: () => void vueltas++,
+    campo: (n) => tabla?.columnas.find((k) => k.nombre.toLowerCase() === n.toLowerCase()),
+    registro: () => valores,
+    ponerCampo(n, v) {
+      const c = vivos.find((c) => c.campo === n && CATALOGO[c.tipo].dato)
+      if (c) return puente.poner(c.id, v)
+      valores[n] = v
+      marcar(true)
+    },
+    estado: () => ({ nuevo: !original, cambios: editado }),
+    titulo(t) {
+      if (t === undefined || t === titulo) return titulo
+      titulo = t
+      return Promise.resolve(alTitular?.(t)).then(() => t)
+    },
+    async procedimiento(p, datos) {
+      const parametros = Object.fromEntries(p.parametros.map((n, i) => [n, deCodigo(datos[i] ?? null)]))
+      return sinCorte(async () => {
+        try {
+          await ejecutar(p.acciones, entorno, { lote: codigo!.base.lote, llamadas: [p.nombre], parametros })
+        } catch (e) {
+          if (e instanceof Corte && e.que === 'devolver') return e.valor.valor
+          throw e
+        }
+        return null
+      })
+    },
+    hacer: (que, callado) => sinCorte(() => entorno.hacer({ tipo: que, callado } as Accion, { lote: codigo!.base.lote })),
+  }
+  /** «Terminar aquí» en un bloque, o una pregunta que se cancela, terminan también el código que lo pidió. */
+  async function sinCorte<T>(hacer: () => Promise<T>): Promise<T> {
+    try {
+      return await hacer()
+    } catch (e) {
+      throw e instanceof Corte ? new Detenido() : e
+    }
+  }
+  /** El código de un evento. Da `false` si es una función que devuelve False. */
+  async function conCodigo(ev: Evento, datos: DatoCodigo[] = [], ambito: Ambito = {}, c?: Control, e?: ElementoMenu): Promise<boolean> {
+    if (!atiende(ev, c, e)) return true
+    return codigo!.evento(abierta!, rutinaDe(ev, c, e), datos, ambito.lote)
+  }
+
   /** Un error que ninguna acción «Intentar» atendió: lo que diga el formulario o, si no dice nada, un aviso. */
   async function atender(e: unknown, ambito: Ambito = {}) {
     const error = mensajeError(e)
-    if (depurar) anotar(error, 'error', f.titulo)
-    if (!f.alError?.length || !abierto) return notar(error, 'error')
+    if (e instanceof FalloCodigo && depurar) anotar(`${e.lugar.unidad}.${e.lugar.rutina}, línea ${e.lugar.linea}: ${error}`, 'error', f.titulo)
+    else if (depurar) anotar(error, 'error', f.titulo)
+    const suyo = atiende('alError')
+    if ((!f.alError?.length && !suyo) || !abierto) return notar(error, 'error')
     try {
-      await ejecutar(f.alError, entorno, { ...ambito, lote: undefined, error })
+      await ejecutar(f.alError ?? [], entorno, { ...ambito, lote: undefined, error })
+      if (suyo) await conCodigo('alError', [error])
     } catch (otro) {
-      if (!(otro instanceof Corte)) notar(mensajeError(otro), 'error')
+      if (!termina(otro)) notar(mensajeError(otro), 'error')
     }
   }
 
+  const termina = (e: unknown) => e instanceof Corte || e instanceof Detenido
+  /** Un evento: primero sus bloques y después su código. */
+  function evento(ev: Evento, acciones: Accion[] | undefined, origen: string, c?: Control, ambito: Ambito = {}, datos: DatoCodigo[] = [], e?: ElementoMenu) {
+    return hacer(acciones, origen, ambito, atiende(ev, c, e) ? () => conCodigo(ev, datos, ambito, c, e) : undefined)
+  }
   /** Cada origen espera a terminar antes de repetirse. */
-  async function hacer(acciones: Accion[] | undefined, origen: string, ambito: Ambito = {}) {
-    if (!acciones?.length || ocupados.has(origen)) return
+  async function hacer(acciones: Accion[] | undefined, origen: string, ambito: Ambito = {}, luego?: () => Promise<unknown>) {
+    if ((!acciones?.length && !luego) || ocupados.has(origen)) return
     ocupados.add(origen)
     try {
-      await ejecutar(acciones, entorno, ambito)
+      await ejecutar(acciones ?? [], entorno, ambito)
+      await luego?.()
     } catch (e) {
-      if (!(e instanceof Corte)) await atender(e, ambito)
+      if (!termina(e)) await atender(e, ambito)
     } finally {
       ocupados.delete(origen)
     }
@@ -528,12 +636,14 @@
   /** Lo que el formulario hace antes de cerrarse. «Terminar aquí» lo deja abierto. */
   let cerrando = false
   export async function cerrarse(): Promise<boolean> {
-    if (!f.alCerrarse?.length || cerrando) return true
+    if ((!f.alCerrarse?.length && !atiende('alCerrarse')) || cerrando) return true
     cerrando = true
     try {
-      await ejecutar(f.alCerrarse, entorno)
+      await ejecutar(f.alCerrarse ?? [], entorno)
+      return await conCodigo('alCerrarse')
     } catch (e) {
       if (e instanceof Corte) return e.que !== 'detener'
+      if (e instanceof Detenido) return false
       // Un fallo no debe dejar a nadie encerrado en la ventana.
       await atender(e)
     } finally {
@@ -560,24 +670,25 @@
   const TECLAS: Record<string, string> = { Enter: 'Intro', Escape: 'Esc', ' ': 'Espacio', Delete: 'Supr', Tab: 'Tab', Backspace: 'Retroceso', ArrowUp: 'Arriba', ArrowDown: 'Abajo', ArrowLeft: 'Izquierda', ArrowRight: 'Derecha', Home: 'Inicio', End: 'Fin', PageUp: 'RePág', PageDown: 'AvPág' }
   function alTeclear(e: KeyboardEvent, id: string) {
     const c = vivo(id)
-    if (!c?.tecla?.length || !c.activo || ['Control', 'Shift', 'Alt', 'Meta', 'Dead'].includes(e.key) || e.isComposing) return
+    if (!c?.activo || (!c.tecla?.length && !atiende('tecla', c)) || ['Control', 'Shift', 'Alt', 'Meta', 'Dead'].includes(e.key) || e.isComposing) return
     const nombre = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && e.key.length > 1 && 'Mayús', TECLAS[e.key] ?? e.key].filter(Boolean).join('+')
     // Primero llega la letra a la caja: la acción ya lee lo escrito.
-    setTimeout(() => hacer(vivo(id)?.tecla, `tecla-${id}`, { tecla: nombre }), 0)
+    setTimeout(() => evento('tecla', vivo(id)?.tecla, `tecla-${id}`, c, { tecla: nombre }, [nombre]), 0)
   }
   const movido: Record<string, number> = {}
   function alMover(c: Control) {
-    if (!c.ratonMover?.length || performance.now() - (movido[c.id] ?? -1e9) < 100) return
+    if ((!c.ratonMover?.length && !atiende('ratonMover', c)) || performance.now() - (movido[c.id] ?? -1e9) < 100) return
     movido[c.id] = performance.now()
-    hacer(c.ratonMover, `mover-${c.id}`)
+    evento('ratonMover', c.ratonMover, `mover-${c.id}`, c)
   }
+  const recibe = (c: Control | undefined) => !!c && (!!c.alSoltar?.length || atiende('alSoltar', c))
   let arrastre = $state<{ texto: string; x: number; y: number; sobre: string } | null>(null)
   function tomar(e: PointerEvent, c: Control) {
     if (!c.arrastrable || !c.activo || e.button !== 0) return
     const desde = { x: e.clientX, y: e.clientY }
     const destino = (m: PointerEvent) => {
       let n = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>('[data-control]')
-      while (n && (n.dataset.control === c.id || !vivo(n.dataset.control)?.alSoltar?.length)) n = n.parentElement?.closest<HTMLElement>('[data-control]')
+      while (n && (n.dataset.control === c.id || !recibe(vivo(n.dataset.control)))) n = n.parentElement?.closest<HTMLElement>('[data-control]')
       return n && contenedor.contains(n) ? n.dataset.control! : ''
     }
     const mover = (m: PointerEvent) => {
@@ -594,7 +705,8 @@
       arrastre = null
       if (m.type !== 'pointerup' || !a) return
       const fila = detalles[c.id]?.actual?.valores ?? elegidas[c.id]
-      hacer(a.alSoltar, `soltar-${a.id}`, { soltado: deControl(vivo(c.id)!), filas: fila && c.tabla ? { [c.tabla]: fila } : undefined })
+      const soltado = deControl(vivo(c.id)!)
+      evento('alSoltar', a.alSoltar, `soltar-${a.id}`, a, { soltado, filas: fila && c.tabla ? { [c.tabla]: fila } : undefined }, [deBloque(soltado.valor)])
     }
     const quitar = () => {
       window.removeEventListener('pointermove', mover)
@@ -616,7 +728,7 @@
   })
   const fuera = (e: FocusEvent) => !(e.currentTarget as Element).contains(e.relatedTarget as Node | null)
   function entrar(e: FocusEvent, c: Control) {
-    if (fuera(e)) hacer(c.entrar, `entrar-${c.id}`)
+    if (fuera(e)) evento('entrar', c.entrar, `entrar-${c.id}`, c)
   }
   async function salir(e: FocusEvent, id: string) {
     // Al cambiar de ventana no se sale del control.
@@ -635,7 +747,7 @@
       }
       await hacer(vacio ? c.siVacio : malo ? c.siInvalido : c.siValido, `estado-${id}`)
     }
-    await hacer(c.salir, `salir-${id}`)
+    await evento('salir', c.salir, `salir-${id}`, c)
   }
 
   // Como texto, para no reiniciar los relojes cuando cambia otra cosa.
@@ -643,26 +755,37 @@
   $effect(() => {
     const puestos = relojes.split(',').filter(Boolean).map((r) => {
       const [id, cada] = r.split('|')
-      return setInterval(() => hacer(untrack(() => vivo(id)?.clic), id), Math.max(10, Number(cada)))
+      return setInterval(() => untrack(() => evento('clic', vivo(id)?.clic, id, vivo(id))), Math.max(10, Number(cada)))
     })
     return () => puestos.forEach(clearInterval)
   })
   onMount(() => {
-    for (const [nombre, v] of Object.entries(inicio ?? {})) {
-      const c = f.controles.find((c) => c.nombre.toLowerCase() === nombre.toLowerCase())
-      if (!c) variables[nombre] = v
-      else if (CATALOGO[c.tipo].dato) {
-        if (c.campo) valores[c.campo] = convertir(c, v)
-        else locales[c.id] = convertir(c, v)
-      } else cambios[c.id] = { ...cambios[c.id], texto: v }
-    }
-    hacer(f.alAbrirse, 'abrir')
+    empezar()
     return () => {
       abierto = false
       clearTimeout(releer.t)
       Object.values(esperas).forEach(clearTimeout)
     }
   })
+  async function empezar() {
+    try {
+      abierta = await codigo?.abrir(unidadesDelFormulario(codigo.a.proyecto, f), puente)
+    } catch (e) {
+      await atender(e)
+    }
+    for (const [nombre, v] of Object.entries(inicio ?? {})) {
+      const c = f.controles.find((c) => c.nombre.toLowerCase() === nombre.toLowerCase())
+      if (!c) {
+        variables[nombre] = v
+        if (abierta) codigo!.dar(abierta, nombre, v)
+      }
+      else if (CATALOGO[c.tipo].dato) {
+        if (c.campo) valores[c.campo] = convertir(c, v)
+        else locales[c.id] = convertir(c, v)
+      } else cambios[c.id] = { ...cambios[c.id], texto: v }
+    }
+    evento('alAbrirse', f.alAbrirse, 'abrir')
+  }
 
   function tecla(e: KeyboardEvent) {
     if (!dentro && document.querySelector('.fondo-dialogo')) return
@@ -672,7 +795,7 @@
       if (!o) continue
       e.preventDefault()
       e.stopPropagation()
-      return void hacer(o.acciones, o.id)
+      return void elegir(o, c)
     }
   }
   function menu(e: MouseEvent, id: string | undefined) {
@@ -682,27 +805,32 @@
     e.stopPropagation()
     contextual = { control: c, x: e.clientX, y: e.clientY }
   }
-  const elegir = (o: unknown) => hacer((o as ElementoMenu).acciones, (o as ElementoMenu).id)
+  function elegir(o: unknown, c?: Control) {
+    const e = o as ElementoMenu
+    // Al desactivar un menú entero, sus elementos son copias: se busca por su identidad.
+    c ??= vivos.find((c) => todosLosElementos(c.elementos).some((k) => k.id === e.id))
+    return evento('clic', e.acciones, e.id, c, {}, [], e)
+  }
 </script>
 
 <svelte:window onkeydown={dentro ? undefined : tecla} onpointerdowncapture={() => (pulsando = true)} onpointerupcapture={() => (pulsando = false)} onpointercancelcapture={() => (pulsando = false)} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="vivo" onkeydown={dentro ? tecla : undefined} bind:this={contenedor} style:--fondo-formulario={f.colorFondo}>
-  {#if barra('menu')}{const c = $derived(barra('menu')!)}<div class="menu"><BarraMenu opciones={poder(c.elementos ?? [], c.activo)} alElegir={elegir} /></div>{/if}
-  {#if barra('barra_herramientas')}{const c = $derived(barra('barra_herramientas')!)}<BarraHerramientas elementos={poder(c.elementos ?? [], c.activo)} alElegir={elegir} />{/if}
+  {#if barra('menu')}{const c = $derived(barra('menu')!)}<div class="menu"><BarraMenu opciones={poder(c.elementos ?? [], c.activo)} alElegir={(o) => elegir(o)} /></div>{/if}
+  {#if barra('barra_herramientas')}{const c = $derived(barra('barra_herramientas')!)}<BarraHerramientas elementos={poder(c.elementos ?? [], c.activo)} alElegir={(o) => elegir(o)} />{/if}
   <div class="desplaza">
     <div class="lienzo" style="min-width:{f.ancho}px;min-height:{f.alto}px" data-tauri-drag-region={ventanaDe(f).borde === 'sin_borde' && !dentro ? '' : undefined}
       oncontextmenu={(e) => menu(e, f.menu)}>
       {#each vivos as c (c.id)}
         {#if !CATALOGO[c.tipo].bandeja && seVe(f, c, pagina, (k) => vivo(k.id)!.visible)}
           <div class={['control', { sobre: arrastre?.sobre === c.id }]} data-control={c.id} data-nombre={c.nombre} style={posicion(c, base)} title={c.sugerencia} style:cursor={c.cursor}
-            oncontextmenu={(e) => menu(e, c.menu)} ondblclick={() => hacer(c.dobleClic, `doble-${c.id}`)}
+            oncontextmenu={(e) => menu(e, c.menu)} ondblclick={() => evento('dobleClic', c.dobleClic, `doble-${c.id}`, c)}
             onkeydowncapture={(e) => alTeclear(e, c.id)} onpointerdown={(e) => tomar(e, c)}
-            onpointerenter={() => hacer(c.ratonEntrar, `raton-${c.id}`)} onpointerleave={() => hacer(c.ratonSalir, `raton-fuera-${c.id}`)} onpointermove={() => alMover(c)}
+            onpointerenter={() => evento('ratonEntrar', c.ratonEntrar, `raton-${c.id}`, c)} onpointerleave={() => evento('ratonSalir', c.ratonSalir, `raton-fuera-${c.id}`, c)} onpointermove={() => alMover(c)}
             onfocusin={(e) => entrar(e, c)} onfocusout={(e) => salir(e, c.id)}>
             <ControlVista
-              control={c} {tablas} {refresco}
+              control={c} {tablas} refresco={refresco + vueltas}
               valor={valorDe(c)}
               decimal={tabla?.columnas.find((k) => k.nombre === c.campo)?.tipo !== 'entero'}
               invalido={!!errores[c.id]}
@@ -711,12 +839,12 @@
               alCambiar={(v) => cambiar(c, v)}
               filtro={filtros[c.id]} detalle={detalles[c.id]} {puede}
               alElegir={(fila) => elegirFila(c, fila)}
-              alEditarDetalle={() => { if (c.enlace) marcar(true); if (c.cambio?.length) hacer(c.cambio, `cambio-${c.id}`) }}
+              alEditarDetalle={() => { if (c.enlace) marcar(true); evento('cambio', c.cambio, `cambio-${c.id}`, c) }}
               alGuardarDetalle={alCambiarDatos} alBuscarDetalle={rebuscar}
               preguntarBorrar={() => preguntar('Eliminar registro', 'El registro se borrará de forma definitiva.', 'Eliminar', true)}
               division={divisiones[c.id]} alDividir={(n) => (divisiones[c.id] = n)}
               direccion={c.tipo === 'web' && c.direccion ? componer(c.direccion, (n) => leer(n, {})) : undefined}
-              alPulsar={() => c.activo && hacer(c.clic, c.id)}
+              alPulsar={() => c.activo && evento('clic', c.clic, c.id, c)}
               alNavegar={(a) => hacer([a], c.id)}
               alAbrir={c.alAbrir ? (fila) => alAbrir(c.alAbrir!, fila) : undefined}
             />
@@ -730,7 +858,7 @@
 </div>
 {#if arrastre}<div class={['arrastrado', { vale: arrastre.sobre }]} style="left:{arrastre.x + 12}px;top:{arrastre.y + 12}px">{arrastre.texto}</div>{/if}
 {#if contextual}
-  <MenuContextual opciones={contextual.control.elementos!} x={contextual.x} y={contextual.y} alElegir={elegir} alCerrar={() => (contextual = null)} />
+  <MenuContextual opciones={contextual.control.elementos!} x={contextual.x} y={contextual.y} alElegir={(o) => elegir(o)} alCerrar={() => (contextual = null)} />
 {/if}
 
 <style>

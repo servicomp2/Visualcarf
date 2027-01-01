@@ -589,6 +589,22 @@ class Traductor {
     if (a.t === 'miembro') {
       const propio = this.deMe(a)
       if (propio) return this.asignar(propio, valor)
+      const m = this.modulo(a)
+      if (m) {
+        const v = m.variables.get(bajo(a.n))
+        const r = m.rutinas.get(`=${bajo(a.n)}`)
+        if (!v?.publica && !r?.r.publica) this.alto(v || r ? `«${a.n}» es privado del módulo ${m.u.nombre}.` : `El módulo ${m.u.nombre} no tiene una variable «${a.n}».`, a)
+        if (v && v.i < 0) this.alto(`«${v.nombre}» es una constante: no se puede cambiar.`, a)
+        valor()
+        if (r) {
+          this.pon('rutinade', m.k, r.i, 1)
+          this.pon('saca')
+        } else {
+          if (!v!.lista) this.pon('tipo', v!.tipo)
+          this.pon('gm', m.k, v!.i)
+        }
+        return
+      }
       this.objeto(a)
       valor()
       this.pon('pone', a.n)
@@ -681,6 +697,13 @@ class Traductor {
     this.alto(`${args.length < min ? 'Faltan' : 'Sobran'} datos: es ${como}.`, s)
   }
 
+  /** El módulo del que se usa algo: «Impuestos.ConIva». Una variable con el mismo nombre tiene preferencia. */
+  private modulo(a: Extract<Expresion, { t: 'miembro' }>): Ficha | undefined {
+    if (a.de?.t !== 'nombre') return undefined
+    const n = bajo(a.de.n)
+    return this.locales.has(n) || this.f.variables.has(n) ? undefined : this.x.modulos.get(n)
+  }
+
   /** Llama a algo por su nombre y deja el resultado en la pila. */
   private llamada(de: Expresion, args: Expresion[], s: Sitio): void {
     const datos = () => {
@@ -689,7 +712,7 @@ class Traductor {
     if (de.t === 'miembro') {
       const propio = this.deMe(de)
       if (propio) return this.llamada(propio, args, s)
-      const m = de.de?.t === 'nombre' && !this.locales.has(bajo(de.de.n)) && !this.f.variables.has(bajo(de.de.n)) ? this.x.modulos.get(bajo(de.de.n)) : undefined
+      const m = this.modulo(de)
       if (m) {
         const r = m.rutinas.get(bajo(de.n))
         const v = m.variables.get(bajo(de.n))

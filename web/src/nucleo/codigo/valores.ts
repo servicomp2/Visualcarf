@@ -120,6 +120,9 @@ export function operar(op: string, a: Dato, b: Dato): Dato {
 const COMPARA = { '=': 'igual', '<>': 'distinto', '<': 'menor', '>': 'mayor', '<=': 'menor_igual', '>=': 'mayor_igual' } as const
 /** Igual que en los bloques: «a» y «A» son el mismo texto. */
 function comparar(op: string, a: Dato, b: Dato): boolean {
+  // Un dato vacío cuenta como 0 junto a un número, igual que al sumar. Para distinguirlo está IsNull.
+  if (a === null && typeof b === 'number') a = 0
+  else if (b === null && typeof a === 'number') b = 0
   if (typeof a === 'number' && typeof b === 'number') {
     return op === '=' ? a === b : op === '<>' ? a !== b : op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b : a >= b
   }

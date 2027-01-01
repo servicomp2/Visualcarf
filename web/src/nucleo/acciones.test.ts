@@ -52,6 +52,7 @@ function entorno(datos: Record<string, Valor> = {}, respuestas: (boolean | strin
     clave: () => 'n',
     paraCampo: (_, __, l) => l.valor,
     procedimiento: (id) => procedimientos.find((q) => q.id === id),
+    codigo: async (m, r, d) => (notas.push(`${m}.${r}(${d.join()})`), { valor: 42, visible: '42' }),
   }
   return { e, datos, notas }
 }

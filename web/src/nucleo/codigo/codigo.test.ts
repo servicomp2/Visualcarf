@@ -56,6 +56,9 @@ describe('código: cálculos', () => {
     expect(await da('F = #2026-01-31# < #1/2/2026#')).toBe(true)
     expect(await da('F = "factura-01" Like "factura-##"')).toBe(true)
   })
+  it('un dato vacío cuenta como 0 junto a un número', async () => {
+    expect(await da('Dim x\nF = (x <= 0) & (x = 0) & (x > 1) & (0 < x) & (x = "") & IsNull(x) & (x + 1)')).toBe(await da('F = True & True & False & False & True & True & 1'))
+  })
   it('no calcula la segunda parte si no hace falta', async () => {
     expect(await da('Dim x\nx = 0\nF = x <> 0 And 10 / x > 1')).toBe(false)
     expect(await da('F = IIf(True, 1, 1 / 0)')).toBe(1)
@@ -210,5 +213,20 @@ describe('código: errores al escribir', () => {
     expect(errores(entero)).toEqual([])
     for (let i = 0; i < entero.length; i++) errores(entero.slice(0, i))
     for (let i = 0; i < entero.length; i += 3) errores(entero.slice(0, i) + entero.slice(i + 4))
+  })
+})
+
+describe('código: módulos desde fuera', () => {
+  const modulo: Unidad = { nombre: 'Caja', clase: 'modulo', codigo: 'Public saldo As Currency\nPrivate oculto\nPublic Const TOPE = 9\nPublic Property Let Doble(v)\nsaldo = v * 2\nEnd Property\nPublic Function Da()\nDa = saldo\nEnd Function' }
+  const usa = (cuerpo: string): Unidad => ({ nombre: 'M', clase: 'modulo', codigo: `Public Function F()\n${cuerpo}\nEnd Function` })
+  it('cambia sus variables y propiedades públicas', async () => {
+    const { m } = preparar([modulo, usa('Caja.saldo = "7"\nF = Caja.Da() + 1\nCaja.Doble = 4\nF = F & "-" & Caja.saldo')])
+    expect(await m.llamarEn('M', 'F')).toBe('8-8')
+  })
+  it('explica lo que no se puede', () => {
+    const mal = (cuerpo: string) => traducir([modulo, usa(cuerpo)], contexto).errores.map((e) => e.mensaje)
+    expect(mal('Caja.oculto = 1')).toEqual(['«oculto» es privado del módulo Caja.'])
+    expect(mal('Caja.TOPE = 1')).toEqual(['«TOPE» es una constante: no se puede cambiar.'])
+    expect(mal('Caja.nada = 1')).toEqual(['El módulo Caja no tiene una variable «nada».'])
   })
 })
