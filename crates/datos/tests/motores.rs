@@ -485,6 +485,7 @@ async fn recorrido(b: Base) {
     b.eliminar_tabla("Ventas").await.unwrap();
     b.eliminar_tabla("Clientes").await.unwrap();
     assert!(b.esquema().await.unwrap().is_empty());
+    estandar(&b).await;
     estructura(&b).await;
     transacciones(&b).await;
     b.cerrar().await;
@@ -530,4 +531,104 @@ async fn mariadb() {
     let mala = Servidor { contrasena: "incorrecta".into(), ..servidor.clone() };
     assert!(Base::conectar(&Conexion::Mariadb(mala)).await.is_err());
     recorrido(Base::conectar(&Conexion::Mariadb(servidor)).await.unwrap()).await;
+}
+
+/// El mismo SQL da lo mismo en todos los motores.
+async fn estandar(b: &Base) {
+    let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
+    let crear = async |nombre: &str, columnas: Vec<Columna>| b.crear_tabla(&Tabla { nombre: nombre.into(), columnas, ..Tabla::default() }).await.unwrap();
+    crear("Personas", vec![
+        id.clone(),
+        Columna { obligatoria: true, ..col("nombre", Tipo::Texto) },
+        col("saldo", Tipo::Decimal),
+        col("activo", Tipo::Booleano),
+        col("alta", Tipo::Fecha),
+        col("visto", Tipo::FechaHora),
+        col("edad", Tipo::Entero),
+    ])
+    .await;
+    crear("Compras", vec![id, col("persona", Tipo::Entero), col("total", Tipo::Decimal)]).await;
+    let hacer = async |s: &str, v: Value| b.hacer(s, v.as_array().unwrap()).await.unwrap_or_else(|e| panic!("{s}\n  {e}"));
+    // Los números se comparan como números: «10.5000» y «10.5» son el mismo.
+    let plano = |v: &Value| match v {
+        Value::String(s) => s.parse::<f64>().map_or(s.clone(), |n| n.to_string()),
+        Value::Number(n) => n.to_string(),
+        Value::Null => "-".into(),
+        v => v.to_string(),
+    };
+    let da = async |s: &str, v: Value, esperado: &str| {
+        let r = hacer(s, v).await;
+        let filas: Vec<_> = r.filas.iter().map(|f| r.columnas.iter().map(|c| plano(&f[&c.nombre])).collect::<Vec<_>>().join(",")).collect();
+        assert_eq!(filas.join(" "), esperado, "{s}");
+    };
+    let alta = "INSERT INTO personas (nombre, saldo, activo, alta, visto, edad) VALUES (?, ?, ?, ?, ?, ?)";
+    assert_eq!(hacer(alta, json!(["Ana", "10.5", true, "2026-01-31", "2026-01-31 10:20:00", 30])).await.afectados, 1);
+    hacer(alta, json!(["ÑOÑO!", 20, false, "2026-02-28", null, 41])).await;
+    hacer("INSERT INTO Personas (nombre, activo, alta, edad) VALUES ('bea', FALSE, '2025-12-01', 7), ('100%', 1, NULL, NULL)", json!([])).await;
+    hacer("INSERT INTO compras (persona, total) VALUES (1, 5), (1, 7.25), (2, 1), (?, ?)", json!([1, 0.75])).await;
+
+    da("SELECT nombre FROM personas WHERE nombre = ?", json!(["ANA"]), "Ana").await;
+    da("SELECT nombre FROM personas WHERE nombre = 'BEA' OR nombre IN ('ana') ORDER BY nombre", json!([]), "Ana bea").await;
+    da("SELECT id FROM personas WHERE nombre = 'ñoño!' OR nombre IN (?, 'x')", json!(["BEA"]), "2 3").await;
+    // En los servidores, el orden de las letras es el de la base.
+    if b.motor() == Motor::Sqlite {
+        da("SELECT 'ñu' AS a UNION SELECT 'nz' UNION SELECT 'Oso' UNION SELECT 'Zoo' UNION SELECT 'árbol' UNION SELECT 'azul' ORDER BY a", json!([]), "árbol azul nz ñu Oso Zoo").await;
+    }
+    da("SELECT id FROM personas WHERE nombre LIKE 'b%' OR nombre LIKE ?", json!(["%o!"]), "2 3").await;
+    da("SELECT nombre FROM personas WHERE id IN (?) ORDER BY id DESC", json!([[1, 3]]), "bea Ana").await;
+    da("SELECT COUNT(*) FROM personas WHERE id IN (?)", json!([[]]), "0").await;
+    da("SELECT COUNT(*) FROM personas WHERE id NOT IN (?)", json!([[]]), "4").await;
+    // Lo vacío va primero en todos.
+    da("SELECT id, saldo FROM personas ORDER BY saldo, id", json!([]), "3,- 4,- 1,10.5 2,20").await;
+    da("SELECT id FROM personas ORDER BY saldo DESC, id DESC LIMIT 2 OFFSET 1", json!([]), "1 4").await;
+    da("SELECT id FROM personas WHERE activo AND edad > ?", json!([29.5]), "1").await;
+    da("SELECT id FROM personas WHERE activo = ? ORDER BY 1", json!([false]), "2 3").await;
+    da("SELECT id FROM personas WHERE alta BETWEEN ? AND '2026-01-31'", json!(["2026-01-01"]), "1").await;
+    da("SELECT id FROM personas WHERE visto > ? AND alta < ?", json!(["2026-01-31", "2026-01-31 08:00:00"]), "1").await;
+    da("SELECT YEAR(alta) AS a, MONTH(alta) AS m, DAY(visto) AS d FROM personas WHERE id = 1", json!([]), "2026,1,31").await;
+    da("SELECT COUNT(*) AS n FROM personas WHERE alta <= CURRENT_DATE AND CURRENT_TIMESTAMP > '2026-01-01'", json!([]), "3").await;
+    // Las divisiones llevan decimales y entre cero dan vacío.
+    da("SELECT 7 / 2 AS a, 7 % 4 AS b, 1 / 0 AS c, -(2 + 3) * 2 AS d, ROUND(edad / 7, 2) AS e FROM personas WHERE id = 1", json!([]), "3.5,3,-,-10,4.29").await;
+    da("SELECT nombre || ' ' || edad AS a, LENGTH(nombre) AS b, SUBSTR(nombre, 1, ?) AS c, CONCAT(saldo, '') AS d FROM personas WHERE id = 3", json!([2]), "bea 7,3,be,").await;
+    da("SELECT LENGTH(nombre) AS n, UPPER('a') AS u, REPLACE(nombre, 'O!', '') AS r FROM personas WHERE id = 2", json!([]), "5,A,ÑOÑ").await;
+    da("SELECT CASE WHEN saldo IS NULL THEN 'sin' ELSE 'con' END AS s, COALESCE(saldo, ?) AS t FROM personas ORDER BY id", json!([0]), "con,10.5 con,20 sin,0 sin,0").await;
+    da("SELECT CASE edad WHEN 7 THEN 1 WHEN 30 THEN 2 END AS s FROM personas ORDER BY id", json!([]), "2 - 1 -").await;
+    da(
+        "SELECT p.nombre, COUNT(c.id) AS n, SUM(c.total) AS t FROM personas p LEFT JOIN compras AS c ON c.persona = p.id GROUP BY p.nombre, p.id HAVING COUNT(c.id) > ? ORDER BY t DESC, p.id",
+        json!([0]),
+        "Ana,3,13 ÑOÑO!,1,1",
+    )
+    .await;
+    da("SELECT SUM(edad) AS s, AVG(saldo) AS a, MIN(nombre) AS m, MAX(alta) AS x, COUNT(DISTINCT activo) AS d FROM personas", json!([]), "78,15.25,100%,2026-02-28,2").await;
+    da("SELECT SUM(total) AS s FROM compras WHERE id > 99", json!([]), "-").await;
+    da("SELECT DISTINCT persona FROM compras ORDER BY persona DESC", json!([]), "2 1").await;
+    da("SELECT nombre FROM personas WHERE id = 1 UNION SELECT nombre FROM personas WHERE id < 4 UNION ALL SELECT 'z' ORDER BY nombre DESC LIMIT 1", json!([]), "z").await;
+    da("SELECT nombre FROM personas p WHERE EXISTS (SELECT id FROM compras WHERE persona = p.id AND total > ?) AND p.saldo < (SELECT MAX(saldo) FROM personas)", json!([1]), "Ana").await;
+    da("SELECT id FROM personas WHERE id NOT IN (SELECT persona FROM compras) AND nombre IN (SELECT UPPER(nombre) FROM personas) ORDER BY id", json!([]), "3 4").await;
+
+    assert_eq!(hacer("UPDATE personas SET edad = edad + ?, saldo = COALESCE(saldo, 0) + 1.5, visto = CURRENT_TIMESTAMP WHERE id >= ?", json!([1, 3])).await.afectados, 2);
+    // Sin cambios de verdad también cuentan los registros encontrados.
+    assert_eq!(hacer("UPDATE personas SET edad = edad WHERE id < 3", json!([])).await.afectados, 2);
+    da("SELECT edad, saldo FROM personas WHERE visto IS NOT NULL AND id > 1 ORDER BY id", json!([]), "8,1.5 -,1.5").await;
+    hacer("INSERT INTO compras (persona, total) SELECT id, saldo FROM personas WHERE id > ?", json!([2])).await;
+    assert_eq!(hacer("DELETE FROM compras WHERE persona IN (SELECT id FROM personas WHERE activo = 0)", json!([])).await.afectados, 2);
+
+    // Dentro de una transacción también, y se deshace.
+    let t = b.iniciar().await.unwrap();
+    t.hacer("DELETE FROM compras", &[]).await.unwrap();
+    assert!(t.hacer("INSERT INTO compras (id, total) VALUES (1, 1), (1, 1)", &[]).await.is_err());
+    assert!(t.hacer("SELECT id FROM compras", &[]).await.unwrap().filas.is_empty());
+    t.deshacer().await.unwrap();
+    da("SELECT COUNT(*) FROM compras", json!([]), "4").await;
+
+    for (s, v, motivo) in [
+        ("SELECT id FROM personas WHERE edad > ?", json!(["mucho"]), "«edad» debe ser un número"),
+        ("SELECT id FROM personas WHERE id = ?", json!([]), "1 «?» y se han dado 0"),
+        ("SELECT id FROM vcarf_usuarios", json!([]), "no existe"),
+    ] {
+        let m = mensaje(b.hacer(s, v.as_array().unwrap()).await);
+        assert!(m.contains(motivo), "{m}");
+    }
+    b.eliminar_tabla("Compras").await.unwrap();
+    b.eliminar_tabla("Personas").await.unwrap();
 }

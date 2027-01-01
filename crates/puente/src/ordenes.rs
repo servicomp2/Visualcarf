@@ -1,6 +1,7 @@
 use crate::{Abierta, R, msj};
 use serde_json::Value;
 use tauri::{State, WebviewWindow};
+use vcarf_datos::estandar::{self, Ficha, Resultante};
 use vcarf_datos::{Columna, Cuenta, Fila, Filtro, Pagina, Resumen, Tabla};
 
 #[tauri::command]
@@ -46,6 +47,18 @@ pub async fn datos_eliminar(a: State<'_, Abierta>, lote: Option<u32>, tabla: Str
 #[tauri::command]
 pub async fn datos_calcular(a: State<'_, Abierta>, lote: Option<u32>, tabla: String, cuenta: Cuenta) -> R<Value> {
     a.base_o_lote(lote).await?.calcular(&tabla, &cuenta).await.map_err(msj)
+}
+
+/// Una orden en SQL estándar, con un valor para cada «?».
+#[tauri::command]
+pub async fn datos_hacer(a: State<'_, Abierta>, lote: Option<u32>, orden: String, valores: Vec<Value>) -> R<Resultante> {
+    a.base_o_lote(lote).await?.hacer(&orden, &valores).await.map_err(msj)
+}
+
+/// Comprueba órdenes sin ejecutarlas ni necesitar conexión. Cada una da su ficha o su fallo.
+#[tauri::command]
+pub async fn sql_comprobar(ordenes: Vec<String>, esquema: Vec<Tabla>) -> Vec<Result<Ficha, String>> {
+    ordenes.iter().map(|o| estandar::comprobar(o, &esquema).map_err(msj)).collect()
 }
 
 /// Empieza una transacción. Las demás órdenes la usan si reciben su número.

@@ -11,8 +11,30 @@ pub async fn conectar(archivo: &str) -> Resultado<SqlitePool> {
         .filename(archivo)
         .create_if_missing(true)
         .foreign_keys(true)
+        .collation("VCARF", alfabetico)
         .busy_timeout(std::time::Duration::from_secs(5));
     Ok(SqlitePoolOptions::new().max_connections(4).connect_with(opciones).await?)
+}
+
+/// Orden de los textos en el SQL estándar: sin mirar mayúsculas, con los acentos en su sitio y la ñ detrás de la n.
+/// El de SQLite solo entiende las letras inglesas.
+fn alfabetico(a: &str, b: &str) -> std::cmp::Ordering {
+    fn base(c: char) -> (char, bool) {
+        let l = match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => return ('n', true),
+            _ => c,
+        };
+        (l, false)
+    }
+    let bajo = |s: &'_ str| s.chars().flat_map(char::to_lowercase).collect::<Vec<_>>();
+    let (a, b) = (bajo(a), bajo(b));
+    a.iter().map(|c| base(*c)).cmp(b.iter().map(|c| base(*c))).then_with(|| a.cmp(&b))
 }
 
 fn armar(c: Consulta) -> Query<'static, Sqlite, SqliteArguments> {

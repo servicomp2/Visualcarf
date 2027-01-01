@@ -337,6 +337,8 @@ fn main() {
             vcarf_puente::ordenes::datos_actualizar,
             vcarf_puente::ordenes::datos_eliminar,
             vcarf_puente::ordenes::datos_calcular,
+            vcarf_puente::ordenes::datos_hacer,
+            vcarf_puente::ordenes::sql_comprobar,
             vcarf_puente::ordenes::datos_iniciar,
             vcarf_puente::ordenes::datos_terminar,
             vcarf_puente::respaldos::respaldo_crear,

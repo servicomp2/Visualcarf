@@ -8,6 +8,7 @@ pub mod consultas;
 #[cfg(feature = "sqlite")]
 mod definicion;
 mod estructura;
+pub mod estandar;
 pub mod guion;
 pub mod interpretar;
 pub mod mantenimiento;
