@@ -29,20 +29,22 @@ jobs:
           if-no-files-found: error
 
   pruebas:
-    needs: motores
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/preparar
-      - uses: actions/download-artifact@v4
-        with: { pattern: motores-*, path: salida/motores, merge-multiple: true }
       # El MySQL que trae el equipo de GitHub impide instalar MariaDB.
       - run: |
           sudo apt-get purge -y 'mysql-*' >/dev/null
           sudo rm -rf /var/lib/mysql /etc/mysql
           sudo apt-get install -y mariadb-server postgresql >/dev/null
       - run: herramientas/terceros.py
-      - run: herramientas/pruebas.sh
+      # Si algo falla, el motivo se ve en la página sin abrir el registro.
+      - run: |
+          herramientas/pruebas.sh 2>&1 | tee pruebas.txt && exit
+          echo "::error::$(grep -vE '^ *(Compiling|Downloaded)' pruebas.txt | tail -60 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+          exit 1
+        shell: bash
 
   instaladores:
     needs: motores

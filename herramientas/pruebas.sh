@@ -6,8 +6,12 @@ cd "$(dirname "$0")/.."
 source herramientas/servidores.sh
 trap cerrar_servidores EXIT
 abrir_servidores
-# El IDE lleva dentro la interfaz compilada.
-[ -f web/dist/ide/index.html ] || (cd web && npx vite build --mode ide --logLevel error)
+# Los programas llevan dentro su interfaz compilada.
+for parte in ide motor; do
+  [ -f web/dist/$parte/index.html ] || (cd web && npx vite build --mode $parte --logLevel error)
+done
+# Para compilar el IDE basta con que exista la carpeta; las pruebas no usan los motores.
+mkdir -p salida/motores
 (cd web && npm run -s check) & a=$!
 (cd web && npx vitest run --mode test) & b=$!
 fallo=0

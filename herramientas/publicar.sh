@@ -22,7 +22,9 @@ pagina=$(python3 -c 'import json; print(json.load(open("ide/tauri.conf.json"))["
 if [ "${1:-}" = --enviar ]; then
   git rev-parse -q --verify "refs/tags/v$actual" >/dev/null || fallo "La versión $actual no está preparada."
   [ "$(git rev-parse "v$actual^{commit}")" = "$(git rev-parse HEAD)" ] || fallo "main ha cambiado después de preparar la $actual."
-  git push --atomic origin main "v$actual"
+  # La rama de prueba de esta versión, si la hubo, ya no hace falta.
+  prueba=$(git ls-remote "${pagina%/releases}.git" "refs/heads/compilar/$actual" | cut -f2)
+  git push --atomic origin main "v$actual" ${prueba:+":$prueba"}
   echo "Enviada. GitHub la compila: ${pagina%/releases}/actions"
   exit 0
 fi
