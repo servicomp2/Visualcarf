@@ -43,8 +43,19 @@ export interface Contexto {
   objetos: (unidad: Unidad) => Record<string, { nombre: string; miembros?: string[] }>
   /** Funciones que dependen de la pantalla, como MsgBox: cuántos datos admiten. */
   funciones: Record<string, { nombre: string; min: number; max: number }>
-  /** Tipos de objeto que existen además de las clases. */
-  tipos?: string[]
+  /** Tipos de objeto que existen además de las clases, como las tablas, y sus miembros. Por su nombre en minúsculas. */
+  tipos?: Record<string, { nombre: string; miembros?: string[]; /** Se crea con New. */ nuevo?: boolean }>
+}
+/** Un SQL escrito tal cual en el código, para comprobarlo con las tablas. */
+export interface SqlEscrito {
+  unidad: string
+  sitio: Sitio
+  sql: string
+  /** Cuántos datos se le dan. */
+  datos: number
+  /** Solo es una condición o un orden, dentro de una orden que completa el programa. */
+  parte: boolean
+  cambia: boolean
 }
 export interface ErrorUnidad extends ErrorCodigo {
   unidad: string
@@ -68,7 +79,8 @@ interface Ficha {
 const bajo = (s: string) => s.toLowerCase()
 const sitioDe = (s: Sitio): Sitio => ({ linea: s.linea, columna: s.columna, largo: s.largo })
 
-export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Programa; errores: ErrorUnidad[] } {
+export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Programa; errores: ErrorUnidad[]; consultas: SqlEscrito[] } {
+  const consultas: SqlEscrito[] = []
   const errores: ErrorUnidad[] = []
   const programa: Programa = { unidades: [], rutinas: [] }
   const fichas: Ficha[] = unidades.map((u, k) => {
@@ -78,12 +90,12 @@ export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Pr
   })
   const clases = new Map(fichas.filter((f) => f.u.clase === 'clase').map((f) => [bajo(f.u.nombre), f]))
   const modulos = new Map(fichas.filter((f) => f.u.clase === 'modulo').map((f) => [bajo(f.u.nombre), f]))
-  const ajenos = new Set((contexto.tipos ?? []).map(bajo))
+  const ajenos = contexto.tipos ?? {}
   const tipoDe = (t: string, s: Sitio): string => {
     const b = tipoBasico(t)
     if (b) return b
     const k = bajo(t)
-    if (k === 'collection' || clases.has(k) || ajenos.has(k)) return k
+    if (k === 'collection' || clases.has(k) || ajenos[k]) return k
     throw new Alto(`No existe el tipo «${t}». Los más usados son String, Integer, Double, Currency, Boolean y Date.`, sitioDe(s))
   }
 
@@ -124,7 +136,7 @@ export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Pr
       publicas: [...f.rutinas].filter(([, r]) => r.r.publica).map(([n]) => n),
     }
     programa.unidades.push(unidad)
-    const t = new Traductor(f, { fichas, clases, modulos, contexto, tipoDe, programa, anotar: (e) => errores.push({ ...e, unidad: f.u.nombre }) })
+    const t = new Traductor(f, { fichas, clases, modulos, contexto, tipoDe, programa, anotar: (e) => errores.push({ ...e, unidad: f.u.nombre }), consulta: (c) => consultas.push({ ...c, unidad: f.u.nombre }) })
     const inicio = t.inicio()
     if (inicio) {
       unidad.inicio = programa.rutinas.length
@@ -133,7 +145,7 @@ export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Pr
     for (const { r, i } of f.rutinas.values()) programa.rutinas[i] = t.rutina(r)
   }
   const orden = new Map(unidades.map((u, i) => [u.nombre, i]))
-  return { programa, errores: errores.sort((a, b) => orden.get(a.unidad)! - orden.get(b.unidad)! || a.linea - b.linea || a.columna - b.columna) }
+  return { programa, consultas, errores: errores.sort((a, b) => orden.get(a.unidad)! - orden.get(b.unidad)! || a.linea - b.linea || a.columna - b.columna) }
 }
 
 interface Taller {
@@ -144,6 +156,7 @@ interface Taller {
   programa: Programa
   tipoDe: (t: string, s: Sitio) => string
   anotar: (e: ErrorCodigo) => void
+  consulta: (c: Omit<SqlEscrito, 'unidad'>) => void
 }
 interface Publica {
   f: Ficha
@@ -635,7 +648,7 @@ class Traductor {
       if (clase && !clase.variables.get(m)?.publica && !clase.rutinas.get(m)?.r.publica && !clase.rutinas.get(`=${m}`)?.r.publica) {
         this.alto(clase.variables.has(m) || clase.rutinas.has(m) ? `«${a.n}» es privado de la clase ${clase.u.nombre}.` : `La clase ${clase.u.nombre} no tiene «${a.n}».`, a)
       }
-      const o = v ? undefined : this.f.objetos[n]
+      const o = v ? (v.lista ? undefined : this.x.contexto.tipos?.[v.tipo]) : this.f.objetos[n]
       if (o?.miembros && !o.miembros.some((x) => bajo(x) === m)) {
         const p = parecido(a.n, o.miembros)
         this.alto(`«${o.nombre}» no tiene «${a.n}».${p ? ` ¿Querías decir «${p}»?` : ''}`, a)
@@ -654,9 +667,9 @@ class Traductor {
       for (const a of args) this.expresion(a, true)
       return void this.pon('nueva', c.k, args.length)
     }
-    if (this.x.contexto.tipos?.some((t) => bajo(t) === k)) {
-      for (const a of args) this.expresion(a, true)
-      return void this.pon('ajeno', tipo, args.length)
+    if (this.x.contexto.tipos?.[k]?.nuevo) {
+      if (args.length) this.alto(`«New ${tipo}» no lleva datos.`, s)
+      return void this.pon('ajeno', this.x.contexto.tipos[k].nombre, 0)
     }
     this.alto(`No existe la clase «${tipo}».`, s)
   }
@@ -691,6 +704,7 @@ class Traductor {
         }
         return
       }
+      this.mirarSql(de, args)
       this.objeto(de)
       datos()
       this.pon('metodo', de.n, args.length)
@@ -750,6 +764,25 @@ class Traductor {
     if (args.length < min || args.length > max) this.alto(`${args.length < min ? 'Faltan' : 'Sobran'} datos: es ${f?.uso ?? g.nombre}.`, s)
     datos()
     this.pon(f ? 'funcion' : 'ajena', f ? n : g.nombre, args.length)
+  }
+  /** Si el SQL está escrito tal cual, se puede comprobar antes de ejecutar. */
+  private mirarSql(de: Expresion & { t: 'miembro' }, args: Expresion[]) {
+    const [a] = args
+    if (a?.t !== 'valor' || typeof a.v !== 'string' || !this.f.objetos.db) return
+    const esBase = (e: Expresion | null) => e?.t === 'nombre' && bajo(e.n) === 'db' && !this.locales.has('db') && !this.f.variables.has('db')
+    const m = bajo(de.n)
+    const dato = { sitio: sitioDe(a), datos: args.length - 1 }
+    if (esBase(de.de)) {
+      if (['openrecordset', 'query', 'value', 'execute'].includes(m)) this.x.consulta({ ...dato, sql: a.v, parte: false, cambia: m === 'execute' })
+      return
+    }
+    if (m !== 'where' && m !== 'orderby') return
+    // DB.Clientes.Where(...).OrderBy(...): se baja hasta la tabla.
+    let e: Expresion | null = de.de
+    while (e && !(e.t === 'miembro' && esBase(e.de))) e = e.t === 'llamada' || e.t === 'miembro' ? e.de : null
+    if (e?.t !== 'miembro') return
+    const tabla = `SELECT * FROM "${e.n.replaceAll('"', '""')}"`
+    this.x.consulta({ ...dato, sql: `${tabla} ${m === 'where' ? `WHERE (${a.v})` : `ORDER BY ${a.v}`}`, parte: true, cambia: false })
   }
   private posicion(args: Expresion[], s: Sitio) {
     if (args.length !== 1) this.alto('Entre los paréntesis va una sola posición.', s)

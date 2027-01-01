@@ -37,6 +37,9 @@ const crear = (lote?: number) => ({
     }),
   /** Una suma, un promedio… de los registros que cumplen el filtro. */
   calcular: (tabla: string, calculo: Calculo, campo: string | null, filtro: Filtro) => invoke<Valor>('datos_calcular', { lote, tabla, cuenta: { calculo, campo, filtro } }),
+  /** Una orden en SQL estándar, con un valor para cada «?». */
+  hacer: (orden: string, valores: (Valor | Valor[])[]) =>
+    invoke<{ columnas: { nombre: string; tipo: Columna['tipo'] }[]; filas: Fila[]; afectados: number }>('datos_hacer', { lote, orden, valores }),
   obtener: (tabla: string, clave: Valor) => invoke<Fila | null>('datos_obtener', { lote, tabla, clave }),
   /** Registro siguiente o anterior a una clave; sin clave, el primero o el último. */
   vecino: (tabla: string, clave: Valor, siguiente: boolean) => invoke<Fila | null>('datos_vecino', { lote, tabla, clave, siguiente }),
