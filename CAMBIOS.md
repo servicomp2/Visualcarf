@@ -1,6 +1,8 @@
 # Cambios
 
 ## Sin publicar
+
+## 0.0.7 (2027-01-02)
 - Las fechas se escriben entre comillas dobles en todas partes, `"31/12/2026"` o `"2026-12-31"`, con hora o sin ella: en el código, las fórmulas,
   las condiciones, los controles y las consultas. Se comparan, se restan y se les suman días estén en el lado que estén. `#31/12/2026#` ya no se usa.
 - El mismo SQL en SQLite, PostgreSQL y MariaDB, también en el editor de órdenes SQL: mismas fechas, mismas funciones y mismos resultados. Las
