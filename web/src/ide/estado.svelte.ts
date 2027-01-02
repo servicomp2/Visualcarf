@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { cambiarControles, listasDe, listasDeControl, numerar, recorrer, renombrarEnTextos } from '../nucleo/acciones'
+import { cambiarControles, listasDe, listasDeControl, numerar, recorrer, renombrarEnTextos, todosLosElementos, type Evento } from '../nucleo/acciones'
 import { mensajeError, type Filtro } from '../nucleo/api'
 import { avisar, notar, preguntar } from '../nucleo/avisos.svelte'
 import { agregarCampo, agregarCampos, agregarDetalle, columnasRejilla, contextoDe, generarPantallas, nombreFormulario, revisar, tablasUsadas } from '../nucleo/generador'
@@ -7,14 +7,19 @@ import { ajustar, contenedorEn, encajar } from '../nucleo/geometria'
 import { antepasados, completar } from '../nucleo/herencia'
 import {
   aArchivo, CATALOGO, colocar, conContenido, crearControl, crearFormulario, heredados, nombreLibre, nuevoId, PIEZAS,
-  type Conexion, type Consulta, type Control, type Formulario, type Plantilla, type Procedimiento, type Proyecto, type Tabla,
+  type Accion, type Conexion, type Consulta, type Control, type Formulario, type ElementoMenu, type Modulo, type Plantilla, type Procedimiento, type Proyecto, type Tabla,
 } from '../nucleo/modelo'
 import { anchoUtil, citasDe, elementosDe, ordenarSecciones, type Elemento, type Informe, type Seccion } from '../nucleo/reporte'
 import { agregarFuente, crearConsulta, nombreConsulta, sellar } from './consultas'
 import { depuracion } from './depuracion.svelte'
 import { aTitulo, nombreInforme, piezaInforme } from './informes'
-import { paso } from './preferencias.svelte'
-import { renombrarTabla, usosDeTabla } from './renombrar'
+import { rutinaDe } from '../nucleo/codigo/eventos'
+import { hayCodigo, malNombre, traducirProyecto } from '../nucleo/codigo/proyecto'
+import { aCodigo, cambiarLlamadas, funcionDe, palabras } from './aCodigo'
+import { codigo } from './codigo.svelte'
+import { avisosFunciones, escribirEvento, eventosCodigo, renombrarEnCodigo, rutinaLlamada } from './escritura'
+import { paso, pref } from './preferencias.svelte'
+import { renombrarMiembroEnCodigo, renombrarTabla, renombrarUnidadEnCodigo, usosDeTabla } from './renombrar'
 import { aplicarAlProyecto, columnaDe, comprobar, tablaDe, type Operacion } from './plan'
 
 /** Lo que se arrastra desde la caja de controles o desde las tablas. */
@@ -28,7 +33,22 @@ export type Arrastre =
   | { que: 'dato'; campo: string; relacion?: string }
   | { que: 'cita'; cita: string }
 
-export type Vista = { que: 'formulario'; id: string } | { que: 'informe'; id: string } | { que: 'procedimiento'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | { que: 'consulta'; id: string } | { que: 'base' } | { que: 'diagrama' } | { que: 'sql' } | null
+export type Vista = { que: 'formulario'; id: string } | { que: 'informe'; id: string } | { que: 'procedimiento'; id: string } | { que: 'tabla'; nombre: string } | { que: 'tabla_nueva' } | { que: 'consulta'; id: string } | { que: 'base' } | { que: 'diagrama' } | { que: 'sql' } | { que: 'codigo'; id: string } | null
+
+/** Un sitio donde se escribe código. */
+export interface UnidadAbierta {
+  id: string
+  nombre: string
+  clase: 'formulario' | Modulo['clase']
+  codigo: string
+}
+/** El evento de un control, de un elemento de su menú o, sin control, del formulario. */
+export interface DeEvento {
+  formulario: Formulario
+  evento: Evento
+  control?: Control
+  elemento?: ElementoMenu
+}
 
 class Estado {
   proyecto = $state<Proyecto | null>(null)
@@ -97,6 +117,17 @@ class Estado {
     const v = this.vista
     return v?.que === 'consulta' ? (this.proyecto?.consultas?.find((c) => c.id === v.id) ?? null) : null
   })
+  /** El código abierto: el de un formulario, un módulo o una clase. */
+  unidad = $derived.by<UnidadAbierta | null>(() => {
+    const v = this.vista
+    if (v?.que !== 'codigo') return null
+    const m = this.proyecto?.modulos?.find((m) => m.id === v.id)
+    if (m) return m
+    const f = this.proyecto?.formularios.find((f) => f.id === v.id)
+    return f ? { id: f.id, nombre: f.nombre, clase: 'formulario', codigo: f.codigo ?? '' } : null
+  })
+  /** El código está oculto hasta que se activa o se abre un proyecto que ya lo lleva. */
+  conCodigo = $derived(pref.codigo || (!!this.proyecto && (!!this.proyecto.modulos?.length || hayCodigo(this.proyecto))))
   /** Las tablas en las que se pueden guardar registros: todas menos las consultas. */
   propias = $derived(this.tablas.filter((t) => !t.vista))
   elementos = $derived(this.informe ? elementosDe(this.informe).filter((e) => this.seleccion.includes(e.id)) : [])
@@ -151,7 +182,7 @@ class Estado {
   /** Quita las pestañas de lo que ya no existe. */
   #limpiarPestanas() {
     const existe = (v: NonNullable<Vista>) =>
-      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'informe' ? this.proyecto?.informes?.some((i) => i.id === v.id) : v.que === 'procedimiento' ? this.proyecto?.procedimientos?.some((q) => q.id === v.id) : v.que === 'consulta' ? this.proyecto?.consultas?.some((c) => c.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
+      v.que === 'formulario' ? this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'informe' ? this.proyecto?.informes?.some((i) => i.id === v.id) : v.que === 'procedimiento' ? this.proyecto?.procedimientos?.some((q) => q.id === v.id) : v.que === 'consulta' ? this.proyecto?.consultas?.some((c) => c.id === v.id) : v.que === 'codigo' ? this.proyecto?.modulos?.some((m) => m.id === v.id) || this.proyecto?.formularios.some((f) => f.id === v.id) : v.que === 'tabla' ? !this.conectado || this.tablas.some((t) => t.nombre === v.nombre) : true
     this.abiertas = this.abiertas.filter(existe)
     if (this.vista && !existe(this.vista)) this.vista = this.abiertas.at(-1) ?? null
   }
@@ -192,6 +223,7 @@ class Estado {
 
   async #cargar(p: Proyecto, ruta: string) {
     await invoke('desconectar')
+    codigo.vaciar()
     this.proyecto = p
     this.ruta = ruta
     this.#guardado = JSON.stringify(p)
@@ -373,7 +405,8 @@ class Estado {
       return false
     }
     await this.sincronizar()
-    const fallos = [...this.avisosConsultas(), ...revisar(this.proyecto, this.tablas)]
+    await codigo.revisar($state.snapshot(this.proyecto) as Proyecto, this.tablas, true)
+    const fallos = this.avisos()
     if (fallos.length) {
       await avisar('Revisa esto antes de continuar', fallos.slice(0, 8).map((f) => `• ${f}`).join('\n') + (fallos.length > 8 ? `\ny ${fallos.length - 8} más.` : ''))
       return false
@@ -381,14 +414,17 @@ class Estado {
     return this.guardar()
   }
 
+  /** Todo lo que impide generar la aplicación. */
+  avisos = () => [...this.avisosConsultas(), ...codigo.textos(), ...avisosFunciones(this.proyecto!), ...revisar(this.proyecto!, this.tablas)]
   avisosConsultas = () => (this.proyecto?.consultas ?? []).filter((c) => this.fallosConsultas[c.id]).map((c) => `${c.nombre}: ${this.fallosConsultas[c.id]}`)
 
   async ejecutar(depurar = true) {
     if (!(await this.preparar())) return
     try {
       const p = $state.snapshot(this.proyecto) as Proyecto
-      depuracion.empezar(depurar ? numerar(p) : [])
-      await invoke('ejecutar', { ruta: this.ruta, proyecto: p, depurar })
+      depuracion.empezar(depurar ? numerar(p) : [], depurar ? p : null, this.tablas)
+      const programa = hayCodigo(p) ? traducirProyecto(p, this.tablas, depurar).programa : null
+      await invoke('ejecutar', { ruta: this.ruta, proyecto: p, programa, paradas: $state.snapshot(codigo.paradas), depurar })
       this.probando = true
       const mirar = async () => {
         this.probando = await invoke<boolean>('prueba_activa').catch(() => false)
@@ -436,8 +472,138 @@ class Estado {
     const elementos = (l: Control['elementos']): string[] => (l ?? []).flatMap((e) => [e.id, ...elementos(e.hijos)])
     for (const id of [f.id, ...f.controles.flatMap((c) => [c.id, ...elementos(c.elementos)])]) texto = texto.replaceAll(`"${id}"`, `"${nuevoId()}"`)
     const copia: Formulario = { ...JSON.parse(texto), nombre: nombreFormulario(p, `${f.nombre}Copia`) }
+    if (copia.codigo) copia.codigo = renombrarEnCodigo(copia.codigo, f.nombre, copia.nombre, false)
     this.cambiar(() => p.formularios.push(copia))
     this.mostrar({ que: 'formulario', id: copia.id })
+  }
+
+  // ---- Código ----
+
+  cambiarCodigo(id: string, texto: string) {
+    const o = this.proyecto!.modulos?.find((m) => m.id === id) ?? this.proyecto!.formularios.find((f) => f.id === id)
+    if (o && (o.codigo ?? '') !== texto) this.cambiar(() => (o.codigo = texto), `codigo.${id}`)
+  }
+  verCodigo(id: string, linea?: number, columna?: number) {
+    this.mostrar({ que: 'codigo', id })
+    if (linea) codigo.ir = { id, linea, columna }
+  }
+  idDeUnidad = (nombre: string) => [...(this.proyecto?.modulos ?? []), ...(this.proyecto?.formularios ?? [])].find((o) => o.nombre === nombre)?.id
+  /** Por qué no se puede usar un nombre en el código, o nada. */
+  malNombreDeUnidad(nombre: string, id = ''): string {
+    const mal = malNombre(nombre)
+    if (mal) return `Ese nombre no vale: ${mal}.`
+    const p = this.proyecto!
+    return [...(p.modulos ?? []), ...p.formularios, ...(p.procedimientos ?? [])].some((o) => o.id !== id && o.nombre.toLowerCase() === nombre.toLowerCase()) ? 'Ese nombre ya está en uso.' : ''
+  }
+  #moduloNuevo(clase: Modulo['clase']): Modulo {
+    const p = this.proyecto!
+    let n = 1
+    const nombre = () => `${clase === 'clase' ? 'Clase' : 'Modulo'}${n}`
+    while (this.malNombreDeUnidad(nombre())) n++
+    const m: Modulo = { id: nuevoId(), nombre: nombre(), clase, codigo: '' }
+    p.modulos = [...(p.modulos ?? []), m]
+    return p.modulos.at(-1)!
+  }
+  nuevoModulo(clase: Modulo['clase']) {
+    this.cambiar(() => this.verCodigo(this.#moduloNuevo(clase).id, 1))
+  }
+  renombrarModulo(m: Modulo, nombre: string): string {
+    if (nombre === m.nombre) return ''
+    const mal = this.malNombreDeUnidad(nombre, m.id)
+    if (mal) return mal
+    const antes = m.nombre
+    const p = this.proyecto!
+    this.cambiar(() => {
+      renombrarUnidadEnCodigo(p, antes, nombre)
+      for (const l of [...p.formularios.flatMap((f) => listasDe(f).map((l) => l.acciones)), ...(p.procedimientos ?? []).map((q) => q.acciones)]) for (const { accion: a } of recorrer(l)) if (a.tipo === 'codigo' && a.modulo === antes) a.modulo = nombre
+      m.nombre = nombre
+    })
+    codigo.renombrar(antes, nombre)
+    return ''
+  }
+  async eliminarModulo(m: Modulo) {
+    if (!(await preguntar(`Eliminar «${m.nombre}»`, 'Se eliminará con todo su código. Puedes deshacerlo.', 'Eliminar', true))) return
+    this.cambiar(() => {
+      this.proyecto!.modulos = this.proyecto!.modulos?.filter((o) => o.id !== m.id)
+      this.#limpiarPestanas()
+    })
+  }
+  /** Lleva a la rutina de un evento; si no existe, la escribe. */
+  escribirEvento({ formulario: f, evento, control, elemento }: DeEvento) {
+    const nombre = rutinaDe(evento, control, elemento)
+    const suya = rutinaLlamada(f.codigo ?? '', nombre)
+    if (suya) return this.verCodigo(f.id, suya.linea + 1)
+    const e = eventosCodigo(control ?? null).find((e) => e.rutina === nombre)
+    if (!e) return
+    const antes = (f.codigo ?? '').trimEnd()
+    this.cambiar(() => (f.codigo = `${antes}${antes ? '\n\n' : ''}${escribirEvento(e)}`))
+    this.verCodigo(f.id, rutinaLlamada(f.codigo!, nombre)!.linea + 1, 5)
+  }
+  /** Las acciones de un evento pasan al principio de su rutina y dejan de estar en los bloques. */
+  async eventoACodigo({ formulario: f, evento, control, elemento }: DeEvento) {
+    const p = this.proyecto!
+    const lista = elemento ? elemento.acciones : (((control ?? f) as unknown as Record<string, Accion[] | undefined>)[evento])
+    const nombre = rutinaDe(evento, control, elemento)
+    const e = eventosCodigo(control ?? null).find((e) => e.rutina === nombre)
+    if (!lista?.length || !e) return
+    try {
+      const suya = rutinaLlamada(f.codigo ?? '', nombre)
+      const dato = suya?.parametros[0]?.nombre ?? e.datos.split(' ')[0]
+      const DATO: Partial<Record<Evento, string>> = { tecla: 'tecla', alSoltar: 'soltado', alError: 'error' }
+      const entero = completar(p, f)
+      const usados = palabras(`${f.codigo ?? ''} ${entero.controles.map((c) => c.nombre).join(' ')} ${[...(p.modulos ?? []), ...p.formularios, ...(p.procedimientos ?? [])].map((o) => o.nombre).join(' ')}`)
+      const { lineas, avisos } = aCodigo($state.snapshot(lista) as Accion[], {
+        proyecto: p, tablas: this.tablas, formulario: entero, datos: dato && DATO[evento] ? { [DATO[evento]!]: dato } : {},
+        fin: evento === 'antesGuardar' || evento === 'alCerrarse' ? { clase: 'function', nombre } : { clase: 'sub' }, usados,
+      })
+      const antes = (f.codigo ?? '').trimEnd()
+      const texto = suya ? antes.split('\n').toSpliced(suya.linea, 0, ...lineas).join('\n') : `${antes}${antes ? '\n\n' : ''}${escribirEvento(e, `${lineas.join('\n')}\n`)}`
+      this.cambiar(() => {
+        f.codigo = texto.trimEnd() + '\n'
+        lista.splice(0)
+      })
+      this.verCodigo(f.id, rutinaLlamada(f.codigo!, nombre)!.linea + 1)
+      if (avisos.length) await avisar('Ya está en código', avisos.map((a) => `• ${a}`).join('\n'))
+    } catch (x) {
+      await avisar('No se puede pasar a código', mensajeError(x))
+    }
+  }
+  /** Un procedimiento pasa a ser una función pública, y quien lo usaba usa la función. */
+  async procedimientoACodigo(q: Procedimiento) {
+    const p = this.proyecto!
+    try {
+      const existente = p.modulos?.find((m) => m.clase === 'modulo')
+      const { codigo: texto, avisos } = funcionDe($state.snapshot(q) as Procedimiento, p, this.tablas, palabras(existente?.codigo ?? ''))
+      if (existente && rutinaLlamada(existente.codigo, q.nombre)) throw new Error(`«${existente.nombre}» ya tiene una rutina que se llama «${q.nombre}».`)
+      let id = ''
+      this.cambiar(() => {
+        const m = existente ?? this.#moduloNuevo('modulo')
+        id = m.id
+        const antes = m.codigo.trimEnd()
+        m.codigo = `${antes}${antes ? '\n\n' : ''}${texto}`
+        cambiarLlamadas(p, q, m.nombre)
+        p.procedimientos = p.procedimientos?.filter((o) => o.id !== q.id)
+        this.#limpiarPestanas()
+      })
+      this.verCodigo(id, rutinaLlamada(p.modulos!.find((m) => m.id === id)!.codigo, q.nombre)!.linea + 1)
+      if (avisos.length) await avisar('Ya está en código', avisos.map((a) => `• ${a}`).join('\n'))
+    } catch (x) {
+      await avisar('No se puede pasar a código', mensajeError(x))
+    }
+  }
+  /** Los elementos de un menú dan nombre a sus rutinas: al cambiar su texto, cambian con él. */
+  cambiarElementos(c: Control, elementos: ElementoMenu[]) {
+    const f = this.formulario!
+    this.cambiar(() => {
+      const antes = todosLosElementos(c.elementos).map((e) => [e.id, rutinaDe('clic', c, e)] as const)
+      c.elementos = elementos
+      if (!f.codigo) return
+      const ahora = new Map(todosLosElementos(c.elementos).map((e) => [e.id, rutinaDe('clic', c, e)]))
+      // En dos pasos: dos elementos pueden haberse cambiado el nombre entre ellos.
+      const cambios = antes.filter(([id, n]) => ahora.has(id) && ahora.get(id) !== n)
+      for (const [id, n] of cambios) f.codigo = renombrarEnCodigo(f.codigo, n, `${n}__${id}`, false)
+      for (const [id, n] of cambios) f.codigo = renombrarEnCodigo(f.codigo, `${n}__${id}`, ahora.get(id)!, false)
+    })
   }
 
   // ---- Procedimientos y variables ----
@@ -478,6 +644,7 @@ class Estado {
       const texto = JSON.stringify($state.snapshot(this.proyecto)).replaceAll(`"@$${antes}"`, () => `"@$${ahora}"`).replaceAll(`{$${antes}}`, () => `{$${ahora}}`)
       this.proyecto = JSON.parse(texto)
       this.proyecto!.variables!.find((v) => v.nombre === antes)!.nombre = ahora
+      renombrarMiembroEnCodigo(this.proyecto!, 'Globals', antes, ahora)
     })
   }
 

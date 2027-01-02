@@ -10,7 +10,7 @@ export const ACCIONES: [string, [Accion['tipo'], string][]][] = [
   ['Errores', [['intentar', 'Intentar… si falla…'], ['marcar_error', 'Marcar un error en'], ['detener', 'Terminar aquí']]],
   ['Controles y variables', [['poner', 'Poner un valor en'], ['sumar', 'Sumar a'], ['calcular', 'Calcular'], ['mostrar', 'Mostrar'], ['ocultar', 'Ocultar'], ['activar', 'Activar'], ['desactivar', 'Desactivar'], ['enfocar', 'Llevar el cursor a']]],
   ['Ventanas y tiempo', [['abrir', 'Abrir un formulario'], ['informe', 'Abrir o imprimir un informe'], ['cerrar', 'Cerrar este formulario'], ['salir', 'Salir de la aplicación'], ['esperar', 'Esperar']]],
-  ['Procedimientos', [['llamar', 'Usar un procedimiento'], ['devolver', 'Devolver un valor']]],
+  ['Procedimientos', [['llamar', 'Usar un procedimiento'], ['codigo', 'Usar una función escrita en código'], ['devolver', 'Devolver un valor']]],
   ['Administración', [['respaldar', 'Hacer una copia de seguridad'], ['restaurar', 'Restaurar una copia'], ['usuarios', 'Administrar los usuarios'], ['cambiar_clave', 'Cambiar mi contraseña'], ['cerrar_sesion', 'Cerrar la sesión']]],
 ]
 export const CUENTAS: [Grafico['calculo'], string][] = [['contar', 'Cantidad de registros'], ['sumar', 'Suma de'], ['promedio', 'Promedio de'], ['minimo', 'Mínimo de'], ['maximo', 'Máximo de']]

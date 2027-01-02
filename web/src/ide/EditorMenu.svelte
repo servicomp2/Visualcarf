@@ -91,7 +91,7 @@
 
   function aceptar() {
     const nuevos = $state.snapshot(lista) as ElementoMenu[]
-    ide.cambiar(() => (control.elementos = nuevos))
+    ide.cambiarElementos(control, nuevos)
     alCerrar()
   }
 </script>

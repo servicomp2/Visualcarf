@@ -192,6 +192,9 @@ export function tablasUsadas(p: Proyecto, tablas: Tabla[]): Tabla[] {
   ])
   for (const q of p.procedimientos ?? []) pendientes.push(...deAcciones(q.acciones))
   for (const i of p.informes ?? []) pendientes.push(i.tabla, ...elementosDe(i).map((e) => e.relacion?.tabla))
+  // En el código, también pueden estar dentro de una consulta escrita.
+  const codigo = [...p.formularios, ...(p.modulos ?? [])].map((o) => o.codigo ?? '').join('\n').toLowerCase()
+  if (codigo.trim()) pendientes.push(...tablas.filter((t) => codigo.includes(t.nombre.toLowerCase())).map((t) => t.nombre))
   // El motor crea las consultas: necesitan sus tablas.
   for (const c of p.consultas ?? []) pendientes.push(...c.fuentes.map((f) => f.tabla))
   const usadas = new Set<string>()
@@ -240,7 +243,7 @@ export function revisar(p: Proyecto, tablas: Tabla[]): string[] {
     for (const { accion: a, bucles } of recorrer(lista)) {
       const di = (que: string) => avisos.push(`${donde}: ${que}`)
       if (a.tipo === 'abrir' && !existe(a.formulario)) di('abre un formulario que ya no existe.')
-      const opcional = a.tipo === 'llamar' || a.tipo === 'crear_registro'
+      const opcional = a.tipo === 'llamar' || a.tipo === 'codigo' || a.tipo === 'crear_registro'
       if ('control' in a && !(opcional && !a.control) && !hay(a.control)) di(a.control && a.control !== '@' ? 'una acción usa un control que ya no existe.' : 'a una acción le falta el control o la variable.')
       if (DE_REGISTRO.includes(a.tipo) && !f.tabla) di('la acción necesita que el formulario tenga una tabla.')
       if (a.tipo === 'guardar' && evento === 'antesGuardar') di('«Guardar el registro» no puede ir dentro de «Antes de guardar».')

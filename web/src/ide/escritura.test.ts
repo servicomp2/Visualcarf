@@ -1,8 +1,9 @@
+import { renombrarCampo, renombrarControlEnCodigo, renombrarMiembroEnCodigo, renombrarTabla, renombrarUnidadEnCodigo } from './renombrar'
 import { describe, expect, it } from 'vitest'
 import { contextoDe } from '../nucleo/codigo/proyecto'
 import type { Unidad } from '../nucleo/codigo/traducir'
-import type { Columna, Control, Proyecto, Tabla } from '../nucleo/modelo'
-import { alSaltar, colorear, escribirEvento, eventosCodigo, renombrarEnCodigo, sugerir } from './escritura'
+import { crearFormulario, type Accion, type Columna, type Control, type Proyecto, type Tabla } from '../nucleo/modelo'
+import { avisosFunciones, sangradoDeCierre, alSaltar, colorear, escribirEvento, eventosCodigo, renombrarEnCodigo, sugerir } from './escritura'
 
 const control = (nombre: string, tipo: Control['tipo'], extra: Partial<Control> = {}) => ({ id: nombre, nombre, tipo, x: 0, y: 0, ancho: 10, alto: 10, visible: true, activo: true, ...extra }) as Control
 const campo = (nombre: string, tipo: Columna['tipo']): Columna => ({ nombre, tipo, obligatoria: false, clave: nombre === 'id', automatica: false, referencia: null })
@@ -57,5 +58,51 @@ describe('escribir código', () => {
   })
   it('calla donde no toca', () => {
     for (const s of ['x = "txtN|', "' txtN|", 'Dim txtN|', 'x = 1.|', '|']) expect(donde(s)).toEqual([])
+  })
+})
+
+describe('ayudas del editor de código', () => {
+  const cierre = (c: string) => sangradoDeCierre(c, c.length)
+  it('coloca los finales a la altura de su principio', () => {
+    expect(cierre('Sub A()\n    If x Then\n        y = 1\n        End If')).toBe('    ')
+    expect(cierre('Sub A()\n    For i = 1 To 3\n        If x Then\n        End If\n        Next')).toBe('    ')
+    expect(cierre('Sub A()\n    If x Then\n        y = 1\n        Else')).toBe('    ')
+    expect(cierre('Select Case n\n        Case 1')).toBe('    ')
+    expect(cierre('    If x Then y = 1\n    Next')).toBe(null)
+    expect(cierre('x = 1')).toBe(null)
+  })
+  it('una palabra completa no se ofrece cambiar por otra', () => {
+    const u = { nombre: 'M', clase: 'modulo' as const, codigo: 'If' }
+    expect(sugerir(u, 2, [u], { objetos: () => ({}), funciones: {} }).exacta).toBe(true)
+    expect(sugerir({ ...u, codigo: 'Ms' }, 2, [u], { objetos: () => ({}), funciones: {} })).toMatchObject({ exacta: false, lista: [{ texto: 'MsgBox' }] })
+  })
+  it('cambia los nombres en todo el código del proyecto', () => {
+    const f = crearFormulario('frmUno', 'Uno')
+    const g = crearFormulario('frmDos', 'Dos')
+    f.tabla = 'clientes'
+    f.codigo = 'Private Sub txtA_Change()\n    txtA.Text = "txtA" & Me.nombre\nEnd Sub'
+    g.codigo = 'Sub X()\n    frmUno.txtA.Text = txtA\n    Dim c As clientes\n    c.nombre = otro.nombre\n    Reports.r1.Show\nEnd Sub'
+    const p = { formularios: [f, g], modulos: [{ id: 'm', nombre: 'M', clase: 'modulo', codigo: 'Function F()\n    For Each r In DB.clientes\n        F = F & r.nombre\n    Next\nEnd Function' }] } as unknown as Proyecto
+    renombrarControlEnCodigo(p, f, 'txtA', 'txtB')
+    expect(f.codigo).toBe('Private Sub txtB_Change()\n    txtB.Text = "txtA" & Me.nombre\nEnd Sub')
+    expect(g.codigo).toContain('frmUno.txtB.Text = txtA')
+    renombrarCampo(p, 'clientes', 'nombre', 'titulo')
+    expect(f.codigo).toContain('Me.titulo')
+    expect(g.codigo).toContain('c.titulo = otro.nombre')
+    expect(p.modulos![0].codigo).toContain('r.titulo')
+    renombrarTabla(p, 'clientes', 'personas')
+    expect(p.modulos![0].codigo).toContain('In DB.personas')
+    expect(g.codigo).toContain('As personas')
+    renombrarMiembroEnCodigo(p, 'Reports', 'r1', 'r2')
+    renombrarUnidadEnCodigo(p, 'frmUno', 'frmTres')
+    expect(g.codigo).toContain('frmTres.txtB.Text')
+    expect(g.codigo).toContain('Reports.r2.Show')
+  })
+  it('avisa de las funciones que ya no están', () => {
+    const f = crearFormulario('frmUno', 'Uno')
+    const usa = (rutina: string, n: number): Accion => ({ tipo: 'codigo', modulo: 'M', rutina, datos: Array.from({ length: n }, () => ({ nombre: 'x', valor: '1' })), control: '' })
+    f.alAbrirse = [usa('F', 1), usa('G', 1), usa('F', 0), usa('P', 0)]
+    const p = { formularios: [f], modulos: [{ id: 'm', nombre: 'M', clase: 'modulo', codigo: 'Function F(x)\nEnd Function\nPrivate Sub P()\nEnd Sub' }] } as unknown as Proyecto
+    expect(avisosFunciones(p)).toHaveLength(3)
   })
 })

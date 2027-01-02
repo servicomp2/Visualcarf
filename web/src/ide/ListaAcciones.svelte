@@ -9,6 +9,7 @@
   import ListaAcciones from './ListaAcciones.svelte'
   import { MODOS } from './informes'
   import { ACCIONES, CLASES, CUENTAS, ENTRADAS, OPERACIONES } from './logica'
+  import { funcionesDe } from './escritura'
   import SelectorDato from './SelectorDato.svelte'
 
   interface Props {
@@ -30,7 +31,7 @@
   function controles(tipo: Accion['tipo']): Control[] {
     return f.controles.filter((c) => {
       const ficha = CATALOGO[c.tipo]
-      if (tipo === 'poner' || tipo === 'cuenta' || tipo === 'llamar' || tipo === 'crear_registro') return ficha.dato || c.texto !== undefined || c.tipo === 'pestanas'
+      if (tipo === 'poner' || tipo === 'cuenta' || tipo === 'llamar' || tipo === 'codigo' || tipo === 'crear_registro') return ficha.dato || c.texto !== undefined || c.tipo === 'pestanas'
       if (tipo === 'pedir') return ficha.dato || c.texto !== undefined
       if (tipo === 'sumar' || tipo === 'calcular') return ['numero', 'progreso', 'deslizador', 'texto', 'etiqueta'].includes(c.tipo)
       if (tipo === 'mostrar' || tipo === 'ocultar') return !['temporizador', 'menu_contextual'].includes(c.tipo)
@@ -39,7 +40,8 @@
       return ficha.dato || ['boton', 'enlace', 'temporizador', 'navegador', 'menu', 'menu_contextual', 'barra_herramientas', 'pestanas'].includes(c.tipo)
     })
   }
-  const CON_VARIABLES: Accion['tipo'][] = ['poner', 'sumar', 'calcular', 'pedir', 'crear_registro', 'cuenta', 'llamar']
+  const CON_VARIABLES: Accion['tipo'][] = ['poner', 'sumar', 'calcular', 'pedir', 'crear_registro', 'cuenta', 'llamar', 'codigo']
+  const modulos = $derived((p.modulos ?? []).filter((m) => m.clase === 'modulo').map((m) => ({ nombre: m.nombre, funciones: funcionesDe(m.codigo) })))
   const sin = (): Condiciones => ({ unir: 'todas', lista: [] })
   function nueva(tipo: Accion['tipo']): Accion {
     const control = controles(tipo)[0]?.id ?? ''
@@ -68,8 +70,8 @@
       case 'cuenta': return { tipo, tabla, filtro: sin(), calculo: 'contar', campo: '', control }
       case 'llamar': return { tipo, procedimiento: p.procedimientos?.find((o) => o.id !== ide.procedimiento?.id)?.id ?? '', datos: [], control: '' }
       case 'codigo': {
-        const m = p.modulos?.find((m) => m.clase === 'modulo')
-        return { tipo, modulo: m?.nombre ?? '', rutina: '', datos: [], control: '' }
+        const m = modulos.find((m) => m.funciones.length)
+        return { tipo, modulo: m?.nombre ?? '', rutina: m?.funciones[0].nombre ?? '', datos: m?.funciones[0].parametros.map((q) => ({ nombre: q.nombre, valor: '' })) ?? [], control: '' }
       }
       case 'devolver': return { tipo, valor: '' }
       case 'por_cada': return { tipo, tabla, filtro: sin(), acciones: [] }
@@ -98,7 +100,7 @@
   const camposDe = (t: string) => ide.tablas.find((o) => o.nombre === t)?.columnas.filter((c) => !c.automatica).map((c) => c.nombre) ?? []
   /** Las acciones que solo tienen sentido con un formulario delante no se ofrecen en un procedimiento. */
   const DE_FORMULARIO: Accion['tipo'][] = ['guardar', 'validar', 'nuevo', 'eliminar', 'primero', 'anterior', 'siguiente', 'ultimo', 'marcar_error', 'mostrar', 'ocultar', 'activar', 'desactivar', 'enfocar', 'cerrar']
-  const ofrecidas = $derived(ACCIONES.map(([g, l]) => [g, l.filter(([k]) => (ide.formulario ? k !== 'devolver' : !DE_FORMULARIO.includes(k)))] as const).filter(([, l]) => l.length))
+  const ofrecidas = $derived(ACCIONES.map(([g, l]) => [g, l.filter(([k]) => (ide.formulario ? k !== 'devolver' : !DE_FORMULARIO.includes(k)) && (k !== 'codigo' || modulos.length > 0 || lista.some((a) => a.tipo === k)))] as const).filter(([, l]) => l.length))
   const sencillas = ['guardar', 'eliminar']
 </script>
 
@@ -174,6 +176,20 @@
           {#each proc?.parametros ?? [] as q (q)}
             <label class="linea">{q}<CampoValor valor={a.datos.find((d) => d.nombre === q)?.valor ?? ''} {bucles} etiqueta={q} alCambiar={(valor) => en(i, { datos: [...a.datos.filter((d) => d.nombre !== q), { nombre: q, valor }] })} /></label>
           {/each}
+        {:else if a.tipo === 'codigo'}
+          {const clave = $derived(`${a.modulo}.${a.rutina}`)}
+          {const hay = $derived(modulos.some((m) => m.nombre === a.modulo && m.funciones.some((r) => r.nombre === a.rutina)))}
+          <select class="campo" aria-label="Función" aria-invalid={!hay} value={clave} onchange={(e) => {
+            const [modulo, rutina] = e.currentTarget.value.split('.')
+            const r = modulos.find((m) => m.nombre === modulo)?.funciones.find((r) => r.nombre === rutina)
+            en(i, { modulo, rutina, datos: r?.parametros.map((q) => ({ nombre: q.nombre, valor: '' })) ?? [] })
+          }}>
+            {#if !hay}<option value={clave}>{a.rutina ? `${clave} (no disponible)` : 'Ningún módulo tiene funciones públicas'}</option>{/if}
+            {#each modulos as m (m.nombre)}{#if m.funciones.length}<optgroup label={m.nombre}>{#each m.funciones as r (r.nombre)}<option value="{m.nombre}.{r.nombre}">{r.nombre}</option>{/each}</optgroup>{/if}{/each}
+          </select>
+          {#each a.datos as d, k (k)}
+            <label class="linea">{d.nombre}<CampoValor valor={d.valor} {bucles} etiqueta={d.nombre} alCambiar={(valor) => en(i, { datos: a.datos.map((o, j) => (j === k ? { ...o, valor } : o)) })} /></label>
+          {/each}
         {:else if a.tipo === 'esperar'}
           <label class="linea">Milisegundos<input class="campo" aria-label="Milisegundos" type="number" min="1" max="3600000" value={a.ms} onchange={(e) => en(i, { ms: Math.min(3_600_000, Math.max(1, Math.round(Number(e.currentTarget.value)) || 1000)) })} /></label>
         {:else if sencillas.includes(a.tipo)}
@@ -187,8 +203,8 @@
           <CampoValor valor={a.titulo ?? ''} {bucles} etiqueta="Título" placeholder="Título: {f.titulo}" alCambiar={(titulo) => en(i, { titulo })} />
         {/if}
         {#if 'control' in a}
-          {#if ['calcular', 'pedir', 'cuenta'].includes(a.tipo)}<span class="rotulo">Guardar en</span>{:else if a.tipo === 'llamar'}<span class="rotulo">Resultado en (opcional)</span>{:else if a.tipo === 'crear_registro'}<span class="rotulo">Guardar su clave en (opcional)</span>{/if}
-          <SelectorDato valor={a.control} controles={controles(a.tipo)} variables={CON_VARIABLES.includes(a.tipo)} etiqueta="Control" opcional={a.tipo === 'llamar' || a.tipo === 'crear_registro'} alCambiar={(control) => en(i, { control })} />
+          {#if ['calcular', 'pedir', 'cuenta'].includes(a.tipo)}<span class="rotulo">Guardar en</span>{:else if a.tipo === 'llamar' || a.tipo === 'codigo'}<span class="rotulo">Resultado en (opcional)</span>{:else if a.tipo === 'crear_registro'}<span class="rotulo">Guardar su clave en (opcional)</span>{/if}
+          <SelectorDato valor={a.control} controles={controles(a.tipo)} variables={CON_VARIABLES.includes(a.tipo)} etiqueta="Control" opcional={a.tipo === 'llamar' || a.tipo === 'codigo' || a.tipo === 'crear_registro'} alCambiar={(control) => en(i, { control })} />
         {/if}
         {#if 'valor' in a}<CampoValor valor={a.valor} {bucles} etiqueta="Valor" placeholder="Valor" alCambiar={(valor) => en(i, { valor })} />{/if}
         {#if 'texto' in a}<CampoValor parrafo valor={a.texto} {bucles} etiqueta={a.tipo === 'preguntar' ? 'Pregunta' : 'Mensaje'} placeholder="Texto" alCambiar={(texto) => en(i, { texto })} />{/if}

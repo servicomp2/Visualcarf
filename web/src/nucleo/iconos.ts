@@ -52,6 +52,8 @@ export const ICONOS: Record<string, string> = {
   texto_centro: '<path d="M2 3h12M4.5 6.3h7M2 9.7h12M4.5 13h7"/>',
   texto_derecha: '<path d="M2 3h12M7 6.3h7M2 9.7h12M7 13h7"/>',
   sin_formato: '<path d="M4 2.5h8M8 2.5L6.5 9"/><path class="e" d="M8.5 10l4 4M12.5 10l-4 4"/>',
+  codigo: '<path class="g" d="M1.5 2.5h13v11h-13z"/><path d="M6 5.5L3.500 8L6 10.500M10 5.500L12.500 8L10 10.500"/>',
+  clase: '<path class="g" d="M8 1.500l6 3.200v6.600l-6 3.200l-6-3.200v-6.600z"/><path d="M2 4.700l6 3.300l6-3.300M8 8v6.500"/>',
   procedimiento: '<path class="g" d="M1.5 2.5h9v4h-9zM5.5 9.5h9v4h-9z"/><path d="M4 6.5v5h1.5M12 9.5v-5h-1.5"/>',
   variable: '<path d="M4 2.5C2 5.5 2 10.5 4 13.5M12 2.5c2 3 2 8 0 11"/><path class="l" d="M5.8 5.5l4.4 5M10.2 5.5l-4.4 5"/>',
   depurar: '<ellipse class="e" cx="8" cy="9" rx="3.2" ry="4.5"/><path d="M8 4.5v9M5.5 5L4 3.2M10.5 5L12 3.2M4.8 8H2M11.2 8H14M5.2 11l-2 1.5M10.8 11l2 1.5"/>',

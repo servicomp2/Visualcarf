@@ -18,6 +18,8 @@ const INICIALES = {
   propiedades: true,
   /** Editor de órdenes SQL, para quien lo conozca. */
   sql: false,
+  /** Escribir código, además de los bloques. */
+  codigo: false,
 }
 
 function leer(): typeof INICIALES {

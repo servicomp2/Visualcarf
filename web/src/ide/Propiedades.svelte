@@ -14,6 +14,9 @@
   import EditorCondiciones from './EditorCondiciones.svelte'
   import { citas, comparables, filasElemento, filasInforme, filasSeccion, nombreElemento } from './informes'
   import { nombreSeccion, type Elemento, type Informe, type Seccion } from '../nucleo/reporte'
+  import { malNombre } from '../nucleo/codigo/proyecto'
+  import { codigo } from './codigo.svelte'
+  import { renombrarControlEnCodigo, renombrarMiembroEnCodigo, renombrarUnidadEnCodigo } from './renombrar'
   import { pref } from './preferencias.svelte'
   import Reglas from './Reglas.svelte'
   import SelectorIcono from './SelectorIcono.svelte'
@@ -64,11 +67,19 @@
     const otros: { nombre: string }[] = inf ? (p.informes ?? []) : ide.elegidos.length ? ide.contexto.controles.filter((o) => o.id !== primero.id) : p.formularios
     errorNombre = !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(n)
       ? 'Usa letras y números, sin espacios.'
-      : otros.some((o) => o !== primero && o.nombre.toLowerCase() === n.toLowerCase()) ? 'Ese nombre ya está en uso.' : ''
+      : otros.some((o) => o !== primero && o.nombre.toLowerCase() === n.toLowerCase()) ? 'Ese nombre ya está en uso.'
+      : !ide.conCodigo ? '' : !inf && !ide.elegidos.length ? ide.malNombreDeUnidad(n, f.id) : malNombre(n) ? `Ese nombre no vale en el código: ${malNombre(n)}.` : ''
     if (!errorNombre)
       ide.cambiar(() => {
         // Las acciones citan los controles por su nombre: {txtNombre}.
         if (ide.elegidos.length) for (const o of [f, ...p.formularios.filter((o) => heredaDe(p, o, f.id))]) renombrarEnTextos(o, primero.nombre, n)
+        const antes = primero.nombre
+        if (inf) renombrarMiembroEnCodigo(p, 'Reports', antes, n)
+        else if (ide.elegidos.length) renombrarControlEnCodigo(p, f, antes, n)
+        else {
+          renombrarUnidadEnCodigo(p, antes, n)
+          codigo.renombrar(antes, n)
+        }
         if (!inf && !ide.elegidos.length) f.nombre = n
         else primero.nombre = n
       })

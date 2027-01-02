@@ -4,7 +4,6 @@
   import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
   import BarraMenu from '../nucleo/BarraMenu.svelte'
-  import { revisar } from '../nucleo/generador'
   import { anchoUtil } from '../nucleo/reporte'
   import Icono from '../nucleo/Icono.svelte'
   import type { Opcion } from '../nucleo/ListaMenu.svelte'
@@ -26,6 +25,9 @@
   import EditorSql from './EditorSql.svelte'
   import Exportar from './Exportar.svelte'
   import Importar from './Importar.svelte'
+  import { codigo } from './codigo.svelte'
+  import EditorCodigo from './EditorCodigo.svelte'
+  import { eventoPrincipal, eventosCodigo, rutinaLlamada } from './escritura'
   import { depuracion } from './depuracion.svelte'
   import EditorProcedimiento from './EditorProcedimiento.svelte'
   import GuardarPlantilla from './GuardarPlantilla.svelte'
@@ -72,6 +74,34 @@
       document.querySelector('.accion.aqui')?.scrollIntoView({ block: 'center' })
     })
   })
+
+  // En el código, la línea en la que está.
+  $effect(() => {
+    const c = depuracion.parada?.codigo
+    if (!c) return
+    untrack(() => {
+      const id = ide.idDeUnidad(c.unidad)
+      if (id) ide.verCodigo(id, c.linea)
+      ventana.setFocus().catch(() => {})
+    })
+  })
+  // Se revisa al dejar de escribir y al cambiar lo que el código usa.
+  const revisable = $derived(p && ide.conCodigo ? JSON.stringify([p.formularios, p.modulos, p.procedimientos, p.informes, p.variables]) : '')
+  $effect(() => {
+    void [revisable, ide.tablas, ide.conectado]
+    if (revisable) untrack(() => codigo.pronto(() => JSON.parse(JSON.stringify(ide.proyecto)), ide.tablas, ide.conectado))
+  })
+  /** El código de lo que está abierto: el del control elegido o el del formulario. */
+  function verCodigo() {
+    const f = ide.formulario
+    if (!f) return
+    const c = ide.elegidos.length === 1 ? ide.elegidos[0] : undefined
+    const suya = c && eventosCodigo(c).map((e) => rutinaLlamada(f.codigo ?? '', e.rutina)).find(Boolean)
+    if (suya) return ide.verCodigo(f.id, suya.linea + 1)
+    const e = c && eventoPrincipal(c)
+    if (e && !e.elemento) return ide.escribirEvento({ formulario: f, evento: e.evento, control: c })
+    ide.verCodigo(f.id, 1)
+  }
 
   $effect(() => {
     ventana.setTitle(p ? `${ide.sucio ? '• ' : ''}${p.nombre} - VisualCarf` : 'VisualCarf').catch(() => {})
@@ -177,6 +207,10 @@
       formulario: { texto: 'Formulario nuevo', icono: 'formulario', atajo: 'Ctrl+N', hacer: () => ide.nuevoFormulario() },
       informe: { texto: 'Informe nuevo', icono: 'reporte', hacer: () => (ide.creandoInforme = {}) },
       procedimiento: { texto: 'Procedimiento nuevo', icono: 'procedimiento', hacer: () => ide.nuevoProcedimiento() },
+      modulo: { texto: 'Módulo nuevo', icono: 'codigo', hacer: () => ide.nuevoModulo('modulo') },
+      clase: { texto: 'Clase nueva', icono: 'clase', hacer: () => ide.nuevoModulo('clase') },
+      codigo: { texto: 'Código', icono: 'codigo', atajo: 'F7', activo: !!ide.formulario, hacer: verCodigo },
+      objeto: { texto: 'Formulario', icono: 'formulario', atajo: 'Mayús+F7', activo: ide.unidad?.clase === 'formulario', hacer: () => ide.mostrar({ que: 'formulario', id: ide.unidad!.id }) },
       tabla: { texto: 'Tabla nueva', icono: 'tabla', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'tabla_nueva' }) },
       consulta: { texto: 'Consulta nueva', icono: 'consulta', activo: ide.propias.length > 0, hacer: () => ide.nuevaConsulta() },
       base: { texto: 'Administrar la base de datos', icono: 'base', activo: ide.conectado, hacer: () => ide.mostrar({ que: 'base' }) },
@@ -212,7 +246,7 @@
       conexion: { texto: 'Conexión con la base de datos', icono: 'base', hacer: () => (configurar = 'conexion') },
       ejecutar: { texto: depuracion.parada ? 'Continuar' : 'Ejecutar', icono: 'ejecutar', atajo: 'F5', activo: !ocupado, hacer: ejecutar },
       sin_depurar: { texto: 'Ejecutar sin depurar', atajo: 'Ctrl+F5', activo: !ocupado, hacer: () => unaVez(() => ide.ejecutar(false)) },
-      pausar: { texto: 'Pausar en la siguiente acción', icono: 'pausa', activo: depuracion.activa && !depuracion.parada, hacer: () => depuracion.pedir('pausar') },
+      pausar: { texto: ide.conCodigo ? 'Pausar en la siguiente acción o línea' : 'Pausar en la siguiente acción', icono: 'pausa', activo: depuracion.activa && !depuracion.parada, hacer: () => depuracion.pedir('pausar') },
       paso: { texto: 'Paso a paso', icono: 'paso', atajo: 'F8', activo: !!depuracion.parada, hacer: () => depuracion.pedir('paso') },
       sobre: { texto: 'Paso sin entrar en procedimientos', icono: 'paso_sobre', atajo: 'Mayús+F8', activo: !!depuracion.parada, hacer: () => depuracion.pedir('sobre') },
       depuracion: { texto: 'Depuración y salida', icono: 'depurar', marcado: depuracion.abierta, hacer: () => (depuracion.abierta = !depuracion.abierta) },
@@ -224,9 +258,9 @@
     }
   })
   const MENUS = $derived<[string, string[]][]>([
-    ['Archivo', ['formulario', 'informe', 'procedimiento', 'tabla', 'consulta', '-', 'guardar', 'cerrar', '-', 'salir']],
+    ['Archivo', ['formulario', 'informe', 'procedimiento', ...(ide.conCodigo ? ['modulo', 'clase'] : []), 'tabla', 'consulta', '-', 'guardar', 'cerrar', '-', 'salir']],
     ['Editar', ['deshacer', 'rehacer', '-', 'cortar', 'copiar', 'pegar', 'duplicar', 'eliminar', '-', 'todo']],
-    ['Ver', ['herramientas', 'explorador', 'propiedades', 'errores', 'depuracion', 'asistente', '-', 'cuadricula', 'guias']],
+    ['Ver', [...(ide.conCodigo ? ['codigo', 'objeto', '-'] : []), 'herramientas', 'explorador', 'propiedades', 'errores', 'depuracion', 'asistente', '-', 'cuadricula', 'guias']],
     ['Formato', [...ALINEAR.slice(0, 6).map(([k]) => `al-${k}`), '-', 'al-ancho', 'al-alto', '-', 'al-repartir_h', 'al-repartir_v', '-', 'frente', 'fondo', '-', 'propio']],
     ['Proyecto', ['aplicacion', 'variables', 'usuarios', 'conexion', '-', 'generar']],
     ['Base de datos', ['tabla', 'consulta', '-', 'base', 'diagrama', ...(pref.sql ? ['sql'] : []), '-', 'importar', 'exportar', '-', 'conexion']],
@@ -240,9 +274,12 @@
   })))
   const BARRA = ['formulario', 'informe', 'tabla', 'guardar', '-', 'cortar', 'copiar', 'pegar', '-', 'deshacer', 'rehacer', '-', '*ejecutar', 'pausar', 'paso', 'sobre', 'detener', '*generar', '-', ...ALINEAR.map(([k]) => `al-${k}`), '-', 'frente', 'fondo']
 
-  const avisosProyecto = $derived(errores && p ? [...ide.avisosConsultas(), ...revisar(p, ide.tablas)] : [])
+  const avisosProyecto = $derived(errores && p ? ide.avisos() : [])
   /** «frmClientes.btnNuevo: …» lleva a ese control. */
   function irAlError(t: string) {
+    const suyo = codigo.errores[codigo.textos().indexOf(t)]
+    const unidad = suyo && ide.idDeUnidad(suyo.unidad)
+    if (unidad) return ide.verCodigo(unidad, suyo.linea, suyo.columna)
     const [, form, control] = /^([^.:\s]+)(?:\.([^:\s]+))?/.exec(t) ?? []
     const i = p!.informes?.find((i) => i.nombre === form)
     if (i) return ide.mostrar({ que: 'informe', id: i.id })
@@ -256,8 +293,9 @@
     const c = f.controles.find((c) => c.nombre === control)
     if (c) ide.seleccion = [c.id]
   }
-  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'informe' ? (p!.informes?.find((i) => i.id === v.id)?.nombre ?? '') : v.que === 'procedimiento' ? (p!.procedimientos?.find((q) => q.id === v.id)?.nombre ?? '') : v.que === 'consulta' ? (p!.consultas?.find((c) => c.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : { tabla_nueva: 'Tabla nueva', base: 'Base de datos', diagrama: 'Diagrama', sql: 'Órdenes SQL' }[v.que])
-  const ICONO_VISTA: Record<NonNullable<Vista>['que'], string> = { formulario: 'formulario', informe: 'reporte', procedimiento: 'procedimiento', tabla: 'tabla', tabla_nueva: 'tabla', consulta: 'consulta', base: 'base', diagrama: 'diagrama', sql: 'sql' }
+  const nombreCodigo = (id: string) => p!.modulos?.find((m) => m.id === id)?.nombre ?? `${p!.formularios.find((f) => f.id === id)?.nombre ?? ''} (código)`
+  const nombreVista = (v: NonNullable<Vista>) => (v.que === 'formulario' ? (p!.formularios.find((f) => f.id === v.id)?.nombre ?? '') : v.que === 'informe' ? (p!.informes?.find((i) => i.id === v.id)?.nombre ?? '') : v.que === 'procedimiento' ? (p!.procedimientos?.find((q) => q.id === v.id)?.nombre ?? '') : v.que === 'consulta' ? (p!.consultas?.find((c) => c.id === v.id)?.nombre ?? '') : v.que === 'tabla' ? v.nombre : v.que === 'codigo' ? nombreCodigo(v.id) : { tabla_nueva: 'Tabla nueva', base: 'Base de datos', diagrama: 'Diagrama', sql: 'Órdenes SQL' }[v.que])
+  const ICONO_VISTA: Record<NonNullable<Vista>['que'], string> = { formulario: 'formulario', informe: 'reporte', procedimiento: 'procedimiento', tabla: 'tabla', tabla_nueva: 'tabla', consulta: 'consulta', base: 'base', diagrama: 'diagrama', sql: 'sql', codigo: 'codigo' }
   const clave = (v: Vista) => JSON.stringify(v)
 
   function tecla(e: KeyboardEvent) {
@@ -269,6 +307,7 @@
     }
     if (e.key === 'F5') return hacer(e.shiftKey ? 'detener' : e.ctrlKey ? 'sin_depurar' : 'ejecutar')
     if (e.key === 'F8') return hacer(e.shiftKey ? 'sobre' : 'paso')
+    if (e.key === 'F7' && ide.conCodigo) return hacer(e.shiftKey ? 'objeto' : 'codigo')
     if (e.key === 'F4' && !e.altKey) {
       e.preventDefault()
       pref.propiedades = true
@@ -347,6 +386,8 @@
             {#key ide.informe.id}<LienzoInforme bind:this={lienzoInforme} />{/key}
           {:else if ide.procedimiento}
             {#key ide.procedimiento.id}<EditorProcedimiento procedimiento={ide.procedimiento} />{/key}
+          {:else if ide.unidad}
+            {#key ide.unidad.id}<EditorCodigo unidad={ide.unidad} />{/key}
           {:else if vista?.que === 'tabla_nueva'}
             <EditorTabla tabla={null} />
           {:else if tabla}
@@ -373,7 +414,7 @@
           <section class="errores">
             {@render panel(`Lista de errores (${avisosProyecto.length})`, () => (errores = false))}
             <div>
-              {#each avisosProyecto as t (t)}<button onclick={() => irAlError(t)}><Icono nombre="error" medida={14} />{t}</button>
+              {#each avisosProyecto as t, i (i)}<button onclick={() => irAlError(t)}><Icono nombre="error" medida={14} />{t}</button>
               {:else}<p><Icono nombre="correcto" medida={14} />No hay errores. La aplicación se puede generar.</p>{/each}
             </div>
           </section>

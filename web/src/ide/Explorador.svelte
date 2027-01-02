@@ -4,7 +4,7 @@
   import Icono from '../nucleo/Icono.svelte'
   import type { Opcion } from '../nucleo/ListaMenu.svelte'
   import MenuContextual from '../nucleo/MenuContextual.svelte'
-  import { MOTORES, type Consulta, type Formulario, type Tabla } from '../nucleo/modelo'
+  import { MOTORES, type Consulta, type Formulario, type Modulo, type Tabla } from '../nucleo/modelo'
   import type { Informe } from '../nucleo/reporte'
   import { ide, type Arrastre } from './estado.svelte'
   import { cantidad, duplicarTabla, eliminarTabla, iconoCampo, pedirNombreTabla, registros, vaciarTabla } from './tablas'
@@ -34,11 +34,17 @@
     const f = menu!.f
     const que: Record<string, () => unknown> = {
       abrir: () => ide.mostrar({ que: 'formulario', id: f.id }),
+      codigo: () => ide.verCodigo(f.id),
       inicio: () => ide.cambiar(() => (p.inicio = f.id)),
       duplicar: () => ide.duplicarFormulario(f),
       eliminar: () => ide.eliminarFormulario(f),
     }
     que[q.id]?.()
+  }
+  let menuModulo = $state<{ m: Modulo; x: number; y: number } | null>(null)
+  function hacerModulo(q: Opcion) {
+    if (q.id === 'abrir') ide.verCodigo(menuModulo!.m.id)
+    else ide.eliminarModulo(menuModulo!.m)
   }
   let menuTabla = $state<{ t: Tabla; x: number; y: number } | null>(null)
   let menuConsulta = $state<{ c: Consulta; x: number; y: number } | null>(null)
@@ -122,6 +128,17 @@
       {/each}
       <button class="item" ondblclick={() => alConfigurar('variables')} onkeydown={(e) => { if (e.key === 'Enter') alConfigurar('variables') }} title="Doble clic para editarlas"><Icono nombre="variable" /><span>Variables de la aplicación ({p.variables?.length ?? 0})</span></button>
     </details>
+    {#if ide.conCodigo}
+      <details open class="modulos">
+        <summary><Icono nombre="abrir" />Módulos y clases</summary>
+        {#each p.modulos ?? [] as m (m.id)}
+          <button class="item" data-modulo={m.nombre} aria-current={ide.unidad?.id === m.id} title={m.clase === 'clase' ? 'Clase' : 'Módulo'} onclick={() => ide.verCodigo(m.id)}
+            onkeydown={(e) => { if (e.key === 'Delete') ide.eliminarModulo(m) }} oncontextmenu={(e) => { e.preventDefault(); menuModulo = { m, x: e.clientX, y: e.clientY } }}><Icono nombre={m.clase === 'clase' ? 'clase' : 'codigo'} /><span>{m.nombre}</span></button>
+        {/each}
+        <button class="item nuevo" onclick={() => ide.nuevoModulo('modulo')}><Icono nombre="mas" medida={13} /><span>Módulo nuevo</span></button>
+        <button class="item nuevo" onclick={() => ide.nuevoModulo('clase')}><Icono nombre="mas" medida={13} /><span>Clase nueva</span></button>
+      </details>
+    {/if}
     <details open class="tablas">
       <summary><Icono nombre="base" />{p.conexion ? MOTORES[p.conexion.motor].nombre : 'Base de datos'}</summary>
       {#each ide.propias as t (t.nombre)}
@@ -171,11 +188,14 @@
 </div>
 {#if menu}
   <MenuContextual x={menu.x} y={menu.y} alElegir={hacer} alCerrar={() => setTimeout(() => (menu = null))}
-    opciones={[o('abrir', 'Abrir', 'abrir'), o('inicio', 'Usar como inicio', 'inicio', p.inicio !== menu.f.id), o('duplicar', 'Duplicar', 'copiar'), o('s', '-'), o('eliminar', 'Eliminar', 'eliminar')]} />
+    opciones={[o('abrir', 'Abrir', 'abrir'), ...(ide.conCodigo ? [o('codigo', 'Ver código', 'codigo')] : []), o('inicio', 'Usar como inicio', 'inicio', p.inicio !== menu.f.id), o('duplicar', 'Duplicar', 'copiar'), o('s', '-'), o('eliminar', 'Eliminar', 'eliminar')]} />
 {/if}
 {#if menuInforme}
   <MenuContextual x={menuInforme.x} y={menuInforme.y} alElegir={hacerInforme} alCerrar={() => setTimeout(() => (menuInforme = null))}
     opciones={[o('abrir', 'Abrir', 'abrir'), o('previa', 'Vista previa', 'reporte', ide.conectado && !!menuInforme.i.tabla), o('duplicar', 'Duplicar', 'copiar'), o('s', '-'), o('eliminar', 'Eliminar', 'eliminar')]} />
+{/if}
+{#if menuModulo}
+  <MenuContextual x={menuModulo.x} y={menuModulo.y} alElegir={hacerModulo} alCerrar={() => setTimeout(() => (menuModulo = null))} opciones={[o('abrir', 'Abrir', 'abrir'), o('s', '-'), o('eliminar', 'Eliminar', 'eliminar')]} />
 {/if}
 
 {#if menuTabla}
@@ -205,7 +225,8 @@
   summary::-webkit-details-marker { display: none; }
   summary::before { content: '▸'; flex: none; width: 12px; color: var(--tenue); text-align: center; }
   details[open] > summary::before { content: '▾'; }
-  .formularios > .item, .informes > .item, .procedimientos > .item, .consultas > .item { padding-left: 24px; }
+  .formularios > .item, .informes > .item, .procedimientos > .item, .modulos > .item, .consultas > .item { padding-left: 24px; }
+  .item.nuevo { color: var(--tenue); }
   .cuantos { padding-left: 8px; color: var(--tenue); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: inherit; }
   .rama { padding-left: 28px; color: var(--tenue); }
   .ramita { display: flex; align-items: center; gap: 6px; height: 22px; padding-left: 16px; }

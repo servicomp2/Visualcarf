@@ -6,8 +6,8 @@ import { analizar, esReservada, type Rutina } from '../nucleo/codigo/sintaxis'
 import type { Contexto, Unidad } from '../nucleo/codigo/traducir'
 import { CONSTANTES, FUNCIONES, tipoBasico } from '../nucleo/codigo/valores'
 import { DE_PANTALLA, MIEMBROS_INFORME } from '../nucleo/codigo/ventana'
-import { todosLosElementos, type Evento } from '../nucleo/acciones'
-import type { Control, ElementoMenu, Formulario } from '../nucleo/modelo'
+import { listasDe, recorrer, todosLosElementos, type Evento } from '../nucleo/acciones'
+import type { Accion, Control, ElementoMenu, Formulario, Proyecto } from '../nucleo/modelo'
 
 const TROZO = /('.*$)|("(?:[^"]|"")*"?)|(#[^#\s][^#]*#)|([\p{L}_][\p{L}\p{N}_]*)|(\d+(?:\.\d+)?)|([^'"#\p{L}_\d]+|.)/gmu
 export type Color = 'comentario' | 'texto' | 'numero' | 'palabra' | 'funcion' | ''
@@ -52,7 +52,30 @@ export function alSaltar(codigo: string, posicion: number): { sangrado: string; 
   return { sangrado, cierre: sigue?.[1] ? '' : `${suyo}End ${palabra}` }
 }
 
+const CIERRA = /^\s*(?:end\s+(?:sub|function|property|if|select|with|try)|next|loop|wend)\b/i
+const MEDIO = /^\s*(?:else|elseif|catch|finally|case)\b/i
+/** El sangrado que le toca a una línea que cierra o parte un bloque, o `null` si no es de esas. */
+export function sangradoDeCierre(codigo: string, posicion: number): string | null {
+  const lineas = codigo.slice(0, posicion).split('\n')
+  const esta = sinComentario(lineas.pop()!)
+  if (!CIERRA.test(esta) && !MEDIO.test(esta)) return null
+  let dentro = 0
+  for (const s of lineas.reverse().map(sinComentario)) {
+    if (CIERRA.test(s)) dentro++
+    else if (ABRE.test(s) && !MEDIO.test(s) && dentro-- === 0) return /^\s*/.exec(s)![0] + (/^\s*case\b/i.test(esta) ? '    ' : '')
+  }
+  return null
+}
+
 // ---- Cambios de nombre ----
+
+/** Cambia un nombre solo detrás de otros: «DB.Clientes», «As Clientes». `tras` mira lo que hay justo antes. */
+export const renombrarTras = (codigo: string, tras: RegExp, antes: string, ahora: string): string =>
+  codigo.split('\n').map((linea) => {
+    let hecho = ''
+    for (const m of linea.matchAll(TROZO)) hecho += m[4]?.toLowerCase() === antes.toLowerCase() && tras.test(hecho) ? ahora : m[0]
+    return hecho
+  }).join('\n')
 
 /** Cambia un nombre donde se usa como tal: ni en los textos ni en los comentarios. También en sus eventos: «btnUno_Click». */
 export function renombrarEnCodigo(codigo: string, antes: string, ahora: string, eventos = true): string {
@@ -98,6 +121,26 @@ export function escribirEvento(e: EventoCodigo, cuerpo = ''): string {
 export const rutinasDe = (codigo: string): Rutina[] => analizar(codigo).arbol.rutinas
 export const rutinaLlamada = (codigo: string, nombre: string): Rutina | undefined => rutinasDe(codigo).find((r) => r.nombre.toLowerCase() === nombre.toLowerCase())
 
+/** Lo que falla en las acciones que usan una función escrita en código. */
+export function avisosFunciones(p: Proyecto): string[] {
+  const avisos: string[] = []
+  const mirar = (donde: string, l: Accion[]) => {
+    for (const { accion: a } of recorrer(l)) {
+      if (a.tipo !== 'codigo') continue
+      const m = p.modulos?.find((m) => m.clase === 'modulo' && m.nombre === a.modulo)
+      const r = m && funcionesDe(m.codigo).find((r) => r.nombre.toLowerCase() === a.rutina.toLowerCase())
+      if (!m) avisos.push(`${donde}: ${a.modulo ? `el módulo «${a.modulo}» ya no existe.` : 'elige la función que se usa.'}`)
+      else if (!r) avisos.push(`${donde}: ${a.rutina ? `«${a.modulo}» no tiene la función pública «${a.rutina}».` : 'elige la función que se usa.'}`)
+      else if (a.datos.length > r.parametros.length || r.parametros.slice(a.datos.length).some((q) => !q.opcional)) avisos.push(`${donde}: «${a.modulo}.${r.nombre}» recibe otros datos. Vuelve a elegirla.`)
+    }
+  }
+  for (const f of p.formularios) for (const l of listasDe(f)) mirar(f.nombre, l.acciones)
+  for (const q of p.procedimientos ?? []) mirar(q.nombre, q.acciones)
+  return avisos
+}
+/** Las que un módulo enseña a los demás. */
+export const funcionesDe = (codigo: string) => rutinasDe(codigo).filter((r) => r.publica && (r.clase === 'sub' || r.clase === 'function'))
+
 // ---- Sugerencias ----
 
 export interface Sugerencia {
@@ -110,10 +153,10 @@ const TIPOS = ['String', 'Integer', 'Long', 'Double', 'Currency', 'Boolean', 'Da
 const CONSTANTE: Record<string, string> = Object.fromEntries(['vbCrLf', 'vbNewLine', 'vbTab', 'vbOKOnly', 'vbOKCancel', 'vbYesNoCancel', 'vbYesNo', 'vbCritical', 'vbQuestion', 'vbExclamation', 'vbInformation', 'vbSuccess', 'vbOK', 'vbCancel', 'vbYes', 'vbNo'].map((n) => [n.toLowerCase(), n]))
 
 /** Lo que se puede escribir en una posición, y desde dónde se sustituye. */
-export function sugerir(u: Unidad, posicion: number, todas: Unidad[], contexto: Contexto): { desde: number; lista: Sugerencia[] } {
+export function sugerir(u: Unidad, posicion: number, todas: Unidad[], contexto: Contexto): { desde: number; lista: Sugerencia[]; exacta: boolean } {
   const codigo = u.codigo
   const linea = codigo.slice(codigo.lastIndexOf('\n', posicion - 1) + 1, posicion)
-  const nada = { desde: posicion, lista: [] }
+  const nada = { desde: posicion, lista: [], exacta: false }
   // Dentro de un texto o de un comentario no se sugiere nada.
   const limpia = linea.replace(/"(?:[^"]|"")*"/g, (t) => '_'.repeat(t.length))
   if (/["']/.test(limpia)) return nada
@@ -125,7 +168,8 @@ export function sugerir(u: Unidad, posicion: number, todas: Unidad[], contexto: 
     const vistos = new Set<string>()
     const vale = l.filter((s) => s.texto.toLowerCase().includes(escrito) && s.texto.toLowerCase() !== escrito && !vistos.has(s.texto.toLowerCase()) && vistos.add(s.texto.toLowerCase()))
     const empieza = (s: Sugerencia) => Number(!s.texto.toLowerCase().startsWith(escrito))
-    return { desde, lista: vale.sort((a, b) => empieza(a) - empieza(b) || a.texto.localeCompare(b.texto)).slice(0, 60) }
+    // Una palabra ya completa no se cambia por otra que la contiene: «If» no es «ElseIf».
+    return { desde, exacta: l.some((s) => s.texto.toLowerCase() === escrito), lista: vale.sort((a, b) => empieza(a) - empieza(b) || a.texto.localeCompare(b.texto)).slice(0, 60) }
   }
   const miembros = (l: readonly string[] | undefined) => elegir((l ?? []).map((texto) => ({ texto, clase: 'miembro' })))
   const publicas = (o: Unidad): string[] => {

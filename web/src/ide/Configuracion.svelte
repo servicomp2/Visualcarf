@@ -81,6 +81,7 @@
         </fieldset>
         <fieldset>
           <legend>Opciones avanzadas</legend>
+          {@render marca('Escribir código en los formularios, módulos y clases', pref.codigo, (v) => (pref.codigo = v))}
           {@render marca('Editor de órdenes SQL, en el menú Base de datos', pref.sql, (v) => (pref.sql = v))}
         </fieldset>
       {:else if actual === 'disenador'}

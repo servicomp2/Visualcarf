@@ -4,8 +4,8 @@
 Uso: xvfb-run -a -s "-screen 0 1700x900x24" herramientas/e2e_codigo.py [carpeta para las capturas]
 VCARF_PARTE=app usa el código en una aplicación; VCARF_PARTE=ide lo escribe en el IDE y la ejecuta.
 """
-import json, os, shutil, sqlite3, subprocess, sys, traceback
-from e2e import RAIZ, TMP, Navegador
+import json, os, shutil, sqlite3, subprocess, sys, time, traceback
+from e2e import ELEMENTO, RAIZ, TMP, Navegador
 from e2e_controles import MOTOR, c, e, poner, texto
 
 MODULO = """
@@ -313,10 +313,161 @@ def app():
     print("Código en la aplicación: correcto")
 
 
+def teclea(n, escrito):
+    """Escribe en el editor donde esté el cursor."""
+    n._pedir("POST", f"/element/{n.espera('#codigo')[ELEMENTO]}/value", {"text": escrito})
+
+
+def codigo_es(n, esperado, que):
+    try:
+        n.cumple("return document.querySelector('#codigo')?.value === " + json.dumps(esperado), que)
+    except AssertionError:
+        print(repr(n.js("return document.querySelector('#codigo')?.value")))
+        raise
+
+
+def ver(n, que):
+    """Abre el formulario o un módulo desde el explorador."""
+    n.clic(".arbol .item", que)
+
+
+def usar_ide(n):
+    n.escribe("#nombre-proyecto", "Con codigo")
+    n.escribe("#carpeta-proyecto", str(TMP))
+    n.clic("button", "Crear proyecto")
+    n.clic(".herramientas [aria-label='Formulario nuevo']")
+    n.espera(".ventana > .barra", "Formulario nuevo")
+    assert not n.busca(".modulos"), "el código está oculto hasta que se activa"
+    n.clic(".herramientas [aria-label=Configuración]")
+    n.js("[...document.querySelectorAll('.dialogo label')].find(l => l.textContent.includes('Escribir código')).querySelector('input').click()")
+    n.clic(".dialogo .cerrar")
+
+    def pieza(id, nombre):
+        n.js("const b = document.querySelector(`[data-control=${arguments[0]}]`); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))", id)
+        n.cumple(f"return document.querySelector('.propiedades #prop-nombre')?.value === '{nombre}'", f"se añade {nombre}")
+    pieza("texto", "txtTexto")
+    pieza("boton", "btnBoton")
+
+    # Un módulo: el final se escribe solo y el nombre se cambia en todas partes.
+    n.clic(".modulos .item", "Módulo nuevo")
+    n.espera("#codigo")
+    teclea(n, "Public Function Doble(n)\nReturn n * 2")
+    codigo_es(n, "Public Function Doble(n)\n    Return n * 2\nEnd Function", "sangra y cierra la función")
+    n.escribe("#modulo-nombre", "Date")
+    n.js("document.activeElement.blur()")
+    n.espera(".editor-codigo .error")
+    n.escribe("#modulo-nombre", "Calculos")
+    n.js("document.activeElement.blur()")
+    n.espera(".modulos .item", "Calculos")
+
+    # F7 lleva al código del control elegido.
+    ver(n, "frmNuevo")
+    n.js("const e = [...document.querySelectorAll('.propiedades .objeto option')].find(o => o.textContent.startsWith('btnBoton')); const s = e.parentElement; s.value = e.value; s.dispatchEvent(new Event('change', {bubbles: true}))")
+    n.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'F7', bubbles: true, cancelable: true}))")
+    codigo_es(n, "Private Sub btnBoton_Click()\n    \nEnd Sub\n", "se escribe la rutina del evento")
+    n.cumple("return document.activeElement.id === 'codigo' && document.querySelector('#codigo-evento').value === 'btnBoton_Click'", "el cursor está dentro")
+    teclea(n, "If txtTexto.Text = \"\" Then\nMsgB")
+    n.espera(".opciones [aria-selected=true]")
+    n.captura("c1-sugerencias")
+    teclea(n, "\n \"Falta\"\nEnd If\n")
+    codigo_es(n, "Private Sub btnBoton_Click()\n    If txtTexto.Text = \"\" Then\n        MsgBox \"Falta\"\n    End If\n    \nEnd Sub\n", "acepta la sugerencia y coloca End If")
+    teclea(n, "txtTexto.Texx = Calculos.Doble(4)")
+    n.espera(".editor-codigo footer .falla", seg=5)
+    assert "Texx" in n.js("return document.querySelector('.editor-codigo footer .falla').textContent")
+    n.cumple("return document.querySelector('.margen .mal')?.dataset.linea === '5'", "el error se marca en su línea")
+    n.captura("c2-error")
+    n.js("const c = document.querySelector('#codigo'); const k = c.value.indexOf('Texx'); c.setSelectionRange(k, k + 4); document.execCommand('insertText', false, 'Text')")
+    n.cumple("return !document.querySelector('.margen .mal')", "sin errores")
+    # Deshacer es el del propio editor.
+    n.js("document.execCommand('undo')")
+    n.cumple("return document.querySelector('#codigo').value.includes('Texx')", "deshace lo escrito")
+    n.js("document.execCommand('redo')")
+    n.cumple("return document.querySelector('#codigo').value.includes('.Text = Calculos')", "y lo rehace")
+
+    # El evento del formulario, desde las listas.
+    n.elige("#codigo-objeto", "Form")
+    n.elige("#codigo-evento", "Form_Load")
+    n.cumple("return document.querySelector('#codigo').value.includes('Private Sub Form_Load()')", "se añade Form_Load")
+    teclea(n, "Dim i, total\nFor i = 1 To 3\ntotal = total + Calculos.Doble(i)\nNext\ntxtTexto.Text = total")
+    n.cumple("return document.querySelector('#codigo').value.endsWith(`Private Sub Form_Load()\n    Dim i, total\n    For i = 1 To 3\n        total = total + Calculos.Doble(i)\n    Next\n    txtTexto.Text = total\nEnd Sub\n`)", "el bucle queda sangrado")
+    linea = n.js("return document.querySelector('#codigo').value.split('\\n').findIndex(l => l.includes('total + Calculos')) + 1")
+    n.clic(f".margen [data-linea='{linea}']")
+    n.espera(f".margen .para[data-linea='{linea}']")
+
+    # Cambiar el nombre de un control llega al código.
+    ver(n, "frmNuevo")
+    n.js("const e = [...document.querySelectorAll('.propiedades .objeto option')].find(o => o.textContent.startsWith('txtTexto')); const s = e.parentElement; s.value = e.value; s.dispatchEvent(new Event('change', {bubbles: true}))")
+    n.clic(".propiedades button[aria-label=Propiedades], .propiedades button[title=Propiedades]")
+    n.escribe("#prop-nombre", "txtSuma")
+    n.js("document.activeElement.blur()")
+
+    # Un bloque en el mismo botón, que pasa a código.
+    n.js("const e = [...document.querySelectorAll('.propiedades .objeto option')].find(o => o.textContent.startsWith('btnBoton')); const s = e.parentElement; s.value = e.value; s.dispatchEvent(new Event('change', {bubbles: true}))")
+    n.clic(".propiedades button[aria-label=Eventos], .propiedades button[title=Eventos]")
+    n.clic(".acciones button", "Añadir acción")
+    n.elige("[aria-label='Acción 1']", "codigo")
+    n.cumple("return document.querySelector('[aria-label=Función]')?.value === 'Calculos.Doble' && !!document.querySelector('[aria-label=n]')", "la acción ofrece la función y su dato")
+    n.escribe("[aria-label=n]", "{txtSuma}")
+    n.captura("c3-bloque")
+    n.clic(".acciones .codigo button", "Pasar a código")
+    n.cumple("return document.querySelector('#codigo')?.value.startsWith('Private Sub btnBoton_Click()\\n    Calculos.Doble txtSuma.Value\\n    If txtSuma.Text')", "la acción pasa al principio de su rutina")
+    assert "txtTexto" not in n.js("return document.querySelector('#codigo').value")
+
+    # Depurar: se para en la línea, enseña las variables, calcula y entra en la función.
+    linea += 1
+    n.cumple(f"return document.querySelector(\".margen .para\")?.dataset.linea === '{linea}'", "la parada sigue junto a su línea")
+    n.clic(".herramientas [aria-label=Ejecutar]")
+    n.cumple(f"return document.querySelector('.margen .aqui')?.dataset.linea === '{linea}'", "se para en la línea", 20)
+    datos = lambda: n.js("return document.querySelector('.depuracion .datos').innerText")
+    assert "total" in datos() and "i" in datos(), datos()
+    n.escribe(".depuracion input", "Calculos.Doble(i) + 100")
+    n.clic(".depuracion button", "Ver")
+    n.cumple("return document.querySelector('.depuracion').innerText.includes('102')", "calcula una expresión con las funciones del proyecto")
+    n.captura("c4-parada")
+    n.clic(".herramientas [aria-label='Paso a paso']")
+    n.cumple("return document.querySelector('#modulo-nombre')?.value === 'Calculos' && document.querySelector('.margen .aqui')?.dataset.linea === '2'", "entra en la función del módulo")
+    n.clic(".herramientas [aria-label='Paso a paso']")
+    n.cumple("return document.querySelector('#codigo-objeto') && document.querySelector('.margen .aqui')", "y vuelve a quien la llamó")
+    n.clic(".herramientas [aria-label=Continuar]")
+    n.cumple(f"return document.querySelector('.margen .aqui')?.dataset.linea === '{linea}' && /\\b2\\b/.test(document.querySelector('.depuracion .datos').innerText)", "se para en la vuelta siguiente")
+    # Sin la parada, sigue hasta el final.
+    n.clic(f".margen [data-linea='{linea}']")
+    n.clic(".herramientas [aria-label=Continuar]")
+    n.cumple("return !document.querySelector('.margen .aqui') && !!document.querySelector('footer.probando')", "quitar la parada vale en marcha")
+    time.sleep(1)
+    assert not n.js("return document.querySelector('.depuracion').innerText.includes('Error')")
+    n.clic(".herramientas [aria-label=Detener]")
+
+
+def ide():
+    n = Navegador(os.environ.get("VCARF_IDE", RAIZ / "target/debug/visualcarf"))
+    try:
+        usar_ide(n)
+    except BaseException:
+        traceback.print_exc()
+        n.captura("fallo-ide")
+        raise
+    finally:
+        n.cerrar()
+    p = json.loads((TMP / "con-codigo/con-codigo.vcarf").read_text())
+    assert p["modulos"][0]["nombre"] == "Calculos" and "programa" not in p, "el proyecto guarda lo escrito y no lo traducido"
+    # La misma aplicación, sin depurar.
+    n = Navegador(MOTOR, ["--proyecto", str(traducir(p, "con-codigo/listo.vcarf"))])
+    try:
+        n.cumple("return document.querySelector('[data-nombre=txtSuma] input')?.value === '12'", "Form_Load suma con la función del módulo")
+        n.clic("[data-nombre=btnBoton] button")
+        n.cumple("return document.querySelector('[data-nombre=txtSuma] input').value === '8'", "el botón hace lo escrito")
+    finally:
+        n.cerrar()
+    print("Código en el IDE, con módulos, bloques y depurador: correcto")
+
+
 if __name__ == "__main__":
     parte = os.environ.get("VCARF_PARTE")
     try:
         if parte != "ide":
             app()
+        if parte != "app":
+            ide()
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

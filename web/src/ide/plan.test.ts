@@ -168,8 +168,8 @@ describe('plan de la IA', () => {
     const agregar = esquema.properties.operaciones.items.anyOf.find((o) => o.properties.op.enum[0] === 'agregar_control')!
     expect([...agregar.properties.tipo!.enum].sort()).toEqual(Object.keys(CATALOGO).sort())
     expect(Object.keys(control({})).sort()).toEqual([...agregar.required].sort())
-    // Toda acción del editor se puede pedir a la IA.
+    // Toda acción del editor se puede pedir a la IA, menos las de código: el asistente trabaja con bloques.
     const tipos = agregar.properties.acciones!.items.properties.tipo.enum
-    expect([...tipos].sort()).toEqual([...ACCIONES.flatMap(([, l]) => l.map(([k]) => k)), 'sino', 'fin'].sort())
+    expect([...tipos].sort()).toEqual([...ACCIONES.flatMap(([, l]) => l.map(([k]) => k)).filter((k) => k !== 'codigo'), 'sino', 'fin'].sort())
   })
 })

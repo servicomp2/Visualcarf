@@ -5,6 +5,7 @@
   import Acciones from './Acciones.svelte'
   import { ide } from './estado.svelte'
   import { SISTEMA } from './logica'
+  import { renombrarUnidadEnCodigo } from './renombrar'
 
   let { procedimiento: q }: { procedimiento: Procedimiento } = $props()
   const NOMBRE = /^[\p{L}_][\p{L}\p{N}_]*$/u
@@ -15,7 +16,12 @@
   function renombrar(e: Event & { currentTarget: HTMLInputElement }) {
     const n = e.currentTarget.value.trim()
     error = !NOMBRE.test(n) ? 'Usa letras y números, sin espacios.' : otra(n) ? 'Ese nombre ya está en uso.' : ''
-    if (!error) ide.cambiar(() => (q.nombre = n))
+    if (!error && ide.conCodigo) error = ide.malNombreDeUnidad(n, q.id)
+    if (!error)
+      ide.cambiar(() => {
+        renombrarUnidadEnCodigo(ide.proyecto!, q.nombre, n)
+        q.nombre = n
+      })
   }
   /** Las acciones que lo llaman, en todo el proyecto. */
   function llamadas() {
@@ -52,6 +58,7 @@
   <header>
     <Icono nombre="procedimiento" medida={20} />
     <input class="campo" aria-label="Nombre del procedimiento" id="proc-nombre" value={q.nombre} onchange={renombrar} />
+    {#if ide.conCodigo && q.acciones.length}<button class="btn" title="Pasa a ser una función de un módulo" onclick={() => ide.procedimientoACodigo(q)}><Icono nombre="codigo" />Pasar a código</button>{/if}
     <button class="btn peligro" onclick={() => ide.eliminarProcedimiento(q)}>Eliminar</button>
   </header>
   {#if error}<p class="error" role="alert">{error}</p>{/if}

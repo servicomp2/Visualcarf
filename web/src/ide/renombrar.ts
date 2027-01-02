@@ -1,10 +1,33 @@
 // Lo que hay que cambiar en un proyecto cuando una tabla, una consulta o un campo cambia de nombre.
 import { listasDe, recorrer } from '../nucleo/acciones'
 import { contextoDe } from '../nucleo/generador'
+import { unidadesDelFormulario } from '../nucleo/codigo/eventos'
+import { renombrarEnCodigo, renombrarTras } from './escritura'
 import type { Accion, Control, Formulario, Proyecto } from '../nucleo/modelo'
 import { elementosDe, type Informe } from '../nucleo/reporte'
 
 type Objeto = Record<string, unknown>
+
+/** Todo lo escrito en código, para cambiarlo. `f`, si es de un formulario. */
+function enCodigo(p: Proyecto, cambiar: (codigo: string, f?: Formulario) => string) {
+  for (const f of p.formularios) if (f.codigo) f.codigo = cambiar(f.codigo, f)
+  for (const m of p.modulos ?? []) m.codigo = cambiar(m.codigo)
+}
+const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Un control: en su formulario, en los que heredan de él y, desde fuera, detrás del nombre del formulario. */
+export function renombrarControlEnCodigo(p: Proyecto, f: Formulario, antes: string, ahora: string) {
+  const suyos = p.formularios.filter((o) => unidadesDelFormulario(p, o).includes(f.nombre))
+  const fuera = new RegExp(`(?<![\\p{L}\\p{N}_.])(?:${suyos.map((o) => escapar(o.nombre)).join('|')})\\s*\\.\\s*$`, 'iu')
+  enCodigo(p, (c, o) => renombrarTras(o && suyos.includes(o) ? renombrarEnCodigo(c, antes, ahora) : c, fuera, antes, ahora))
+}
+/** Un formulario, un módulo, una clase o un procedimiento: se nombran igual desde cualquier sitio. */
+export function renombrarUnidadEnCodigo(p: Proyecto, antes: string, ahora: string) {
+  enCodigo(p, (c) => renombrarEnCodigo(c, antes, ahora, false))
+}
+/** Lo que se nombra detrás de otra cosa: «Reports.rptVentas», «Globals.iva». */
+export function renombrarMiembroEnCodigo(p: Proyecto, de: 'Reports' | 'Globals', antes: string, ahora: string) {
+  enCodigo(p, (c) => renombrarTras(c, new RegExp(`\\b${de}\\s*\\.\\s*$`, 'i'), antes, ahora))
+}
 
 function visitar(v: unknown, hacer: (o: Objeto) => void) {
   if (Array.isArray(v)) for (const x of v) visitar(x, hacer)
@@ -60,6 +83,7 @@ export function renombrarTabla(p: Proyecto, antes: string, ahora: string) {
   for (const { raiz, controles } of conAcciones(p))
     if (!controles.some((c) => c.nombre === antes)) citas(raiz, (o, campo) => (o === antes ? [ahora, campo] : null))
   for (const t of p.esquema ?? []) if (t.nombre === antes) t.nombre = ahora
+  enCodigo(p, (c) => renombrarTras(c, /(?:\bdb\s*\.|\b(?:as|new)\s)\s*$/i, antes, ahora))
   if (p.diagrama?.[antes]) {
     p.diagrama[ahora] = p.diagrama[antes]
     delete p.diagrama[antes]
@@ -121,6 +145,13 @@ export function renombrarCampo(p: Proyecto, tabla: string, antes: string, ahora:
       return campo === antes && (c ? c.tabla === tabla : origen === tabla) ? [origen, ahora] : null
     })
 
+  // Solo donde se sabe que es de esta tabla. Lo demás, como el SQL, sale en la lista de errores.
+  enCodigo(p, (c, f) => {
+    const t = escapar(tabla)
+    const suyas = [...c.matchAll(new RegExp(`\\b([\\p{L}_][\\p{L}\\p{N}_]*)(?:\\s+As\\s+(?:New\\s+)?${t}\\b|\\s+In\\s+DB\\.${t}\\b|\\s*=\\s*New\\s+${t}\\b|\\s*=\\s*DB\\.${t}\\b.*\\.(?:First|Find)\\b)`, 'giu'))].map((m) => escapar(m[1]))
+    if (f && tablaDe(f) === tabla) suyas.push('Me')
+    return suyas.length ? renombrarTras(c, new RegExp(`(?<![\\p{L}\\p{N}_.])(?:${[...new Set(suyas)].join('|')})\\s*\\.\\s*$`, 'iu'), antes, ahora) : c
+  })
   for (const i of p.informes ?? []) enInforme(i, tabla, antes, ahora, relaciones)
 
   for (const c of p.consultas ?? []) {

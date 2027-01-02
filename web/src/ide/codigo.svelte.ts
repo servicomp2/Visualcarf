@@ -54,6 +54,16 @@ class Codigo {
     this.paradas = {}
     this.ir = null
   }
+  /** Al añadir o quitar líneas, las paradas siguen junto a la suya. */
+  mover(unidad: string, desde: number, n: number) {
+    const l = this.paradas[unidad]
+    if (l?.length) this.paradas[unidad] = [...new Set(l.flatMap((x) => (x <= desde ? [x] : n < 0 && x <= desde - n ? [] : [x + n])))]
+  }
+  renombrar(antes: string, ahora: string) {
+    if (!this.paradas[antes]) return
+    this.paradas[ahora] = this.paradas[antes]
+    delete this.paradas[antes]
+  }
   alternarParada(unidad: string, linea: number) {
     const l = this.paradas[unidad] ?? []
     this.paradas[unidad] = l.includes(linea) ? l.filter((n) => n !== linea) : [...l, linea].sort((a, b) => a - b)

@@ -85,6 +85,9 @@ class Depuracion {
   /** Poner o quitar una parada vale también con la aplicación en marcha. */
   alternarParada(unidad: string, linea: number) {
     codigo.alternarParada(unidad, linea)
+    this.enviarParadas()
+  }
+  enviarParadas() {
     if (this.activa) this.pedir('paradas', JSON.stringify(codigo.paradas))
   }
   pedir(orden: 'seguir' | 'paso' | 'sobre' | 'pausar' | 'evaluar' | 'paradas', texto = '') {
