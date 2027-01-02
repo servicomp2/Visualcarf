@@ -8,7 +8,7 @@ Cuidado con estas: el código se acepta y hace algo distinto.
 
 | En Visual Basic 6 | Aquí |
 |---|---|
-| `#1/2/2026#` es el 2 de enero | Es el **1 de febrero**: el día va delante |
+| `"1/2/2026"` puede ser el 2 de enero, según el equipo | Es siempre el **1 de febrero**: el día va delante |
 | `Round(2.5)` es 2 | Es **3**. Para el par, `Round(2.5, 0, "par")` |
 | `CInt(2.5)` es 2 | Es **3** |
 | `True` vale -1 | Vale **1** |
@@ -19,7 +19,7 @@ Cuidado con estas: el código se acepta y hace algo distinto.
 | `"10" > "9"` es falso | Es verdadero: los dos son números |
 | `InStr` distingue mayúsculas | No las distingue |
 | `Null` contagia: `Null & "a"`, `Null = 0` | Cuenta como vacío o como 0 |
-| `Static` conserva el valor | No lo conserva: usa una variable `Private` arriba |
+| Dos textos con fechas se comparan letra a letra | Se comparan como fechas |
 | `Option Base 1` | Se ignora: las listas empiezan en 0 |
 | Un dato se pasa por referencia si no se dice nada | Siempre se copia |
 | `Integer` da un error al pasar de 32.767 | No tiene ese tope |
@@ -29,6 +29,7 @@ Cuidado con estas: el código se acepta y hace algo distinto.
 
 | En Visual Basic 6 | Aquí |
 |---|---|
+| `#31/12/2026#` | `"31/12/2026"`, con el día delante, o `"2026-12-31"` |
 | ADO, DAO y cadenas de conexión | `DB`, ya conectada |
 | `rs.AddNew`, `rs.Edit`, `rs.Update` | `New tabla`, sus campos y `Save` |
 | `frmUno.Show vbModal` | `frmUno.Show` |

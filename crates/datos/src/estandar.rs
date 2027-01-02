@@ -28,23 +28,35 @@ pub struct Ficha {
     pub datos: usize,
 }
 
+/// Una consulta con cientos de sumas o condiciones seguidas no cabe en la pila de un hilo corriente, y se cerraría el programa.
+fn con_sitio<T: Send>(hacer: impl FnOnce() -> Resultado<T> + Send) -> Resultado<T> {
+    std::thread::scope(|s| {
+        let hilo = std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, hacer);
+        hilo.ok().and_then(|h| h.join().ok()).unwrap_or_else(|| malo("No se ha podido leer la consulta."))
+    })
+}
+
 /// Comprueba una orden para cualquier motor.
 pub fn comprobar(orden: &str, esquema: &[Tabla]) -> Resultado<Ficha> {
-    let (o, datos) = leer(orden)?;
-    let e = Escritor::new(Motor::Sqlite, esquema, None).orden(&o)?;
-    Ok(Ficha { columnas: campos(&e.1), datos })
+    con_sitio(|| {
+        let (o, datos) = leer(orden)?;
+        let e = Escritor::new(Motor::Sqlite, esquema, None).orden(&o)?;
+        Ok(Ficha { columnas: campos(&e.1), datos })
+    })
 }
 
 fn campos(c: &[Columna]) -> Vec<Campo> {
     c.iter().map(|c| Campo { nombre: c.nombre.clone(), tipo: c.tipo }).collect()
 }
 
-fn preparar(motor: Motor, orden: &str, esquema: &[Tabla], valores: &[Value]) -> Resultado<(Consulta, Vec<Columna>)> {
-    let (o, datos) = leer(orden)?;
-    if datos != valores.len() {
-        return malo(format!("La consulta tiene {datos} «?» y se han dado {} datos.", valores.len()));
-    }
-    Escritor::new(motor, esquema, Some(valores)).orden(&o)
+pub(crate) fn preparar(motor: Motor, orden: &str, esquema: &[Tabla], valores: &[Value]) -> Resultado<(Consulta, Vec<Columna>)> {
+    con_sitio(|| {
+        let (o, datos) = leer(orden)?;
+        if datos != valores.len() {
+            return malo(format!("La consulta tiene {datos} «?» y se han dado {} datos.", valores.len()));
+        }
+        Escritor::new(motor, esquema, Some(valores)).orden(&o)
+    })
 }
 
 impl Base {
@@ -67,8 +79,10 @@ fn malo<T>(m: impl Into<String>) -> Resultado<T> {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Pieza {
-    /// Una palabra, y si iba entre comillas: entonces siempre es un nombre.
+    /// Una palabra, y si iba entre corchetes: entonces siempre es un nombre.
     Nombre(String, bool),
+    /// Entre comillas dobles: un texto o un nombre, según dónde esté.
+    Dobles(String),
     Numero(String),
     Texto(String),
     Signo(&'static str),
@@ -89,6 +103,12 @@ fn separar(s: &str) -> Resultado<Vec<Pieza>> {
             while i < l.len() && l[i] != '\n' {
                 i += 1;
             }
+        } else if c == '/' && l.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i < l.len() && !(l[i] == '*' && l.get(i + 1) == Some(&'/')) {
+                i += 1;
+            }
+            i += 2;
         } else if c == '\'' || c == '"' || c == '[' || c == '`' {
             let cierra = if c == '[' { ']' } else { c };
             let mut t = String::new();
@@ -107,7 +127,11 @@ fn separar(s: &str) -> Resultado<Vec<Pieza>> {
                 i += 1;
             }
             i += 1;
-            r.push(if c == '\'' { Pieza::Texto(t) } else { Pieza::Nombre(t, true) });
+            r.push(match c {
+                '\'' => Pieza::Texto(t),
+                '"' => Pieza::Dobles(t),
+                _ => Pieza::Nombre(t, true),
+            });
         } else if c.is_ascii_digit() || (c == '.' && l.get(i + 1).is_some_and(char::is_ascii_digit)) {
             let desde = i;
             while i < l.len() && (l[i].is_ascii_digit() || l[i] == '.') {
@@ -128,7 +152,7 @@ fn separar(s: &str) -> Resultado<Vec<Pieza>> {
             r.push(Pieza::Dato);
             i += 1;
         } else if c == '#' {
-            return malo("En una consulta, las fechas van entre comillas simples y con el año delante: '2026-12-31'. También puedes poner «?» y dar la fecha aparte.");
+            return malo("Las fechas van entre comillas, no entre «#»: '31/12/2026'. También puedes poner «?» y dar la fecha aparte.");
         } else {
             let resto: String = l[i..l.len().min(i + 2)].iter().collect();
             let Some(s) = SIGNOS.iter().find(|s| resto.starts_with(**s)) else { return malo(format!("No se esperaba «{c}» en la consulta.")) };
@@ -145,7 +169,8 @@ fn separar(s: &str) -> Resultado<Vec<Pieza>> {
 #[derive(Debug, Clone)]
 enum Expr {
     Numero(String),
-    Texto(String),
+    /// Y si iba entre comillas dobles.
+    Texto(String, bool),
     Logico(bool),
     Nulo,
     /// Número del «?», empezando por 0.
@@ -170,8 +195,8 @@ enum Expr {
 struct Fuente {
     tabla: String,
     alias: String,
-    /// `true`: LEFT JOIN. La primera no tiene.
-    union: Option<(bool, Expr)>,
+    /// INNER, LEFT, RIGHT o CROSS, y su condición. La primera no tiene.
+    union: Option<(&'static str, Option<Expr>)>,
 }
 #[derive(Debug, Clone)]
 enum Salida {
@@ -181,6 +206,8 @@ enum Salida {
 #[derive(Debug, Clone)]
 struct Parte {
     distintos: bool,
+    /// TOP, que es otra forma de escribir LIMIT.
+    tope: Option<Expr>,
     salidas: Vec<Salida>,
     fuentes: Vec<Fuente>,
     donde: Option<Expr>,
@@ -209,19 +236,51 @@ const RESERVADAS: [&str; 45] = [
     "CROSS", "OUTER", "ON", "AS", "AND", "OR", "NOT", "IN", "IS", "NULL", "LIKE", "BETWEEN", "EXISTS", "CASE", "WHEN", "THEN", "ELSE", "END", "INSERT", "INTO",
     "VALUES", "UPDATE", "SET", "DELETE", "ASC", "DESC", "TRUE", "FALSE",
 ];
+/// Cómo se llama aquí lo que cada base llama a su manera.
+fn nombre_comun(f: &str) -> &str {
+    match f {
+        "NOW" | "GETDATE" | "SYSDATE" | "LOCALTIMESTAMP" => "CURRENT_TIMESTAMP",
+        "CURDATE" => "CURRENT_DATE",
+        "IFNULL" | "NVL" | "NZ" => "COALESCE",
+        "LEN" | "CHAR_LENGTH" | "CHARACTER_LENGTH" => "LENGTH",
+        "UCASE" => "UPPER",
+        "LCASE" => "LOWER",
+        "SUBSTRING" | "MID" => "SUBSTR",
+        "DAYOFMONTH" => "DAY",
+        "DAYOFWEEK" => "WEEKDAY",
+        f => f,
+    }
+}
+/// Medidas de tiempo, como en `DateAdd`: unidad de la base y cuántas son.
+fn medida_tiempo(s: &str) -> Option<(&'static str, u32)> {
+    Some(match s.to_lowercase().as_str() {
+        "d" | "y" | "w" | "day" => ("DAY", 1),
+        "ww" | "week" => ("DAY", 7),
+        "m" | "month" => ("MONTH", 1),
+        "q" | "quarter" => ("MONTH", 3),
+        "yyyy" | "year" => ("MONTH", 12),
+        "h" | "hour" => ("HOUR", 1),
+        "n" | "minute" => ("MINUTE", 1),
+        "s" | "second" => ("SECOND", 1),
+        _ => return None,
+    })
+}
 const TOTALES: [&str; 5] = ["COUNT", "SUM", "AVG", "MIN", "MAX"];
 /// Cuántas expresiones pueden ir unas dentro de otras.
 const FONDO: usize = 60;
+/// Cuántas operaciones puede tener una orden: cada una queda dentro de la siguiente.
+const OPERACIONES: usize = 1000;
 
 struct Lector {
     l: Vec<Pieza>,
     i: usize,
     datos: usize,
     fondo: usize,
+    operaciones: usize,
 }
 
 fn leer(s: &str) -> Resultado<(Orden, usize)> {
-    let mut l = Lector { l: separar(s)?, i: 0, datos: 0, fondo: 0 };
+    let mut l = Lector { l: separar(s)?, i: 0, datos: 0, fondo: 0, operaciones: 0 };
     if *l.p() == Pieza::Fin {
         return malo("La consulta está vacía.");
     }
@@ -242,6 +301,7 @@ impl Lector {
             Pieza::Nombre(n, _) => format!("«{n}»"),
             Pieza::Numero(n) => format!("«{n}»"),
             Pieza::Texto(t) => format!("'{t}'"),
+            Pieza::Dobles(t) => format!("\"{t}\""),
             Pieza::Signo(s) => format!("«{s}»"),
             Pieza::Dato => "«?»".into(),
             Pieza::Fin => "el final".into(),
@@ -266,8 +326,28 @@ impl Lector {
     fn pedir_signo(&mut self, s: &str) -> Resultado<()> {
         if self.signo(s) { Ok(()) } else { malo(format!("En la consulta falta «{s}» antes de {}.", self.que_hay())) }
     }
+    /// Lo que viene puede ser un nombre.
+    fn hay_nombre(&self) -> bool {
+        match self.p() {
+            Pieza::Nombre(n, c) => *c || !RESERVADAS.contains(&n.to_uppercase().as_str()),
+            Pieza::Dobles(_) => true,
+            _ => false,
+        }
+    }
+    /// Un texto entre comillas dobles que está donde solo tiene sentido un campo: «"Precio final" > 5».
+    fn como_campo(e: Expr) -> Expr {
+        match e {
+            Expr::Texto(t, true) if sql::leer_fecha(&t).is_none() => Expr::Campo(None, t),
+            e => e,
+        }
+    }
     fn nombre(&mut self, que: &str) -> Resultado<String> {
         match self.p() {
+            Pieza::Dobles(n) => {
+                let n = n.clone();
+                self.i += 1;
+                Ok(n)
+            }
             Pieza::Nombre(n, comillas) if *comillas || !RESERVADAS.contains(&n.to_uppercase().as_str()) => {
                 let n = n.clone();
                 self.i += 1;
@@ -344,7 +424,7 @@ impl Lector {
         if self.si("ORDER") {
             self.pedir("BY")?;
             loop {
-                let e = self.expresion()?;
+                let e = Self::como_campo(self.expresion()?);
                 let baja = self.si("DESC") || (self.si("ASC") && false);
                 orden.push((e, baja));
                 if !self.signo(",") {
@@ -355,11 +435,17 @@ impl Lector {
         if self.si("LIMIT") {
             limite = Some(self.simple()?);
             if self.signo(",") {
-                return malo("LIMIT con dos números no vale en todas las bases. Escribe LIMIT cuántos OFFSET desde.");
-            }
-            if self.si("OFFSET") {
+                // «LIMIT desde, cuántos».
+                salto = limite.replace(self.simple()?);
+            } else if self.si("OFFSET") {
                 salto = Some(self.simple()?);
             }
+        }
+        if let Some(t) = partes.iter_mut().find_map(|(p, _)| p.tope.take()) {
+            if partes.len() > 1 || limite.is_some() {
+                return malo("TOP no se puede usar junto con UNION o LIMIT. Escribe LIMIT y el número al final de la consulta.");
+            }
+            limite = Some(t);
         }
         self.fondo -= 1;
         Ok(Lectura { partes, orden, limite, salto })
@@ -367,20 +453,22 @@ impl Lector {
 
     fn parte(&mut self) -> Resultado<Parte> {
         self.pedir("SELECT")?;
-        if self.es("TOP") && matches!(self.l.get(self.i + 1), Some(Pieza::Numero(_))) {
-            return malo("TOP no vale en todas las bases. Escribe LIMIT y el número al final de la consulta.");
-        }
         let distintos = self.si("DISTINCT");
+        let mut tope = None;
+        if self.es("TOP") && matches!(self.l.get(self.i + 1), Some(Pieza::Numero(_))) {
+            self.i += 1;
+            tope = Some(self.simple()?);
+        }
         let mut salidas = vec![];
         loop {
             if self.signo("*") {
                 salidas.push(Salida::Todo(None));
-            } else if let (Pieza::Nombre(n, _), Some(Pieza::Signo(".")), Some(Pieza::Signo("*"))) = (self.p(), self.l.get(self.i + 1), self.l.get(self.i + 2)) {
+            } else if let (Pieza::Nombre(n, _) | Pieza::Dobles(n), Some(Pieza::Signo(".")), Some(Pieza::Signo("*"))) = (self.p(), self.l.get(self.i + 1), self.l.get(self.i + 2)) {
                 salidas.push(Salida::Todo(Some(n.clone())));
                 self.i += 3;
             } else {
-                let e = self.expresion()?;
-                let alias = if self.si("AS") || matches!(self.p(), Pieza::Nombre(n, c) if *c || !RESERVADAS.contains(&n.to_uppercase().as_str())) {
+                let e = Self::como_campo(self.expresion()?);
+                let alias = if self.si("AS") || self.hay_nombre() {
                     Some(self.nombre("el nombre de la columna")?)
                 } else {
                     None
@@ -395,22 +483,32 @@ impl Lector {
         if self.si("FROM") {
             fuentes.push(self.fuente()?);
             loop {
-                let todos = match () {
-                    _ if self.signo(",") => return malo("Une las tablas con JOIN y ON, no con una coma."),
-                    _ if self.es("RIGHT") || self.es("FULL") || self.es("CROSS") => {
-                        return malo(format!("{} no vale en todas las bases. Usa INNER JOIN o LEFT JOIN.", self.que_hay()));
-                    }
-                    _ if self.si("LEFT") => {
-                        self.si("OUTER");
-                        true
-                    }
-                    _ if self.si("INNER") || self.es("JOIN") => false,
+                // «FROM a, b» es lo mismo que unirlas todas con todas y elegir después con WHERE.
+                if self.signo(",") {
+                    let mut f = self.fuente()?;
+                    f.union = Some(("CROSS", None));
+                    fuentes.push(f);
+                    continue;
+                }
+                let union = match () {
+                    _ if self.es("FULL") => return malo("FULL JOIN no vale en todas las bases. Usa LEFT JOIN y UNION."),
+                    _ if self.si("LEFT") => "LEFT",
+                    _ if self.si("RIGHT") => "RIGHT",
+                    _ if self.si("CROSS") => "CROSS",
+                    _ if self.si("INNER") || self.es("JOIN") => "INNER",
                     _ => break,
                 };
+                if matches!(union, "LEFT" | "RIGHT") {
+                    self.si("OUTER");
+                }
                 self.pedir("JOIN")?;
                 let mut f = self.fuente()?;
-                self.pedir("ON")?;
-                f.union = Some((todos, self.expresion()?));
+                let mut con = None;
+                if union != "CROSS" {
+                    self.pedir("ON")?;
+                    con = Some(self.expresion()?);
+                }
+                f.union = Some((union, con));
                 fuentes.push(f);
             }
         }
@@ -418,10 +516,10 @@ impl Lector {
         let mut grupos = vec![];
         if self.si("GROUP") {
             self.pedir("BY")?;
-            grupos = self.lista()?;
+            grupos = self.lista()?.into_iter().map(Self::como_campo).collect();
         }
         let teniendo = if self.si("HAVING") { Some(self.expresion()?) } else { None };
-        Ok(Parte { distintos, salidas, fuentes, donde, grupos, teniendo })
+        Ok(Parte { distintos, tope, salidas, fuentes, donde, grupos, teniendo })
     }
 
     fn fuente(&mut self) -> Resultado<Fuente> {
@@ -429,7 +527,7 @@ impl Lector {
             return malo("Después de FROM y JOIN va el nombre de una tabla. Si necesitas una consulta, guárdala en la base y usa su nombre.");
         }
         let tabla = self.nombre("la tabla")?;
-        let con_alias = self.si("AS") || matches!(self.p(), Pieza::Nombre(n, c) if *c || !RESERVADAS.contains(&n.to_uppercase().as_str()));
+        let con_alias = self.si("AS") || self.hay_nombre();
         let alias = if con_alias { self.nombre("el otro nombre de la tabla")? } else { tabla.clone() };
         Ok(Fuente { tabla, alias, union: None })
     }
@@ -448,10 +546,15 @@ impl Lector {
         self.fondo += 1;
         if self.fondo > FONDO { malo("La consulta tiene demasiadas partes unas dentro de otras.") } else { Ok(()) }
     }
+    fn contar(&mut self) -> Resultado<()> {
+        self.operaciones += 1;
+        if self.operaciones > OPERACIONES { malo("La consulta tiene demasiadas operaciones. Divídela en varias.") } else { Ok(()) }
+    }
     fn expresion(&mut self) -> Resultado<Expr> {
         self.bajar()?;
         let mut a = self.y()?;
         while self.si("OR") {
+            self.contar()?;
             a = Expr::Op("OR", a.into(), self.y()?.into());
         }
         self.fondo -= 1;
@@ -460,6 +563,7 @@ impl Lector {
     fn y(&mut self) -> Resultado<Expr> {
         let mut a = self.no()?;
         while self.si("AND") {
+            self.contar()?;
             a = Expr::Op("AND", a.into(), self.no()?.into());
         }
         Ok(a)
@@ -474,7 +578,11 @@ impl Lector {
         self.comparacion()
     }
     fn comparacion(&mut self) -> Resultado<Expr> {
-        let a = self.suma()?;
+        let mut a = self.suma()?;
+        let compara = matches!(self.p(), Pieza::Signo("=" | "<>" | "!=" | "<" | "<=" | ">" | ">=")) || ["IS", "NOT", "IN", "BETWEEN", "LIKE"].iter().any(|p| self.es(p));
+        if compara {
+            a = Self::como_campo(a);
+        }
         if self.si("IS") {
             let no = self.si("NOT");
             self.pedir("NULL")?;
@@ -510,6 +618,7 @@ impl Lector {
         'mas: loop {
             for s in ["+", "-", "||"] {
                 if self.signo(s) {
+                    self.contar()?;
                     a = Expr::Op(s, a.into(), self.producto()?.into());
                     continue 'mas;
                 }
@@ -522,6 +631,7 @@ impl Lector {
         'mas: loop {
             for s in ["*", "/", "%"] {
                 if self.signo(s) {
+                    self.contar()?;
                     a = Expr::Op(s, a.into(), self.con_signo()?.into());
                     continue 'mas;
                 }
@@ -541,7 +651,10 @@ impl Lector {
         self.i += 1;
         Ok(match p {
             Pieza::Numero(n) => Expr::Numero(n),
-            Pieza::Texto(t) => Expr::Texto(t),
+            Pieza::Texto(t) => Expr::Texto(t, false),
+            Pieza::Dobles(t) => {
+                if self.signo(".") { Expr::Campo(Some(t), self.nombre("el campo")?) } else { Expr::Texto(t, true) }
+            }
             Pieza::Dato => {
                 self.datos += 1;
                 Expr::Dato(self.datos - 1)
@@ -558,7 +671,12 @@ impl Lector {
                     "NULL" => return Ok(Expr::Nulo),
                     "TRUE" => return Ok(Expr::Logico(true)),
                     "FALSE" => return Ok(Expr::Logico(false)),
-                    "CURRENT_DATE" | "CURRENT_TIMESTAMP" => return Ok(Expr::Funcion(m, false, vec![])),
+                    "CURRENT_DATE" | "CURRENT_TIMESTAMP" => {
+                        if self.signo("(") {
+                            self.pedir_signo(")")?;
+                        }
+                        return Ok(Expr::Funcion(m, false, vec![]));
+                    }
                     "EXISTS" => {
                         self.pedir_signo("(")?;
                         let c = self.lectura()?;
@@ -572,7 +690,7 @@ impl Lector {
                     let distintos = self.si("DISTINCT");
                     let datos = if (m == "COUNT" && self.signo("*")) || matches!(self.p(), Pieza::Signo(")")) { vec![] } else { self.lista()? };
                     self.pedir_signo(")")?;
-                    return Ok(Expr::Funcion(m, distintos, datos));
+                    return Self::funcion(&m, distintos, datos);
                 }
                 if !comillas && RESERVADAS.contains(&m.as_str()) {
                     self.i -= 1;
@@ -585,6 +703,46 @@ impl Lector {
                 return malo(format!("En la consulta falta algo antes de {}.", self.que_hay()));
             }
         })
+    }
+    /// Cada base llama a algunas cosas a su manera: aquí quedan todas igual.
+    fn funcion(f: &str, distintos: bool, mut l: Vec<Expr>) -> Resultado<Expr> {
+        let numero = |n: &str| Expr::Numero(n.into());
+        let f = match (nombre_comun(f), l.len()) {
+            ("DATE", 0) => "CURRENT_DATE",
+            ("IIF" | "IF", 3) => {
+                let (otro, v) = (l.pop().unwrap(), l.pop().unwrap());
+                return Ok(Expr::Caso(vec![(l.pop().unwrap(), v)], Some(otro.into())));
+            }
+            ("ISNULL", 1) => return Ok(Expr::EsNulo(Self::como_campo(l.pop().unwrap()).into(), false)),
+            ("ISNULL", 2) => "COALESCE",
+            ("LEFT", 2) => {
+                l.insert(1, numero("1"));
+                "SUBSTR"
+            }
+            // «DATEDIFF(hasta, desde)»: los días que hay, como en MariaDB.
+            ("DATEDIFF", 2) => {
+                l.reverse();
+                l.insert(0, Expr::Texto("d".into(), false));
+                "DATEDIFF"
+            }
+            (f, _) => f,
+        };
+        match f {
+            "DATEADD" | "DATEDIFF" => {
+                // La medida puede ir sin comillas: DATEADD(month, 1, fecha).
+                if let Some(Expr::Campo(None, n)) = l.first().cloned() {
+                    l[0] = Expr::Texto(n, false);
+                }
+            }
+            // En estas, un primer dato fijo es normal. En las demás no: será un campo.
+            "CONCAT" | "COALESCE" => {}
+            _ => {
+                if let Some(a) = l.first_mut() {
+                    *a = Self::como_campo(a.clone());
+                }
+            }
+        }
+        Ok(Expr::Funcion(f.into(), distintos, l))
     }
     fn caso(&mut self) -> Resultado<Expr> {
         let que = if self.es("WHEN") { None } else { Some(self.expresion()?) };
@@ -648,6 +806,8 @@ struct Escritor<'a> {
     ambitos: Vec<Ambito<'a>>,
     /// Tabla que se está cambiando: no se puede leer a la vez.
     destino: Option<String>,
+    /// La consulta siguiente va detrás de IN: en MariaDB, sus textos salen en minúsculas.
+    en_minusculas: bool,
 }
 
 /// Una expresión ya escrita y el campo al que se parece. Sin él, vale con cualquier cosa.
@@ -709,7 +869,7 @@ fn campo_de<'t>(t: &'t Tabla, nombre: &str) -> Resultado<&'t Columna> {
 
 impl<'a> Escritor<'a> {
     fn new(motor: Motor, esquema: &'a [Tabla], valores: Option<&'a [Value]>) -> Self {
-        Self { motor, esquema, valores, parametros: vec![], ambitos: vec![], destino: None }
+        Self { motor, esquema, valores, parametros: vec![], ambitos: vec![], destino: None, en_minusculas: false }
     }
     fn tipo(&self, t: Tipo) -> Option<Columna> {
         Some(de_tipo(self.motor, t, ""))
@@ -848,16 +1008,17 @@ impl<'a> Escritor<'a> {
 
     /// `fuera`: es la consulta entera, y sus columnas se leen como texto.
     fn lectura(&mut self, l: &Lectura, fuera: bool) -> Resultado<(String, Vec<Columna>)> {
+        let bajar = std::mem::take(&mut self.en_minusculas);
         // Con DISTINCT o UNION solo se puede ordenar por lo que sale, y por su valor, no por su texto.
         let envuelta = l.partes.len() > 1 || (l.partes[0].0.distintos && (fuera || !l.orden.is_empty()));
         if !envuelta {
-            let (s, columnas) = self.parte(&l.partes[0].0, fuera, Some(l))?;
+            let (s, columnas) = self.parte(&l.partes[0].0, fuera, Some(l), bajar)?;
             return Ok((s, columnas));
         }
         let mut s = String::new();
         let mut columnas: Vec<Columna> = vec![];
         for (i, (p, todo)) in l.partes.iter().enumerate() {
-            let (texto, suyas) = self.parte(p, false, None)?;
+            let (texto, suyas) = self.parte(p, false, None, bajar)?;
             if i == 0 {
                 columnas = suyas;
             } else {
@@ -894,15 +1055,27 @@ impl<'a> Escritor<'a> {
     fn sale(&self, s: &str, fuera: bool) -> String {
         if fuera { format!("CAST({s} AS {})", texto_en(self.motor)) } else { s.into() }
     }
+    /// El orden del diccionario español. En PostgreSQL, el de la base: no todas las instalaciones tienen otro.
+    fn alfabetico(&self, s: &str) -> String {
+        match self.motor {
+            Motor::Sqlite => format!("{s} COLLATE VCARF"),
+            Motor::Mariadb => format!("CONVERT({s} USING utf8mb4) COLLATE utf8mb4_spanish_ci"),
+            Motor::Postgres => s.into(),
+        }
+    }
+    /// Un dato que se agrupa o se busca repetido: «Ana», «ANA» y «aná» son tres en todos los motores.
+    fn distinto(&self, s: String, tipo: Tipo) -> String {
+        if self.motor == Motor::Mariadb && clase(tipo) == Clase::Texto { sql::tal_cual(&s) } else { s }
+    }
     /// Los vacíos van primero, y las mayúsculas no cuentan, en todos los motores.
     fn ordenar(&self, s: &str, tipo: Tipo, baja: bool) -> String {
-        let nocase = if self.motor == Motor::Sqlite && clase(tipo) == Clase::Texto { " COLLATE VCARF" } else { "" };
+        let s = if clase(tipo) == Clase::Texto { self.alfabetico(s) } else { s.into() };
         let nulos = match (self.motor == Motor::Postgres, baja) {
             (true, false) => " NULLS FIRST",
             (true, true) => " NULLS LAST",
             _ => "",
         };
-        format!("{s}{nocase}{}{nulos}", if baja { " DESC" } else { "" })
+        format!("{s}{}{nulos}", if baja { " DESC" } else { "" })
     }
     fn limite(&self, l: &Lectura) -> Resultado<String> {
         let numero = |e: &Expr, que: &str| -> Resultado<u32> {
@@ -928,7 +1101,7 @@ impl<'a> Escritor<'a> {
     }
 
     /// Un SELECT. Con `cola`, lleva también su orden y su límite.
-    fn parte(&mut self, p: &Parte, fuera: bool, cola: Option<&Lectura>) -> Resultado<(String, Vec<Columna>)> {
+    fn parte(&mut self, p: &Parte, fuera: bool, cola: Option<&Lectura>, bajar: bool) -> Resultado<(String, Vec<Columna>)> {
         let mut fuentes: Vec<(String, &'a Tabla)> = vec![];
         for f in &p.fuentes {
             let t = self.tabla(&f.tabla)?;
@@ -985,7 +1158,14 @@ impl<'a> Escritor<'a> {
                 return malo(format!("Hay dos columnas que se llaman «{}». Dale otro nombre a una con AS.", c.nombre));
             }
         }
-        let lista: Vec<_> = salen.iter().zip(&columnas).map(|(s, c)| if fuera { self.sale(s, true) } else { format!("{s} AS {}", id(&c.nombre)) }).collect();
+        let lista: Vec<_> = salen.iter().zip(&columnas).map(|(s, c)| match clase(c.tipo) {
+            _ if fuera => self.sale(s, true),
+            // Detrás de IN, los textos se comparan sin mirar mayúsculas.
+            Clase::Texto if bajar => format!("{} AS {}", sql::en_minusculas(s), id(&c.nombre)),
+            // Sin orden propio, es una parte de un DISTINCT o un UNION.
+            _ if cola.is_none() => format!("{} AS {}", self.distinto(s.clone(), c.tipo), id(&c.nombre)),
+            _ => format!("{s} AS {}", id(&c.nombre)),
+        }).collect();
         let mut s = format!("SELECT {}{}", if p.distintos { "DISTINCT " } else { "" }, lista.join(", "));
 
         for (i, f) in p.fuentes.iter().enumerate() {
@@ -993,29 +1173,32 @@ impl<'a> Escritor<'a> {
             let nombre = format!("{} AS {}", id(&t.nombre), id(&f.alias));
             match &f.union {
                 None => s.push_str(&format!(" FROM {nombre}")),
-                Some((todos, e)) => {
+                Some((_, None)) => s.push_str(&format!(" CROSS JOIN {nombre}")),
+                Some((union, Some(e))) => {
                     // Cada unión solo ve las tablas que ya han salido.
                     self.ambito().fuentes = fuentes[..=i].to_vec();
                     let antes = std::mem::replace(&mut self.ambito().sin_totales, true);
                     let c = self.condicion(e, "ON")?;
                     self.ambito().sin_totales = antes;
-                    s.push_str(&format!(" {} JOIN {nombre} ON {c}", if *todos { "LEFT" } else { "INNER" }));
+                    s.push_str(&format!(" {union} JOIN {nombre} ON {c}"));
                 }
             }
         }
         self.ambito().fuentes = fuentes;
         s.push_str(&self.donde(p.donde.as_ref())?);
-        let mut grupos = vec![];
+        let (mut grupos, mut escritos) = (vec![], vec![]);
         if !p.grupos.is_empty() {
             self.ambito().sin_totales = true;
             for g in &p.grupos {
                 if matches!(g, Expr::Numero(_)) || contiene_dato(g) {
                     return malo("En GROUP BY van campos o cálculos con ellos.");
                 }
-                grupos.push(self.expresion(g, None)?.0);
+                let (s, c) = self.expresion(g, None)?;
+                escritos.push(c.map_or(s.clone(), |c| self.distinto(s.clone(), c.tipo)));
+                grupos.push(s);
             }
             self.ambito().sin_totales = false;
-            s.push_str(&format!(" GROUP BY {}", grupos.join(", ")));
+            s.push_str(&format!(" GROUP BY {}", escritos.join(", ")));
         }
         self.ambito().sueltos.clear();
         if let Some(h) = &p.teniendo {
@@ -1128,11 +1311,10 @@ impl<'a> Escritor<'a> {
         // Una fecha con hora frente a un campo sin ella: se compara entera, salvo que sean las doce de la noche.
         let mut v = v.clone();
         if let (Tipo::Fecha, Value::String(s)) = (c.tipo, &v)
-            && s.len() > 10
-            && sql::es_fecha(s.get(..10).unwrap_or(""))
+            && let Some((dia, Some(hora))) = sql::leer_fecha(s)
         {
-            if s[10..].trim_matches(['0', ':', ' ', 'T', '.']).is_empty() {
-                v = Value::String(s[..10].into());
+            if hora.trim_matches(['0', ':', '.']).is_empty() {
+                v = Value::String(dia);
             } else if c.obligatoria || c.clave || !c.nombre.is_empty() {
                 c = Columna { nombre: c.nombre, ..de_tipo(self.motor, Tipo::FechaHora, "") };
             }
@@ -1159,13 +1341,13 @@ impl<'a> Escritor<'a> {
 
     /// Toma la forma de aquello con lo que se usa: «?», 'texto' y NULL.
     fn flexible(e: &Expr) -> bool {
-        matches!(e, Expr::Dato(_) | Expr::Texto(_) | Expr::Nulo)
+        matches!(e, Expr::Dato(_) | Expr::Texto(..) | Expr::Nulo)
     }
     /// El tipo de una expresión, sin escribirla.
     fn mirar(&mut self, e: &Expr) -> Resultado<Option<Columna>> {
         Ok(match e {
             Expr::Dato(_) | Expr::Nulo => None,
-            Expr::Texto(_) => self.tipo(Tipo::Texto),
+            Expr::Texto(..) => self.tipo(Tipo::Texto),
             Expr::Numero(n) => self.tipo(if n.contains('.') { Tipo::Decimal } else { Tipo::Entero }),
             Expr::Campo(de, n) => {
                 let antes: Vec<usize> = self.ambitos.iter().map(|a| a.sueltos.len()).collect();
@@ -1177,8 +1359,16 @@ impl<'a> Escritor<'a> {
             Expr::Op("||", ..) => self.tipo(Tipo::Texto),
             Expr::Op("/", ..) => self.tipo(Tipo::Decimal),
             Expr::Op("+" | "-" | "*" | "%", a, b) => {
-                let entero = [a, b].into_iter().try_fold(true, |s, x| Ok::<_, Error>(s && self.mirar(x)?.is_some_and(|c| c.tipo == Tipo::Entero)))?;
-                self.tipo(if entero { Tipo::Entero } else { Tipo::Decimal })
+                // Cada lado se mira una sola vez: en una suma larga, más veces serían demasiadas.
+                let (x, y) = (self.mirar(a)?.map(|c| c.tipo), self.mirar(b)?.map(|c| c.tipo));
+                let fecha = |t: &Option<Tipo>| t.is_some_and(|t| clase(t) == Clase::Fecha);
+                self.tipo(match (fecha(&x), fecha(&y)) {
+                    (true, true) => Tipo::Entero,
+                    (true, _) if !self.parece_fecha(b) => x.unwrap_or(Tipo::Fecha),
+                    (_, true) if !self.parece_fecha(a) => y.unwrap_or(Tipo::Fecha),
+                    (false, false) if x != Some(Tipo::Entero) || y != Some(Tipo::Entero) => Tipo::Decimal,
+                    _ => Tipo::Entero,
+                })
             }
             Expr::Caso(l, otro) => {
                 for x in l.iter().map(|(_, r)| r).chain(otro.as_deref()) {
@@ -1189,9 +1379,14 @@ impl<'a> Escritor<'a> {
                 self.tipo(Tipo::Texto)
             }
             Expr::Funcion(f, _, l) => match f.as_str() {
-                "COUNT" | "LENGTH" | "YEAR" | "MONTH" | "DAY" => self.tipo(Tipo::Entero),
+                "COUNT" | "LENGTH" | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "WEEKDAY" | "DATEDIFF" => self.tipo(Tipo::Entero),
                 "AVG" | "ROUND" => self.tipo(Tipo::Decimal),
-                "CURRENT_DATE" => self.tipo(Tipo::Fecha),
+                "CURRENT_DATE" | "DATE" => self.tipo(Tipo::Fecha),
+                "DATEADD" if l.len() == 3 => {
+                    let (unidad, _) = Self::medida_de(&l[0], f)?;
+                    let con_hora = ["HOUR", "MINUTE", "SECOND"].contains(&unidad) || self.tiene_hora(&l[2])?;
+                    self.tipo(if con_hora { Tipo::FechaHora } else { Tipo::Fecha })
+                }
                 "CURRENT_TIMESTAMP" => self.tipo(Tipo::FechaHora),
                 "SUM" | "MIN" | "MAX" | "ABS" | "COALESCE" | "NULLIF" => match l.iter().find(|x| !Self::flexible(x)) {
                     Some(x) => self.mirar(x)?.map(|c| Columna { nombre: String::new(), ..c }),
@@ -1209,6 +1404,134 @@ impl<'a> Escritor<'a> {
             _ => self.tipo(Tipo::Booleano),
         })
     }
+    fn es_fecha(&mut self, e: &Expr) -> Resultado<bool> {
+        Ok(!Self::flexible(e) && self.mirar(e)?.is_some_and(|c| clase(c.tipo) == Clase::Fecha))
+    }
+    fn con_fechas(&mut self, a: &Expr, b: &Expr) -> Resultado<bool> {
+        Ok(self.es_fecha(a)? || self.es_fecha(b)?)
+    }
+    /// Un texto o un «?» que se lee como fecha.
+    fn parece_fecha(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Texto(t, _) => sql::leer_fecha(t).is_some(),
+            Expr::Dato(i) => self.dato(*i).as_str().is_some_and(|t| sql::leer_fecha(t).is_some()),
+            _ => false,
+        }
+    }
+    /// Si una fecha, sea un campo, un texto o un «?», lleva hora.
+    fn tiene_hora(&mut self, e: &Expr) -> Resultado<bool> {
+        let suelto = match e {
+            Expr::Texto(t, _) => Some(t.clone()),
+            Expr::Dato(i) => Some(self.dato(*i).as_str().unwrap_or_default().to_string()),
+            _ => None,
+        };
+        Ok(match suelto {
+            Some(t) => sql::leer_fecha(&t).is_some_and(|(_, h)| h.is_some()),
+            None => self.mirar(e)?.is_some_and(|c| c.tipo == Tipo::FechaHora),
+        })
+    }
+    fn medida_de(e: &Expr, f: &str) -> Resultado<(&'static str, u32)> {
+        let m = if let Expr::Texto(t, _) = e { medida_tiempo(t) } else { None };
+        m.ok_or_else(|| Error::Invalido(format!("{f} empieza por la medida: 'd' (días), 'm' (meses), 'yyyy' (años), 'h' (horas), 'n' (minutos) o 's' (segundos).")))
+    }
+    /// Una fecha ya escrita, con hora o sin ella según se pida.
+    fn fecha(&mut self, e: &Expr, f: &str, con_hora: bool) -> Resultado<String> {
+        let tipo = if con_hora { Tipo::FechaHora } else { Tipo::Fecha };
+        // Un texto con hora no cabe en una fecha sola: primero se lee entero.
+        let pedido = de_tipo(self.motor, if self.tiene_hora(e)? { Tipo::FechaHora } else { tipo }, "");
+        let (s, c) = self.expresion(e, Some(&pedido))?;
+        if !es_clase(&c, Clase::Fecha) {
+            return malo(format!("{f} necesita una fecha, y hay {}.", describir(&c)));
+        }
+        Ok(match (self.motor, con_hora) {
+            (Motor::Sqlite, false) => format!("date({s})"),
+            (Motor::Sqlite, true) => format!("datetime({s})"),
+            (Motor::Mariadb, true) => format!("CAST({s} AS DATETIME)"),
+            (Motor::Postgres, true) => format!("CAST({s} AS TIMESTAMP)"),
+            (_, false) => format!("CAST({s} AS DATE)"),
+        })
+    }
+    fn entero(&mut self, e: &Expr, f: &str) -> Resultado<String> {
+        let (s, _) = self.numero(e, f)?;
+        Ok(match self.motor {
+            Motor::Sqlite => format!("CAST(ROUND({s}) AS INTEGER)"),
+            Motor::Postgres => format!("CAST(ROUND(CAST({s} AS NUMERIC)) AS INTEGER)"),
+            Motor::Mariadb => format!("CAST(ROUND({s}) AS SIGNED)"),
+        })
+    }
+    /// La fecha, tanto tiempo después. El 31 de enero más un mes es el último día de febrero, en todas.
+    fn sumar_tiempo(&mut self, (unidad, veces): (&'static str, u32), cuanto: &Expr, e: &Expr, resta: bool) -> Resultado<Escrita> {
+        let con_hora = ["HOUR", "MINUTE", "SECOND"].contains(&unidad) || self.tiene_hora(e)?;
+        let f = self.fecha(e, "DATEADD", con_hora)?;
+        let n = self.entero(cuanto, "DATEADD")?;
+        let n = format!("({n} * {}{veces})", if resta { "-" } else { "" });
+        let s = match self.motor {
+            Motor::Sqlite => format!("{}({f}, {n} || ' {}s', 'floor')", if con_hora { "datetime" } else { "date" }, unidad.to_lowercase()),
+            Motor::Mariadb => format!("DATE_ADD({f}, INTERVAL {n} {unidad})"),
+            Motor::Postgres => {
+                let que = match unidad {
+                    "DAY" => "days",
+                    "MONTH" => "months",
+                    "HOUR" => "hours",
+                    "MINUTE" => "mins",
+                    _ => "secs",
+                };
+                format!("CAST({f} + make_interval({que} => {n}) AS {})", if con_hora { "TIMESTAMP" } else { "DATE" })
+            }
+        };
+        Ok((s, self.tipo(if con_hora { Tipo::FechaHora } else { Tipo::Fecha })))
+    }
+    /// El tiempo que hay entre dos fechas, contado como `DateDiff`.
+    fn diferencia(&mut self, (unidad, veces): (&'static str, u32), a: &Expr, b: &Expr) -> Resultado<Escrita> {
+        let horas = match unidad {
+            "HOUR" => Some(3600),
+            "MINUTE" => Some(60),
+            "SECOND" => Some(1),
+            _ => None,
+        };
+        let tipo = self.tipo(Tipo::Entero);
+        // Cada parte se escribe en su orden: en MariaDB los «?» se dan por el sitio en que están.
+        if let Some(segundos) = horas {
+            let x = self.fecha(a, "DATEDIFF", true)?;
+            let y = self.fecha(b, "DATEDIFF", true)?;
+            let s = match self.motor {
+                Motor::Sqlite => format!("((0 - CAST(strftime('%s', {x}) AS INTEGER) + CAST(strftime('%s', {y}) AS INTEGER)) / {segundos})"),
+                Motor::Postgres => format!("CAST(TRUNC(EXTRACT(EPOCH FROM (0 * INTERVAL '1 second' - ({x} - {y}))) / {segundos}) AS BIGINT)"),
+                Motor::Mariadb => format!("TIMESTAMPDIFF({unidad}, {x}, {y})"),
+            };
+            return Ok((s, tipo));
+        }
+        let x = self.fecha(a, "DATEDIFF", false)?;
+        let y = self.fecha(b, "DATEDIFF", false)?;
+        if unidad == "DAY" {
+            let dias = match self.motor {
+                Motor::Sqlite => format!("CAST(0 - julianday({x}) + julianday({y}) AS INTEGER)"),
+                Motor::Postgres => format!("(0 - ({x} - {y}))"),
+                Motor::Mariadb => format!("(0 - DATEDIFF({x}, {y}))"),
+            };
+            // «DIV» quita los decimales; «/» entre enteros ya lo hace en los demás.
+            let s = match (veces, self.motor) {
+                (1, _) => dias,
+                (n, Motor::Mariadb) => format!("({dias} DIV {n})"),
+                (n, _) => format!("({dias} / {n})"),
+            };
+            return Ok((s, tipo));
+        }
+        // Meses desde el año 0, y de ahí trimestres o años.
+        let meses = |f: &str| match self.motor {
+            Motor::Sqlite => format!("(CAST(strftime('%Y%m', {f}) AS INTEGER) / 100 * 12 + CAST(strftime('%Y%m', {f}) AS INTEGER) % 100 - 1)"),
+            Motor::Postgres => format!("CAST(EXTRACT(YEAR FROM {f}) * 12 + EXTRACT(MONTH FROM {f}) - 1 AS INTEGER)"),
+            // Aquí la fecha solo se puede escribir una vez.
+            Motor::Mariadb => format!("(PERIOD_DIFF(EXTRACT(YEAR_MONTH FROM {f}), 197001) + 23640)"),
+        };
+        let cada = |f: &str| match self.motor {
+            _ if veces == 1 => meses(f),
+            Motor::Mariadb => format!("({} DIV {veces})", meses(f)),
+            _ => format!("({} / {veces})", meses(f)),
+        };
+        Ok((format!("(0 - {} + {})", cada(&x), cada(&y)), tipo))
+    }
+
     /// Con qué forma se compara un campo: los números, con decimales; los textos, sin límite de largo.
     fn holgada(&self, c: Option<Columna>) -> Option<Columna> {
         c.map(|c| match clase(c.tipo) {
@@ -1223,13 +1546,30 @@ impl<'a> Escritor<'a> {
     }
 
     /// Los textos se comparan sin mirar mayúsculas, como en los bloques.
-    fn igualado(&self, s: String, c: &Option<Columna>) -> String {
+    /// `con_hora`: se mezclan fechas con hora y sin ella.
+    /// `iguales`: se mira si son iguales, y no cuál va antes.
+    fn igualado(&self, s: String, c: &Option<Columna>, con_hora: bool, iguales: bool) -> String {
         let texto = c.as_ref().is_some_and(|c| clase(c.tipo) == Clase::Texto);
         match self.motor {
+            // SQLite guarda las fechas como texto: a las que no llevan hora hay que ponérsela.
+            Motor::Sqlite if con_hora && c.as_ref().is_some_and(|c| c.tipo == Tipo::Fecha) => format!("datetime({s})"),
             Motor::Postgres if texto => format!("LOWER({s})"),
             Motor::Sqlite if texto => format!("{s} COLLATE VCARF"),
+            Motor::Mariadb if texto && iguales => sql::en_minusculas(&s),
             _ => s,
         }
+    }
+    fn mezcla_horas(l: &[&Option<Columna>]) -> bool {
+        let hay = |t| l.iter().any(|c| c.as_ref().is_some_and(|c| c.tipo == t));
+        hay(Tipo::Fecha) && hay(Tipo::FechaHora)
+    }
+    fn hay_campo(&self, n: &str) -> bool {
+        self.ambitos.iter().flat_map(|a| &a.fuentes).any(|(_, t)| buscar(&t.columnas, n, |c| &c.nombre).is_some())
+    }
+    /// Los días que van de `b` a `a`.
+    fn restar_fechas(&mut self, a: &Expr, b: &Expr) -> Resultado<Escrita> {
+        let (s, c) = self.diferencia(("DAY", 1), a, b)?;
+        Ok((format!("(0 - {s})"), c))
     }
     fn como_texto(&self, (s, c): Escrita) -> String {
         if c.as_ref().is_some_and(|c| clase(c.tipo) == Clase::Texto) { s } else { format!("CAST({s} AS {})", texto_en(self.motor)) }
@@ -1259,7 +1599,10 @@ impl<'a> Escritor<'a> {
             },
             Expr::Logico(b) => (if *b { "TRUE" } else { "FALSE" }.into(), logico),
             Expr::Nulo => ("NULL".into(), None),
-            Expr::Texto(t) => match como {
+            Expr::Texto(t, dobles) => match como {
+                _ if *dobles && self.hay_campo(t) => {
+                    return malo(format!("\"{t}\" también es el nombre de un campo. Si es un texto, escríbelo entre comillas simples: '{t}'. Si es el campo, entre corchetes: [{t}]."));
+                }
                 Some(c) if clase(c.tipo) == Clase::Fecha || c.tipo == Tipo::Otro => self.valor(&Value::String(t.clone()), como, None)?,
                 _ => self.valor(&Value::String(t.clone()), None, None)?,
             },
@@ -1288,10 +1631,17 @@ impl<'a> Escritor<'a> {
                 let (a, b) = (format!("COALESCE({a}, '')"), format!("COALESCE({b}, '')"));
                 (if self.motor == Motor::Mariadb { format!("CONCAT({a}, {b})") } else { format!("({a} || {b})") }, self.tipo(Tipo::Texto))
             }
+            Expr::Op(op @ ("+" | "-"), x, y) if self.con_fechas(x, y)? => match (self.es_fecha(x)? || self.parece_fecha(x), self.es_fecha(y)? || self.parece_fecha(y)) {
+                // «vence - CURRENT_DATE» son días; «vence - 30» y «vence + 30», fechas.
+                (true, true) if *op == "-" => self.restar_fechas(x, y)?,
+                (true, false) => self.sumar_tiempo(("DAY", 1), y, x, *op == "-")?,
+                (false, true) if *op == "+" => self.sumar_tiempo(("DAY", 1), x, y, false)?,
+                _ => return malo("A una fecha se le suman o restan días, y dos fechas se pueden restar. Para meses u horas está DATEADD."),
+            },
             Expr::Op(op @ ("+" | "-" | "*" | "/" | "%"), x, y) => {
                 for z in [x, y] {
-                    if self.como(z)?.is_some_and(|c| clase(c.tipo) == Clase::Fecha) {
-                        return malo("En una consulta no se pueden sumar ni restar fechas: cada base lo hace a su manera. Calcula la fecha antes con DateAdd y pásala con «?».");
+                    if self.es_fecha(z)? {
+                        return malo("Una fecha no se puede multiplicar ni dividir.");
                     }
                 }
                 let (a, ca) = self.numero(x, "un cálculo")?;
@@ -1319,14 +1669,16 @@ impl<'a> Escritor<'a> {
                 if !encajan(&x.1, &y.1) {
                     return malo(format!("No se puede comparar {} con {}.", describir(&x.1), describir(&y.1)));
                 }
-                let (x, y) = (self.igualado(x.0, &x.1), self.igualado(y.0, &y.1));
+                let con_hora = Self::mezcla_horas(&[&x.1, &y.1]);
+                let iguales = matches!(*op, "=" | "<>" | "!=");
+                let (x, y) = (self.igualado(x.0, &x.1, con_hora, iguales), self.igualado(y.0, &y.1, con_hora, iguales));
                 (format!("({x} {op} {y})"), logico)
             }
             Expr::EsNulo(a, no) => (format!("({} IS {}NULL)", self.expresion(a, None)?.0, if *no { "NOT " } else { "" }), logico),
             Expr::En(a, l, n) => {
                 let c = self.como(a)?;
                 let x = self.expresion(a, None)?;
-                let mut v = vec![];
+                let mut v: Vec<Escrita> = vec![];
                 for e in l {
                     let varios = match e {
                         Expr::Dato(i) => match self.dato(*i) {
@@ -1343,20 +1695,24 @@ impl<'a> Escritor<'a> {
                         if !encajan(&x.1, &y.1) {
                             return malo(format!("No se puede comparar {} con {}.", describir(&x.1), describir(&y.1)));
                         }
-                        v.push(self.igualado(y.0, &if self.motor == Motor::Sqlite { None } else { y.1 }));
+                        v.push(y);
                     }
                 }
                 if v.is_empty() {
                     // Una lista sin nada: no está en ella.
                     return Ok((if *n { "(1 = 1)" } else { "(1 = 0)" }.into(), logico));
                 }
-                (format!("({} {}IN ({}))", self.igualado(x.0, &x.1), no(*n), v.join(", ")), logico)
+                let con_hora = Self::mezcla_horas(&v.iter().map(|y| &y.1).chain([&x.1]).collect::<Vec<_>>());
+                // En SQLite, la forma de comparar los textos la pone el de la izquierda.
+                let v: Vec<_> = v.into_iter().map(|y| if self.motor == Motor::Sqlite && !es_clase(&y.1, Clase::Fecha) { y.0 } else { self.igualado(y.0, &y.1, con_hora, true) }).collect();
+                (format!("({} {}IN ({}))", self.igualado(x.0, &x.1, con_hora, true), no(*n), v.join(", ")), logico)
             }
             Expr::EnConsulta(a, l, n) => {
                 let x = self.expresion(a, None)?;
                 if l.limite.is_some() {
                     return malo("Dentro de IN no se puede usar LIMIT: no vale en todas las bases.");
                 }
+                self.en_minusculas = self.motor == Motor::Mariadb;
                 let (s, c) = self.lectura(l, false)?;
                 if c.len() != 1 {
                     return malo("La consulta que va dentro de IN debe dar una sola columna.");
@@ -1367,20 +1723,24 @@ impl<'a> Escritor<'a> {
                 }
                 let texto = self.motor == Motor::Postgres && es_clase(&c, Clase::Texto);
                 let s = if texto { format!("SELECT LOWER(v) FROM ({s}) AS q(v)") } else { s };
-                (format!("({} {}IN ({s}))", self.igualado(x.0, &x.1), no(*n)), logico)
+                let con_hora = Self::mezcla_horas(&[&x.1, &c]);
+                let s = if con_hora && self.motor == Motor::Sqlite { format!("SELECT datetime(v) FROM (SELECT NULL AS v WHERE 0 UNION ALL {s})") } else { s };
+                (format!("({} {}IN ({s}))", self.igualado(x.0, &x.1, con_hora, true), no(*n)), logico)
             }
             Expr::Entre(a, b, d, n) => {
                 let c = self.como(a)?;
                 let x = self.expresion(a, None)?;
-                let mut v = vec![];
+                let mut v: Vec<Escrita> = vec![];
                 for e in [b, d] {
                     let y = self.expresion(e, c.as_ref())?;
                     if !encajan(&x.1, &y.1) {
                         return malo(format!("No se puede comparar {} con {}.", describir(&x.1), describir(&y.1)));
                     }
-                    v.push(self.igualado(y.0, &y.1));
+                    v.push(y);
                 }
-                (format!("({} {}BETWEEN {} AND {})", self.igualado(x.0, &x.1), no(*n), v[0], v[1]), logico)
+                let con_hora = Self::mezcla_horas(&[&x.1, &v[0].1, &v[1].1]);
+                let v: Vec<_> = v.into_iter().map(|y| self.igualado(y.0, &y.1, con_hora, false)).collect();
+                (format!("({} {}BETWEEN {} AND {})", self.igualado(x.0, &x.1, con_hora, false), no(*n), v[0], v[1]), logico)
             }
             Expr::Como(a, b, n) => {
                 let x = self.expresion(a, None)?;
@@ -1388,7 +1748,7 @@ impl<'a> Escritor<'a> {
                 let texto = de_tipo(self.motor, Tipo::Texto, "");
                 // «!» es la marca de escape: la barra inversa no significa lo mismo en todas.
                 let y = match &**b {
-                    Expr::Texto(t) => literal(self.motor, &t.replace('!', "!!")),
+                    Expr::Texto(t, _) => literal(self.motor, &t.replace('!', "!!")),
                     Expr::Dato(i) => {
                         let v = match self.dato(*i) {
                             Value::String(s) => Value::String(s.replace('!', "!!")),
@@ -1401,7 +1761,11 @@ impl<'a> Escritor<'a> {
                         format!("REPLACE({}, '!', '!!')", self.como_texto(y))
                     }
                 };
-                let op = if self.motor == Motor::Postgres { "ILIKE" } else { "LIKE" };
+                let (x, op, y) = match self.motor {
+                    Motor::Sqlite => (x, "LIKE", y),
+                    Motor::Postgres => (x, "ILIKE", y),
+                    Motor::Mariadb => (sql::en_minusculas(&x), "LIKE", format!("LOWER({y})")),
+                };
                 (format!("({x} {}{op} {y} ESCAPE '!')", no(*n)), logico)
             }
             Expr::Existe(l) => (format!("EXISTS ({})", self.lectura(l, false)?.0), logico),
@@ -1440,9 +1804,12 @@ impl<'a> Escritor<'a> {
         let (min, max, uso) = match f {
             "COUNT" => (0, 1, "COUNT(*) o COUNT(campo)"),
             "SUM" | "AVG" | "MIN" | "MAX" | "ABS" => (1, 1, "con un solo dato entre paréntesis"),
-            "UPPER" | "LOWER" | "LENGTH" | "TRIM" | "YEAR" | "MONTH" | "DAY" => (1, 1, "con un solo dato entre paréntesis"),
+            "UPPER" | "LOWER" | "LENGTH" | "TRIM" | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "WEEKDAY" | "DATE" => (1, 1, "con un solo dato entre paréntesis"),
             "ROUND" => (1, 2, "ROUND(número, decimales)"),
-            "SUBSTR" | "SUBSTRING" => (2, 3, "SUBSTR(texto, desde, cuántas)"),
+            "SUBSTR" => (2, 3, "SUBSTR(texto, desde, cuántas)"),
+            "RIGHT" => (2, 2, "RIGHT(texto, cuántas)"),
+            "DATEADD" => (3, 3, "DATEADD('m', cuántos, fecha)"),
+            "DATEDIFF" => (3, 3, "DATEDIFF('d', desde, hasta)"),
             "REPLACE" => (3, 3, "REPLACE(texto, buscado, nuevo)"),
             "CONCAT" => (1, 50, "CONCAT(textos)"),
             "COALESCE" => (2, 50, "COALESCE(dato, otro si está vacío)"),
@@ -1450,16 +1817,14 @@ impl<'a> Escritor<'a> {
             "CURRENT_DATE" | "CURRENT_TIMESTAMP" => (0, 0, "sin paréntesis"),
             _ => {
                 let otra = match f {
-                    "NOW" | "GETDATE" | "SYSDATE" | "DATETIME" => "CURRENT_TIMESTAMP",
-                    "CURDATE" | "DATE" => "CURRENT_DATE",
-                    "IFNULL" | "NVL" | "ISNULL" | "NZ" => "COALESCE",
-                    "LEN" | "CHAR_LENGTH" => "LENGTH",
-                    "UCASE" => "UPPER",
-                    "LCASE" => "LOWER",
-                    "MID" | "LEFT" => "SUBSTR",
+                    "DATETIME" => "CURRENT_TIMESTAMP",
+                    "DATE_ADD" | "DATE_SUB" | "ADDDATE" | "SUBDATE" => "DATEADD('m', 1, fecha)",
+                    "TIMESTAMPDIFF" | "JULIANDAY" | "AGE" => "DATEDIFF('d', desde, hasta)",
+                    "ISNULL" => "COALESCE",
+                    "LEFT" => "SUBSTR",
                     "IIF" | "IF" | "DECODE" => "CASE WHEN",
                     "GROUP_CONCAT" | "STRING_AGG" => return malo(format!("{f} no vale en todas las bases. Lee los registros y únelos en el código.")),
-                    _ => return malo(format!("«{f}» no es una función que valga en todas las bases. Hay COUNT, SUM, AVG, MIN, MAX, ROUND, ABS, UPPER, LOWER, LENGTH, TRIM, SUBSTR, REPLACE, CONCAT, COALESCE, NULLIF, YEAR, MONTH, DAY, CURRENT_DATE y CURRENT_TIMESTAMP.")),
+                    _ => return malo(format!("«{f}» no es una función que valga en todas las bases. Hay COUNT, SUM, AVG, MIN, MAX, ROUND, ABS, UPPER, LOWER, LENGTH, TRIM, SUBSTR, REPLACE, CONCAT, RIGHT, COALESCE, NULLIF, YEAR, MONTH, DAY, HOUR, MINUTE, SECOND, WEEKDAY, DATE, DATEADD, DATEDIFF, CURRENT_DATE y CURRENT_TIMESTAMP.")),
                 };
                 return malo(format!("{f} no vale en todas las bases. Usa {otra}."));
             }
@@ -1511,7 +1876,16 @@ impl<'a> Escritor<'a> {
                 }
                 (if self.motor == Motor::Mariadb { format!("CONCAT({})", v.join(", ")) } else { format!("({})", v.join(" || ")) }, de_texto)
             }
-            "SUBSTR" | "SUBSTRING" => {
+            "RIGHT" => {
+                let s = t(self, &l[0])?;
+                let n = self.entero(&l[1], f)?;
+                // En SQLite, -0 sería el texto entero.
+                (if self.motor == Motor::Sqlite { format!("SUBSTR({s}, -{n}, {n})") } else { format!("RIGHT({s}, {n})") }, de_texto)
+            }
+            "DATEADD" => self.sumar_tiempo(Self::medida_de(&l[0], f)?, &l[1], &l[2], false)?,
+            "DATEDIFF" => self.diferencia(Self::medida_de(&l[0], f)?, &l[1], &l[2])?,
+            "DATE" => (self.fecha(&l[0], f, false)?, self.tipo(Tipo::Fecha)),
+            "SUBSTR" => {
                 let mut v = vec![t(self, &l[0])?];
                 for e in &l[1..] {
                     let (s, _) = self.numero(e, "SUBSTR")?;
@@ -1535,17 +1909,25 @@ impl<'a> Escritor<'a> {
                 let s = if self.motor == Motor::Sqlite { format!("({s}) * 1.0000000000000004") } else { s };
                 (format!("ROUND({s}, {n})"), self.tipo(Tipo::Decimal))
             }
-            "YEAR" | "MONTH" | "DAY" => {
-                let fecha = de_tipo(self.motor, Tipo::Fecha, "");
-                let (s, c) = self.expresion(&l[0], Some(&fecha))?;
-                if !es_clase(&c, Clase::Fecha) {
-                    return malo(format!("{f} necesita una fecha, y hay {}.", describir(&c)));
-                }
-                let s = match self.motor {
-                    Motor::Mariadb => format!("{f}({s})"),
-                    Motor::Postgres => format!("CAST(EXTRACT({f} FROM {s}) AS INTEGER)"),
-                    Motor::Sqlite => format!("CAST(strftime('{}', {s}) AS INTEGER)", if f == "YEAR" { "%Y" } else if f == "MONTH" { "%m" } else { "%d" }),
+            "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "WEEKDAY" => {
+                let s = self.fecha(&l[0], f, true)?;
+                let (letra, maria, postgres) = match f {
+                    "YEAR" => ("%Y", f, f),
+                    "MONTH" => ("%m", f, f),
+                    "DAY" => ("%d", f, f),
+                    "HOUR" => ("%H", f, f),
+                    "MINUTE" => ("%M", f, f),
+                    "SECOND" => ("%S", f, f),
+                    _ => ("%w", "DAYOFWEEK", "DOW"),
                 };
+                let s = match self.motor {
+                    Motor::Mariadb => format!("{maria}({s})"),
+                    // EXTRACT da los segundos con decimales.
+                    Motor::Postgres => format!("CAST(TRUNC(EXTRACT({postgres} FROM {s})) AS INTEGER)"),
+                    Motor::Sqlite => format!("CAST(strftime('{letra}', {s}) AS INTEGER)"),
+                };
+                // El domingo es el 1, como en `Weekday`. MariaDB ya lo cuenta así.
+                let s = if f == "WEEKDAY" && self.motor != Motor::Mariadb { format!("({s} + 1)") } else { s };
                 (s, self.tipo(Tipo::Entero))
             }
             // COALESCE y NULLIF: todos sus datos son del mismo tipo.
@@ -1561,6 +1943,9 @@ impl<'a> Escritor<'a> {
                     v.push(s);
                 }
                 let tipo = if c.as_ref().is_some_and(|c| c.tipo == Tipo::Entero) && l.iter().any(|e| matches!(e, Expr::Dato(_))) { self.tipo(Tipo::Decimal) } else { c };
+                if f == "NULLIF" && es_clase(&tipo, Clase::Texto) && tipo.is_some() {
+                    v = v.into_iter().map(|s| self.distinto(s, Tipo::Texto)).collect();
+                }
                 (format!("{f}({})", v.join(", ")), tipo)
             }
         })
@@ -1579,11 +1964,13 @@ impl<'a> Escritor<'a> {
         }
         let (s, c) = self.expresion(e, None)?;
         if f == "COUNT" {
+            let s = if distintos { c.map_or(s.clone(), |c| self.distinto(s, c.tipo)) } else { s };
             return Ok((format!("COUNT({d}{s})"), self.tipo(Tipo::Entero)));
         }
         if c.as_ref().is_some_and(|c| matches!(clase(c.tipo), Clase::Logico | Clase::Otra)) {
             return malo(format!("{f} necesita un número, una fecha o un texto."));
         }
+        let s = if es_clase(&c, Clase::Texto) && c.is_some() { self.alfabetico(&s) } else { s };
         Ok((format!("{f}({d}{s})"), c.map(|c| Columna { nombre: String::new(), ..c })))
     }
 }
@@ -1620,10 +2007,17 @@ mod pruebas {
             ("SELECT id FROM clientes JOIN ventas ON cliente = clientes.id", "está en varias tablas"),
             ("SELECT nombre, SUM(saldo) FROM clientes", "«nombre» tiene que estar en GROUP BY"),
             ("SELECT nombre FROM clientes WHERE SUM(saldo) > 1", "HAVING"),
-            ("SELECT TOP 5 * FROM clientes", "LIMIT"),
-            ("SELECT IFNULL(saldo, 0) FROM clientes", "Usa COALESCE"),
-            ("SELECT alta + 1 FROM clientes", "DateAdd"),
-            ("SELECT * FROM clientes, ventas", "JOIN"),
+            ("SELECT TOP 5 * FROM clientes LIMIT 3", "TOP"),
+            ("SELECT DATE_ADD(alta, 1) FROM clientes", "DATEADD"),
+            ("SELECT DATEADD('x', 1, alta) FROM clientes", "'m' (meses)"),
+            ("SELECT alta * 2 FROM clientes", "no se puede multiplicar"),
+            ("SELECT alta + alta FROM clientes", "se pueden restar"),
+            ("SELECT nombre FROM clientes WHERE alta > #2026-01-01#", "van entre comillas"),
+            ("SELECT nombre FROM clientes WHERE alta = \"31/02/2026\"", "fecha válida"),
+            ("SELECT nombre FROM clientes WHERE nombre = \"saldo\"", "[saldo]"),
+            ("SELECT \"Ana\" FROM clientes", "El campo «Ana» no existe"),
+            ("SELECT * FROM clientes, ventas", "dos columnas que se llaman «id»"),
+            ("SELECT nombre FROM clientes FULL JOIN ventas ON cliente = 1", "FULL JOIN"),
             ("DROP TABLE clientes", "empieza por SELECT"),
             ("SELECT 1; DELETE FROM clientes", "fuera de sitio"),
             ("INSERT INTO clientes (saldo) VALUES (1)", "Falta el campo «nombre»"),
@@ -1641,6 +2035,8 @@ mod pruebas {
         }
         assert!(falla(&format!("SELECT {}1{}", "(".repeat(5000), ")".repeat(5000))).contains("demasiadas"));
         assert!(falla(&format!("SELECT {}TRUE", "NOT ".repeat(5000))).contains("demasiadas"));
+        assert!(falla(&format!("SELECT 1{}", " + 1".repeat(5000))).contains("demasiadas"));
+        comprobar(&format!("SELECT 1{} AS s", " + 1".repeat(900)), &esquema()).unwrap();
     }
 
     #[test]

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core'
   import { tick, untrack } from 'svelte'
   import { getCurrentWindow } from '@tauri-apps/api/window'
+  import { mensajeError } from '../nucleo/api'
   import { notar, preguntar } from '../nucleo/avisos.svelte'
   import Avisos from '../nucleo/Avisos.svelte'
   import BarraMenu from '../nucleo/BarraMenu.svelte'
@@ -50,6 +52,8 @@
   let ocupado = $state(false)
   let asistente = $state(false)
   let acerca = $state(false)
+  /** Los dos libros van con el programa: se abren con el lector de PDF del equipo. */
+  const abrirLibro = (que: 'manual' | 'lenguaje') => invoke('acerca_abrir', { que }).catch((e) => notar(mensajeError(e), 'error'))
 
   const p = $derived(ide.proyecto)
   const vista = $derived(ide.vista)
@@ -253,6 +257,8 @@
       detener: { texto: 'Detener', icono: 'detener', atajo: 'Mayús+F5', activo: ide.probando, hacer: () => ide.detener() },
       generar: { texto: 'Generar aplicación', icono: 'generar', activo: !ocupado, hacer: generar },
       configuracion: { texto: 'Configuración', icono: 'ajustes', hacer: () => (configurar = 'entorno') },
+      manual: { texto: 'Manual de usuario', icono: 'documento', hacer: () => abrirLibro('manual') },
+      lenguaje: { texto: 'Referencias del lenguaje', icono: 'codigo', hacer: () => abrirLibro('lenguaje') },
       buscar_version: { texto: 'Buscar actualizaciones', icono: 'actualizar', activo: actualizar.configurada && !actualizar.buscando, hacer: () => actualizar.buscar() },
       acerca: { texto: 'Acerca de VisualCarf', icono: 'informacion', hacer: () => (acerca = true) },
     }
@@ -266,7 +272,7 @@
     ['Base de datos', ['tabla', 'consulta', '-', 'base', 'diagrama', ...(pref.sql ? ['sql'] : []), '-', 'importar', 'exportar', '-', 'conexion']],
     ['Depurar', ['ejecutar', 'sin_depurar', 'detener', '-', 'pausar', 'paso', 'sobre', '-', 'depuracion', 'errores']],
     ['Herramientas', ['asistente', 'configuracion']],
-    ['Ayuda', ['buscar_version', 'acerca']],
+    ['Ayuda', ['manual', 'lenguaje', '-', 'buscar_version', 'acerca']],
   ])
   const menus = $derived<Opcion[]>(MENUS.map(([texto, l]) => ({
     id: texto, texto, activo: true,

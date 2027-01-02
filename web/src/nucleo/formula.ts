@@ -4,7 +4,7 @@ import { mostrar } from './api'
 import type { Lectura } from './acciones'
 import type { Operador, Valor } from './modelo'
 import { absoluto, comparar, Decimal, dividir, escribir, MODOS, modoDe, multiplicar, negar, potencia, raiz, redondear, restar, resto, sumar, truncar, type Num } from './decimal'
-import { aDecimal, aNumero, esSi, Fallo, fechaDeHoy, guardado, probar } from './valores'
+import { aDecimal, aNumero, esSi, Fallo, fechaDeHoy, guardado, leerFechaIso, probar } from './valores'
 
 /** Durante el cálculo los números conservan todas sus cifras; al terminar se escriben como texto. */
 type Dato = Valor | Decimal
@@ -36,11 +36,19 @@ const txt = (v: Dato | undefined) => (v === null || v === undefined ? '' : typeo
 const dos = (x: number) => String(x).padStart(2, '0')
 /** Fecha en horario local; con los días como números no hay saltos por el cambio de hora. */
 function fecha(v: Dato | undefined): Date {
-  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(txt(v))
-  if (!m) throw new Fallo(`«${txt(v)}» no es una fecha.`)
-  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  const s = leerFechaIso(txt(v))
+  if (!s) throw new Fallo(txt(v) ? `«${txt(v)}» no es una fecha.` : 'Falta la fecha.')
+  return new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)))
 }
-const aTexto = (d: Date) => `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())}`
+/** La fecha, con la hora que tuviera la original. */
+const aTexto = (d: Date, de: Dato | undefined) => `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())}${leerFechaIso(txt(de))?.slice(10) ?? ''}`
+const esFecha = (v: Dato) => typeof v === 'string' && leerFechaIso(v) !== null
+function sumarDias(v: Dato | undefined, dias: number): string {
+  const d = fecha(v)
+  d.setUTCDate(d.getUTCDate() + dias)
+  return aTexto(d, v)
+}
+const diasEntre = (a: Dato | undefined, b: Dato | undefined) => Math.round((fecha(b).getTime() - fecha(a).getTime()) / 864e5)
 function sumarMeses(v: Dato | undefined, meses: number): string {
   const d = fecha(v)
   const dia = d.getUTCDate()
@@ -48,11 +56,11 @@ function sumarMeses(v: Dato | undefined, meses: number): string {
   d.setUTCMonth(d.getUTCMonth() + meses)
   // El 31 de enero más un mes es el último día de febrero.
   d.setUTCDate(Math.min(dia, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()))
-  return aTexto(d)
+  return aTexto(d, v)
 }
 const conDato = (v: Dato[]) => v.filter((x) => x !== null && x !== '')
 const suma = (v: Dato[]): Num => v.reduce<Num>((s, x) => sumar(s, num(x)), 0)
-const extremo = (v: Dato[], lado: number): Dato => (conDato(v).length ? conDato(v).map(num).reduce((a, b) => (comparar(a, b) * lado >= 0 ? a : b)) : null)
+const extremo = (v: Dato[], lado: number): Dato => (conDato(v).length && conDato(v).every(esFecha) ? conDato(v).map((x) => leerFechaIso(txt(x))!).reduce((a, b) => (a < b === lado < 0 ? a : b)) : conDato(v).length ? conDato(v).map(num).reduce((a, b) => (comparar(a, b) * lado >= 0 ? a : b)) : null)
 const f = (uso: string, ayuda: string, min: number, max: number, hacer: Funcion['hacer']): Funcion => ({ uso, ayuda, min, max, hacer })
 
 /** `SI`, `Y`, `O` y `SIERROR` no están aquí: solo calculan lo que hace falta. */
@@ -88,15 +96,14 @@ const FUNCIONES: Record<string, Funcion> = {
     const d = Math.min(8, Math.max(0, b === undefined ? 2 : cuantos(b)))
     return escribir(num(a), d)
   }),
-  FECHATEXTO: f('FECHATEXTO(fecha)', 'La fecha escrita para leerla.', 1, 1, ([a]) => mostrar(txt(a), txt(a).length > 10 ? 'fecha_hora' : 'fecha')),
-  HOY: f('HOY()', 'La fecha de hoy.', 0, 0, () => fechaDeHoy()),
-  SUMARDIAS: f('SUMARDIAS(fecha; días)', 'La fecha tantos días después. Con número negativo, antes.', 2, 2, ([a, b]) => {
-    const d = fecha(a)
-    d.setUTCDate(d.getUTCDate() + cuantos(b))
-    return aTexto(d)
+  FECHATEXTO: f('FECHATEXTO(fecha)', 'La fecha escrita para leerla.', 1, 1, ([a]) => {
+    const s = leerFechaIso(txt(a)) ?? txt(a)
+    return mostrar(s, s.length > 10 ? 'fecha_hora' : 'fecha')
   }),
+  HOY: f('HOY()', 'La fecha de hoy.', 0, 0, () => fechaDeHoy()),
+  SUMARDIAS: f('SUMARDIAS(fecha; días)', 'La fecha tantos días después. Con número negativo, antes.', 2, 2, ([a, b]) => sumarDias(a, cuantos(b))),
   SUMARMESES: f('SUMARMESES(fecha; meses)', 'La fecha tantos meses después.', 2, 2, ([a, b]) => sumarMeses(a, cuantos(b))),
-  DIAS: f('DIAS(desde; hasta)', 'Días que hay entre dos fechas.', 2, 2, ([a, b]) => Math.round((fecha(b).getTime() - fecha(a).getTime()) / 864e5)),
+  DIAS: f('DIAS(desde; hasta)', 'Días que hay entre dos fechas.', 2, 2, ([a, b]) => diasEntre(a, b)),
   EDAD: f('EDAD(fecha)', 'Años cumplidos hasta hoy.', 1, 1, ([a]) => {
     const d = fecha(a)
     const h = fecha(fechaDeHoy())
@@ -242,6 +249,10 @@ function calcular(k: Nodo, leer: Leer): Dato {
       const b = calcular(k.b, leer)
       if (COMPARA[k.op]) return probar(COMPARA[k.op], a, b)
       if (k.op === '&') return txt(a) + txt(b)
+      // «{vence} + 30» es otra fecha; «{vence} - HOY()», los días que faltan.
+      if (k.op === '-' && esFecha(a) && esFecha(b)) return diasEntre(b, a)
+      if (k.op === '+' && esFecha(b) && !esFecha(a)) return sumarDias(b, cuantos(a))
+      if ((k.op === '+' || k.op === '-') && esFecha(a) && !esFecha(b)) return sumarDias(a, k.op === '+' ? cuantos(b) : -cuantos(b))
       return CALCULA[k.op](num(a), num(b))
     }
     case 'fn': {

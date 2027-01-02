@@ -452,22 +452,41 @@ pub fn convertir(motor: Motor, c: &Columna, valor: &Value) -> Resultado<Parametr
             };
             if motor != Motor::Postgres { Parametro::Entero(b as i64) } else { Parametro::Texto(b.to_string()) }
         }
-        Tipo::Fecha => {
-            if !es_fecha(limpio) {
-                return Err(malo("una fecha válida"));
-            }
-            Parametro::Texto(limpio.into())
-        }
+        Tipo::Fecha => match leer_fecha(limpio) {
+            Some((fecha, None)) => Parametro::Texto(fecha),
+            _ => return Err(malo("una fecha válida")),
+        },
         Tipo::FechaHora => {
-            let normal = limpio.replacen('T', " ", 1);
-            let (fecha, hora) = normal.split_once(' ').unwrap_or((&normal, "00:00"));
-            if !es_fecha(fecha) || !es_hora(hora) {
-                return Err(malo("una fecha y hora válidas"));
-            }
-            let segundos = if hora.len() == 5 { ":00" } else { "" };
-            Parametro::Texto(format!("{fecha} {hora}{segundos}"))
+            let (fecha, hora) = leer_fecha(limpio).ok_or_else(|| malo("una fecha y hora válidas"))?;
+            Parametro::Texto(format!("{fecha} {}", hora.as_deref().unwrap_or("00:00:00")))
         }
     })
+}
+
+/// Entiende «31/12/2026» y «2026-12-31», con hora o sin ella, igual que el código y las fórmulas.
+pub fn leer_fecha(s: &str) -> Option<(String, Option<String>)> {
+    let s = s.trim();
+    let (dia, hora) = match s.find(['T', ' ']) {
+        Some(i) => (&s[..i], Some(s[i + 1..].trim())),
+        None => (s, None),
+    };
+    let separa = dia.chars().find(|c| !c.is_ascii_digit())?;
+    let p: Vec<&str> = dia.split(separa).collect();
+    let [a, b, c] = p[..] else { return None };
+    let (anio, mes, dia) = match (separa, a.len()) {
+        ('-', 4) => (a, b, c),
+        ('/' | '-' | '.', 1 | 2) => (c, b, a),
+        _ => return None,
+    };
+    let fecha = format!("{anio}-{mes:0>2}-{dia:0>2}");
+    if !es_fecha(&fecha) {
+        return None;
+    }
+    let Some(hora) = hora else { return Some((fecha, None)) };
+    // «9:05» vale como «09:05».
+    let hora = if hora.find(':') == Some(1) { format!("0{hora}") } else { hora.to_string() };
+    let segundos = if hora.len() == 5 { ":00" } else { "" };
+    es_hora(&hora).then(|| (fecha, Some(format!("{hora}{segundos}"))))
 }
 
 pub fn es_fecha(s: &str) -> bool {
@@ -504,13 +523,25 @@ fn seleccion(motor: Motor, t: &Tabla) -> String {
     t.columnas.iter().map(|c| format!("CAST({} AS {texto})", id(&c.nombre))).collect::<Vec<_>>().join(", ")
 }
 
+/// En MariaDB, un texto tal cual es. Su manera de comparar toma «jose» por «josé» y «a » por «a».
+pub fn tal_cual(s: &str) -> String {
+    format!("CONVERT({s} USING utf8mb4) COLLATE utf8mb4_nopad_bin")
+}
+/// Como `tal_cual`, sin distinguir mayúsculas.
+pub fn en_minusculas(s: &str) -> String {
+    format!("LOWER(CONVERT({s} USING utf8mb4)) COLLATE utf8mb4_nopad_bin")
+}
+
 /// Escribe «campo como patrón», sin distinguir mayúsculas. Los comodines del texto se buscan tal cual.
 /// «!» en lugar de la barra inversa, que MariaDB interpreta dentro de los textos.
 fn parecido(a: &mut Armador, campo: &str, antes: &str, buscado: &str, despues: &str) -> String {
     let limpio = buscado.replace('!', "!!").replace('%', "!%").replace('_', "!_");
     let marca = a.texto(format!("{antes}{limpio}{despues}"));
-    let operador = if a.motor == Motor::Postgres { "ILIKE" } else { "LIKE" };
-    format!("CAST({campo} AS {}) {operador} {marca} ESCAPE '!'", texto_en(a.motor))
+    match a.motor {
+        Motor::Mariadb => format!("{} LIKE LOWER({marca}) ESCAPE '!'", en_minusculas(campo)),
+        Motor::Postgres => format!("CAST({campo} AS TEXT) ILIKE {marca} ESCAPE '!'"),
+        Motor::Sqlite => format!("CAST({campo} AS TEXT) LIKE {marca} ESCAPE '!'"),
+    }
 }
 
 fn condicion(a: &mut Armador, t: &Tabla, f: &Filtro) -> Resultado<String> {

@@ -120,7 +120,7 @@ El texto `"1.234"` es **uno coma doscientos treinta y cuatro**, no mil dosciento
 
 ### A fecha
 
-Un texto con la fecha escrita de una de las maneras del {cap:escritura}, sin las almohadillas. `""` y `Nothing` dejan la variable vacía. Un número no se convierte en fecha.
+Un texto con la fecha escrita de una de las maneras del {cap:escritura}. `""` y `Nothing` dejan la variable vacía. Un número no se convierte en fecha.
 
 ```vb corre
 Dim d As Date

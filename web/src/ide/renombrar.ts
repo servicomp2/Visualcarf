@@ -3,7 +3,7 @@ import { listasDe, recorrer } from '../nucleo/acciones'
 import { contextoDe } from '../nucleo/generador'
 import { unidadesDelFormulario } from '../nucleo/codigo/eventos'
 import { renombrarEnCodigo, renombrarTras } from './escritura'
-import type { Accion, Control, Formulario, Proyecto } from '../nucleo/modelo'
+import { ADMINISTRADOR, type Accion, type Control, type Formulario, type Proyecto } from '../nucleo/modelo'
 import { elementosDe, type Informe } from '../nucleo/reporte'
 
 type Objeto = Record<string, unknown>
@@ -210,4 +210,20 @@ export function usosDeTabla(p: Proyecto, tabla: string): string[] {
       return usa
     })
     .map((o) => o.nombre)
+}
+
+/** Hasta la 0.0.6, `{rol}` daba la clave con la que se guarda el rol. Ahora da su nombre: lo que se comparaba con la clave sigue valiendo. */
+export function rolesPorNombre(p: Proyecto) {
+  const nombres = new Map([[ADMINISTRADOR, 'Administración'], ...(p.roles ?? []).map((r): [string, string] => [r.id, r.nombre])])
+  // Un rol que se llame igual que una clave ya se compara por su nombre.
+  for (const r of p.roles ?? []) nombres.delete(r.nombre)
+  const entre = (s: string) => s.replace(/"([^"]*)"/g, (todo, n: string) => (nombres.has(n) ? `"${nombres.get(n)}"` : todo))
+  visitar(p, (o) => {
+    if (typeof o.valor === 'string' && nombres.has(o.valor) && (o.control === '@rol' || /^=?\s*\{rol\}\s*$/.test(String(o.control)))) o.valor = nombres.get(o.valor)
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v !== 'string') continue
+      if (v.startsWith('=') && v.includes('{rol}')) o[k] = v.replace(/\{rol\}\s*(?:=|<>)\s*"[^"]*"|"[^"]*"\s*(?:=|<>)\s*\{rol\}/g, entre)
+    }
+  })
+  enCodigo(p, (c) => c.replace(/\bApplication\s*\.\s*Role\s*(?:=|<>)\s*"[^"]*"|"[^"]*"\s*(?:=|<>)\s*Application\s*\.\s*Role\b/gi, entre))
 }

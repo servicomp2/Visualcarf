@@ -110,18 +110,20 @@ Avg(4, 8, Nothing) → 6
 
 ### `Min(números)`
 
-El más bajo. Solo números, no fechas ni textos.
+El más bajo. Si alguno es una fecha, todos se toman por fechas.
 
 ```vb da
 Min(7, 3, 9) → 3
+Min("05/02/2026", "31/01/2026") → 31/01/2026
 ```
 
 ### `Max(números)`
 
-El más alto.
+El más alto. También de varias fechas.
 
 ```vb da
 Max(Array(7, 3, 9)) → 9
+Max("05/02/2026", "31/01/2026") → 05/02/2026
 ```
 
 ### `CountA(datos)`

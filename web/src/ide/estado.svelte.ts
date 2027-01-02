@@ -19,7 +19,7 @@ import { aCodigo, cambiarLlamadas, funcionDe, palabras } from './aCodigo'
 import { codigo } from './codigo.svelte'
 import { avisosFunciones, escribirEvento, eventosCodigo, renombrarEnCodigo, rutinaLlamada } from './escritura'
 import { paso, pref } from './preferencias.svelte'
-import { renombrarMiembroEnCodigo, renombrarTabla, renombrarUnidadEnCodigo, usosDeTabla } from './renombrar'
+import { renombrarMiembroEnCodigo, renombrarTabla, renombrarUnidadEnCodigo, rolesPorNombre, usosDeTabla } from './renombrar'
 import { aplicarAlProyecto, columnaDe, comprobar, tablaDe, type Operacion } from './plan'
 
 /** Lo que se arrastra desde la caja de controles o desde las tablas. */
@@ -224,6 +224,7 @@ class Estado {
   async #cargar(p: Proyecto, ruta: string) {
     await invoke('desconectar')
     codigo.vaciar()
+    rolesPorNombre(p)
     this.proyecto = p
     this.ruta = ruta
     this.#guardado = JSON.stringify(p)

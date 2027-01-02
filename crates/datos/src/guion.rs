@@ -163,6 +163,12 @@ fn clasificar(motor: Motor, p: &[String]) -> Clase {
     }
 }
 
+/// Lo que el SQL común deja al de cada base: la estructura, el mantenimiento y las transacciones.
+const PROPIAS: [&str; 24] = [
+    "CREATE", "ALTER", "DROP", "TRUNCATE", "PRAGMA", "VACUUM", "ANALYZE", "REINDEX", "OPTIMIZE", "EXPLAIN", "SHOW", "DESCRIBE", "DESC", "WITH", "BEGIN", "START",
+    "COMMIT", "ROLLBACK", "SET", "USE", "GRANT", "REVOKE", "REPLACE", "CALL",
+];
+
 /// Estas órdenes llevan su propia transacción o no admiten ninguna.
 fn va_suelta(sql: &str) -> bool {
     let p: Vec<String> = sql.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|p| !p.is_empty()).take(6).map(str::to_uppercase).collect();
@@ -201,6 +207,47 @@ macro_rules! pedir {
 }
 
 impl Base {
+    async fn traducir(&self, ordenes: &[Orden]) -> Resultado<(Vec<Orden>, Vec<Vec<Columna>>)> {
+        let esquema = self.esquema().await?;
+        let (mut hechas, mut salen) = (vec![], vec![]);
+        for (i, o) in ordenes.iter().enumerate() {
+            let primera: String = o.sql.trim_start().chars().take_while(|c| c.is_alphabetic()).collect::<String>().to_uppercase();
+            let r = if PROPIAS.contains(&primera.as_str()) {
+                Err(Error::Invalido(format!("{primera} se escribe de otra manera en cada base. Para usarla, desmarca «El mismo SQL en todas las bases».")))
+            } else {
+                crate::estandar::preparar(self.motor(), &o.sql, &esquema, &[])
+            };
+            let (c, columnas) = r.map_err(|e| if ordenes.len() > 1 { Error::Invalido(format!("Orden {} de {}: {e}", i + 1, ordenes.len())) } else { e })?;
+            hechas.push(Orden { sql: c.sql, clase: o.clase });
+            salen.push(columnas);
+        }
+        Ok((hechas, salen))
+    }
+    /// Dice qué falla en unas órdenes del SQL común, sin hacerlas.
+    pub async fn revisar_comun(&self, ordenes: &[Orden]) -> Resultado<()> {
+        self.traducir(ordenes).await.map(|_| ())
+    }
+
+    /// Como `hacer_guion`, con órdenes escritas en el SQL común: dan lo mismo en todas las bases.
+    pub async fn hacer_comun(&self, ordenes: &[Orden], maximo: usize) -> Resultado<Vec<Respuesta>> {
+        let (hechas, salen) = self.traducir(ordenes).await?;
+        let mut r = self.hacer_guion(&hechas, maximo).await?;
+        for ((r, o), columnas) in r.iter_mut().zip(ordenes).zip(salen) {
+            r.sql = o.sql.clone();
+            r.columnas = columnas.iter().map(|c| c.nombre.clone()).collect();
+            for (v, c) in r.filas.iter_mut().flat_map(|f| f.iter_mut().zip(&columnas)) {
+                let Some(s) = v else { continue };
+                match c.tipo {
+                    Tipo::Booleano => *s = if matches!(s.as_str(), "1" | "true" | "t") { "Sí" } else { "No" }.into(),
+                    // «10.5000» y «10.5» son lo mismo: cada base lo escribe a su manera.
+                    Tipo::Decimal if s.contains('.') && !s.contains(['e', 'E']) => s.truncate(s.trim_end_matches('0').trim_end_matches('.').len()),
+                    _ => {}
+                }
+            }
+        }
+        Ok(r)
+    }
+
     /// Hace varias órdenes en una conexión aparte, que después se cierra: lo que cambie en ella no afecta a las demás.
     /// Las lecturas no pueden modificar nada aunque lo intenten. Los cambios se hacen todos o ninguno, salvo los que no lo
     /// admiten y, en MariaDB, los de estructura.

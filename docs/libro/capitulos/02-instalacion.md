@@ -56,7 +56,7 @@ A la izquierda se abren los proyectos que ya tienes; los últimos se quedan en l
 
 Pulsa **{{Acerca de VisualCarf}}** en la pantalla de inicio, o usa **Ayuda > Acerca de VisualCarf** con un proyecto abierto. Ahí están la versión, el autor, la licencia y el repositorio.
 
-@fig acerca | La ventana «Acerca de». Este libro corresponde a la versión 0.0.6. | 66
+@fig acerca | La ventana «Acerca de». Este libro corresponde a la versión %VERSION%. | 66
 
 ## Mantenerlo al día
 

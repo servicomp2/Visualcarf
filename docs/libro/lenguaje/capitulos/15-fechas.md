@@ -2,6 +2,8 @@
 
 Hoy, dentro de un mes, cuántos días faltan y en qué cae.
 
+Todas admiten la fecha escrita entre comillas dobles, `"31/12/2026"` o `"2026-12-31"`, y también una variable `Date`, un campo o el valor de un control.
+
 ## Ahora
 
 ### `Date`
@@ -36,9 +38,9 @@ El mes, del 1 al 12.
 El día del mes.
 
 ```vb da
-Year(#5/2/2026#) → 2026
-Month(#5/2/2026#) → 2
-Day(#5/2/2026#) → 5
+Year("5/2/2026") → 2026
+Month("5/2/2026") → 2
+Day("5/2/2026") → 5
 ```
 
 ### `Hour(fecha)`
@@ -54,9 +56,9 @@ Los minutos.
 Los segundos.
 
 ```vb da
-Hour(#5/2/2026 18:07#) → 18
-Minute(#5/2/2026 18:07#) → 7
-Second(#5/2/2026 18:07:09#) → 9
+Hour("5/2/2026 18:07") → 18
+Minute("5/2/2026 18:07") → 7
+Second("5/2/2026 18:07:09") → 9
 ```
 
 ### `Weekday(fecha)`
@@ -64,7 +66,7 @@ Second(#5/2/2026 18:07:09#) → 9
 El {{día de la semana}}: 1 es domingo, 2 es lunes… y 7, sábado.
 
 ```vb da
-Weekday(#5/2/2026#) → 5
+Weekday("5/2/2026") → 5
 ```
 
 ### `MonthName(mes)`
@@ -75,7 +77,7 @@ El nombre de un mes, del 1 al 12. El de un día se consigue con `Format(fecha, "
 MonthName(2) → febrero
 ```
 
-Todas admiten una fecha o un texto que lo sea: `Year("05/02/2026")`. Con un dato vacío dan error.
+Con un dato vacío dan error.
 
 ## Calcular
 
@@ -93,10 +95,10 @@ Todas admiten una fecha o un texto que lo sea: `Year("05/02/2026")`. Con un dato
 Al sumar meses, si ese día no existe se queda en el último del mes. La cantidad se redondea a un entero.
 
 ```vb da
-DateAdd("m", 1, #31/01/2026#) → 28/02/2026
-DateAdd("yyyy", -1, #05/02/2026#) → 05/02/2025
-DateAdd("ww", 2, #05/02/2026#) → 19/02/2026
-DateAdd("h", 5, #05/02/2026 20:00#) → 06/02/2026 01:00
+DateAdd("m", 1, "31/01/2026") → 28/02/2026
+DateAdd("yyyy", -1, "05/02/2026") → 05/02/2025
+DateAdd("ww", 2, "05/02/2026") → 19/02/2026
+DateAdd("h", 5, "05/02/2026 20:00") → 06/02/2026 01:00
 ```
 
 ### `DateDiff(medida, desde, hasta)`
@@ -104,9 +106,9 @@ DateAdd("h", 5, #05/02/2026 20:00#) → 06/02/2026 01:00
 Cuánto hay entre dos fechas. Es negativo si `hasta` es anterior.
 
 ```vb da
-DateDiff("d", #01/02/2026#, #01/03/2026#) → 28
-DateDiff("n", #05/02/2026 10:00#, #05/02/2026 11:30#) → 90
-DateDiff("yyyy", #31/12/2025#, #01/01/2026#) → 1
+DateDiff("d", "01/02/2026", "01/03/2026") → 28
+DateDiff("n", "05/02/2026 10:00", "05/02/2026 11:30") → 90
+DateDiff("yyyy", "31/12/2025", "01/01/2026") → 1
 ```
 
 ::: atencion Años y meses cuentan cambios de calendario
@@ -121,7 +123,7 @@ Public Function Edad(nacio As Date, hoy As Date) As Integer
     If DateSerial(Year(hoy), Month(nacio), Day(nacio)) > hoy Then Edad = Edad - 1
 End Function
 Public Sub Main()
-    MsgBox Edad(#20/08/2000#, #05/02/2026#)     ' → 25
+    MsgBox Edad("20/08/2000", "05/02/2026")     ' → 25
 End Sub
 ```
 

@@ -3,7 +3,7 @@ import type { Lectura } from './acciones'
 import { claveDe, datos, mensajeError, type Datos, type Filtro, type Lote } from './api'
 import { evaluar } from './formula'
 import type { ColumnaRejilla, Control, Fila, Tabla, Valor } from './modelo'
-import { esSi, Fallo, fechaDeHoy } from './valores'
+import { esSi, Fallo, valorDeFecha } from './valores'
 
 export interface FilaDetalle {
   n: number
@@ -141,7 +141,7 @@ export class Detalle {
       const base = this.tabla?.columnas.find((k) => k.nombre === c.campo)?.predeterminado
       if (!c.inicial && base?.que === 'valor') f.valores[c.campo] = tipo === 'booleano' ? esSi(base.valor) : base.valor
       else if (tipo === 'booleano') f.valores[c.campo] = esSi(c.inicial ?? '')
-      else if (c.inicial) f.valores[c.campo] = c.inicial.startsWith('=') ? evaluar(c.inicial, this.fuera) : tipo === 'fecha' && c.inicial === 'hoy' ? fechaDeHoy() : c.inicial
+      else if (c.inicial) f.valores[c.campo] = c.inicial.startsWith('=') ? evaluar(c.inicial, this.fuera) : tipo === 'fecha' || tipo === 'fecha_hora' ? valorDeFecha(c.inicial) : c.inicial
     }
     this.#cambios++
     this.filas.push(f)

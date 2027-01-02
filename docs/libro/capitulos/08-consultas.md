@@ -89,6 +89,16 @@ GROUP BY ciudad
 ORDER BY cuantos DESC
 ```
 
+Con **El mismo SQL en todas las bases** marcado, que es lo normal, lo que escribas da el mismo resultado en SQLite, PostgreSQL y MariaDB. Los textos y las fechas van entre comillas, dobles o simples:
+
+```sql
+SELECT id, fecha, total
+FROM facturas
+WHERE fecha >= "01/01/2026" AND fecha < "31/12/2026"
+```
+
+Desmárcalo solo si necesitas algo propio de tu base, como crear una tabla con `CREATE`.
+
 [[Ctrl+Intro]] ejecuta todo, o solo lo seleccionado. Separa varias órdenes con punto y coma: si una falla, no se guarda ninguna. Antes de cambiar o borrar datos pide confirmación, y **Historial** recuerda lo que has escrito.
 
 ::: atencion

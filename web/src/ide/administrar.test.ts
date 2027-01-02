@@ -5,7 +5,7 @@ import { crearInforme } from '../nucleo/reporte'
 import { agregarFuente, agregarSalida, calculosDe, crearConsulta, nombreConsulta, nombreFuente, quitarFuente, renombrarSalida, sellar } from './consultas'
 import { altoCaja, colocarTablas, lineas } from './diagrama'
 import { aTabla, deTabla } from './portapapeles'
-import { renombrarCampo, renombrarTabla, usosDeTabla } from './renombrar'
+import { renombrarCampo, renombrarTabla, rolesPorNombre, usosDeTabla } from './renombrar'
 
 const col = (nombre: string, extra: Partial<Columna> = {}): Columna => ({ nombre, tipo: 'texto', obligatoria: false, clave: false, automatica: false, referencia: null, ...extra })
 const id = col('id', { tipo: 'entero', clave: true, automatica: true })
@@ -173,4 +173,21 @@ describe('diagrama', () => {
     const b: Tabla = { nombre: 'b', columnas: [id, col('a', { referencia: 'a' })] }
     expect(lineas([a, b], colocarTablas([a, b]))).toHaveLength(3)
   })
+})
+
+it('los roles pasan de su clave a su nombre al abrir un proyecto', () => {
+  const p = {
+    roles: [{ id: 'k7', nombre: 'Ventas', formularios: {} }],
+    formularios: [{
+      codigo: 'If Application.Role = "admin" Then x = "admin"',
+      alAbrir: [{ tipo: 'si', condiciones: { unir: 'todas', lista: [{ control: '@rol', operador: 'igual', valor: 'admin' }, { control: '@rol', operador: 'distinto', valor: 'k7' }, { control: 'c1', operador: 'igual', valor: 'admin' }] } }],
+      texto: '=SI({rol} = "admin"; "admin"; "otro")',
+    }],
+  }
+  const antes = JSON.stringify(p)
+  rolesPorNombre(p as never)
+  expect(JSON.stringify(p)).toBe(antes.replace('Role = \\"admin', 'Role = \\"Administración').replace('"valor":"admin"', '"valor":"Administración"').replace('"valor":"k7"', '"valor":"Ventas"').replace('{rol} = \\"admin', '{rol} = \\"Administración'))
+  const una = JSON.stringify(p)
+  rolesPorNombre(p as never)
+  expect(JSON.stringify(p)).toBe(una)
 })

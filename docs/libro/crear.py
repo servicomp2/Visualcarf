@@ -27,6 +27,7 @@ from PIL import Image
 
 AQUI = Path(__file__).resolve().parent
 RAIZ = AQUI.parent.parent
+VERSION = re.search(r'^version = "([^"]+)"', (RAIZ / "Cargo.toml").read_text(), re.M).group(1)
 LENGUAJE = "lenguaje" in sys.argv
 CARPETA = AQUI / "lenguaje" if LENGUAJE else AQUI
 TMP = RAIZ / "target/libro" / ("lenguaje" if LENGUAJE else "")
@@ -260,7 +261,7 @@ def leer():
     """El orden de los capítulos es el de sus archivos: 04-primera-aplicacion.md, a1-controles.md…"""
     partes = json.loads((CARPETA / "partes.json").read_text())
     for ruta in sorted((CARPETA / "capitulos").glob("*.md"), key=lambda r: (r.name[0] == "a", int(re.match(r"a?(\d+)", r.name)[1]))):
-        texto = ruta.read_text()
+        texto = ruta.read_text().replace("%VERSION%", VERSION)
         prefijo, _, ident = ruta.stem.partition("-")
         num = str(int(prefijo)) if prefijo.isdigit() else chr(64 + int(prefijo[1:]))
         m = re.match(r"# ([^\n]+)\n\n(.+?)\n\n", texto + "\n", re.S)
@@ -322,7 +323,7 @@ def indice_alfabetico(paginas, repetidas=False):
 
 def documento(cuerpos, paginas, medir=False):
     pag = lambda a: str(paginas.get(a, "000"))
-    version = re.search(r'^version = "([^"]+)"', (RAIZ / "Cargo.toml").read_text(), re.M).group(1)
+    version = VERSION
     logo = (RAIZ / "marca/logotipo.svg").as_uri()
     oscuro = (RAIZ / "marca/logotipo-oscuro.svg").as_uri()
     reglas, r = [], []

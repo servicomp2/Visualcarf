@@ -69,7 +69,7 @@ Empezaste en un equipo y ahora sois tres. No hay que volver a escribir nada:
 El camino contrario, de un servidor a SQLite, es igual. Recuerda que SQLite guarda 15 cifras exactas por número; si un importe necesita más, te avisará.
 
 ::: saber Diferencias entre los motores
-VisualCarf las esconde casi todas. Quedan dos que dependen de cada motor. SQLite solo iguala mayúsculas y minúsculas en las letras sin acento: al buscar «álvarez» no encuentra «Álvarez». MariaDB no distingue las letras con acento de las que no lo llevan: para ella, «Peña» y «Pena» son iguales.
+VisualCarf las esconde. Al buscar, filtrar y comparar, las mayúsculas no cuentan y los acentos sí, en las tres: «álvarez» encuentra «Álvarez», pero no «Alvarez». Quedan dos que dependen de la base. En un campo **sin repetir**, MariaDB toma «Jose» y «José» por el mismo, y SQLite y PostgreSQL no. Y en PostgreSQL el orden de las letras es el que se eligió al crear la base.
 :::
 
 ::: resumen

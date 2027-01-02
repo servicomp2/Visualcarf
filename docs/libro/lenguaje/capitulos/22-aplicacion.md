@@ -24,7 +24,7 @@ La {{comparación|informes, condiciones}} es uno de estos textos:
 | `"Starts"`, `"Ends"` | Empieza o termina por él |
 
 ```vb trozo
-Reports.infFacturas.Where("fecha", ">=", #01/01/2026#).Where("total", ">", 50).Show
+Reports.infFacturas.Where("fecha", ">=", "01/01/2026").Where("total", ">", 50).Show
 Reports.infFacturas.Where("cliente", "=", Me.cliente).Export "pdf"
 Reports.infFacturas.Where("total", "<", 10).Where("total", ">", 500).Any.Print
 ```
@@ -37,7 +37,7 @@ Reports.infFacturas.Where("total", "<", 10).Where("total", ">", 500).Any.Print
 | `Application.{{Version}}` | Solo se lee | Su versión |
 | `Application.{{User}}` | Solo se lee | El usuario que ha entrado. Vacío si no se piden usuarios |
 | `Application.{{UserName}}` | Solo se lee | El nombre de esa persona |
-| `Application.{{Role}}` | Solo se lee | Su rol: `"admin"` si es de administración; si no, la clave interna del rol, no su nombre |
+| `Application.{{Role}}` | Solo se lee | El nombre de su rol, como lo pusiste en los usuarios de la aplicación: `"Ventas"`. El de quien administra es `"Administración"` |
 | `Application.Refresh` | Método | Vuelve a leer los datos de todas las ventanas |
 | `Application.Notify título, texto` | Método | Una notificación del escritorio |
 | `Application.{{Backup}}` | Método | Hace una copia de seguridad |
@@ -51,7 +51,7 @@ Reports.infFacturas.Where("total", "<", 10).Where("total", ">", 500).Any.Print
 ```vb
 Private Sub Form_Load()
     lblUsuario.Caption = Application.UserName
-    btnPrecios.Visible = (Application.Role = "admin")
+    btnPrecios.Visible = (Application.Role = "Administración")
 End Sub
 
 Private Sub btnSalir_Click()

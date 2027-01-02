@@ -234,11 +234,11 @@ Para las **{{fechas|Format, fechas}}**:
 Detrás de la hora, `mm` también son los minutos. Un texto que contenga esas letras tiene que ir entre comillas.
 
 ```vb da
-Format(#5/2/2026#, "dd/mm/yyyy") → 05/02/2026
-Format(#5/2/2026#, "d ""de"" mmmm ""de"" yyyy") → 5 de febrero de 2026
-Format(#5/2/2026#, "dddd") → jueves
-Format(#5/2/2026 18:07#, "hh:nn") → 18:07
-Format(#5/2/2026 18:07#, "h:mm AM/PM") → 6:07 PM
+Format("5/2/2026", "dd/mm/yyyy") → 05/02/2026
+Format("5/2/2026", "d ""de"" mmmm ""de"" yyyy") → 5 de febrero de 2026
+Format("5/2/2026", "dddd") → jueves
+Format("5/2/2026 18:07", "hh:nn") → 18:07
+Format("5/2/2026 18:07", "h:mm AM/PM") → 6:07 PM
 ```
 
 | Nombre | Equivale a |

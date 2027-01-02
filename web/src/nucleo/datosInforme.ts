@@ -1,5 +1,6 @@
 // Lee de la base de datos lo que un informe necesita.
 import { fechaDeHoy, probar, valorDeTexto } from './acciones'
+import { valorDeFecha } from './valores'
 import { claveDe, datos } from './api'
 import type { Condicion, Condiciones, Fila, Tabla, Valor } from './modelo'
 import { citasDe, elementosDe, type Fuente, type Informe, type Medir } from './reporte'
@@ -110,6 +111,6 @@ export async function medidor(): Promise<Medir> {
 export function valorParametro(texto: string, entrada: string): Valor {
   const s = texto.trim()
   if (!s) return null
-  if (entrada === 'fecha' && s.toLowerCase() === 'hoy') return fechaDeHoy()
+  if (entrada === 'fecha') return valorDeFecha(s)
   return entrada === 'numero' ? s.replace(',', '.') : s
 }

@@ -2,7 +2,7 @@
 import { analizar, leerExpresion, type Arbol, type Declarada, type Expresion, type Orden, type Rutina } from './sintaxis'
 import { Alto, type ErrorCodigo, type Sitio } from './lexico'
 import { Decimal, negar, type Num } from '../decimal'
-import { CONSTANTES, esNumero, FUNCIONES, leerFecha, tipoBasico } from './valores'
+import { CONSTANTES, esNumero, fijaDe, FUNCIONES, leerFecha, tipoBasico } from './valores'
 
 export type Instruccion = [string, ...(string | number | boolean | null)[]]
 /** Un número de más de 15 cifras no cabe en un JSON corriente: va como texto. */
@@ -71,6 +71,8 @@ interface Variable {
   tipo: string
   i: number
   lista: boolean
+  /** `Static`: se guarda con las de la unidad y conserva su valor. */
+  fija?: boolean
   constante?: string | Num | boolean | null
 }
 interface Ficha {
@@ -224,6 +226,16 @@ class Traductor {
     if (nombre) this.locales.set(bajo(nombre), v)
     return v
   }
+  private fija(nombre: string, tipo: string, lista = false): Variable {
+    const l = this.x.programa.unidades[this.f.k].variables
+    const suyo = fijaDe(this.hecha, nombre)
+    // Al depurar se vuelve a traducir la rutina: la variable ya está.
+    let i = l.findIndex((v) => bajo(v.nombre) === bajo(suyo))
+    if (i < 0) i = l.push({ nombre: suyo, tipo: lista ? 'variant' : tipo }) - 1
+    const v = { nombre, tipo, i, lista, fija: true }
+    this.locales.set(bajo(nombre), v)
+    return v
+  }
   private intentar(hacer: () => void) {
     try {
       hacer()
@@ -246,6 +258,11 @@ class Traductor {
     }
     if (e.t === 'op' && e.op === '&') return String(this.fijo(e.a) ?? '') + String(this.fijo(e.b) ?? '')
     this.alto('Una constante tiene que ser un número, un texto, True o False.', e)
+  }
+
+  /** Una fecha mal escrita se ve antes de ejecutar. */
+  private mirarFecha(tipo: string | undefined, e: Expresion) {
+    if (tipo === 'date' && e.t === 'valor' && typeof e.v === 'string' && e.v && !leerFecha(e.v)) this.alto(`«${e.v}» no es una fecha. Se escribe "31/12/2026" o "2026-12-31".`, e)
   }
 
   // ---- Unidad ----
@@ -275,6 +292,7 @@ class Traductor {
       this.pon('lista', v.tipo)
     } else if (d.nuevo) this.crear(d.tipo, [], d)
     else {
+      this.mirarFecha(v.tipo, d.valor!)
       this.expresion(d.valor!)
       this.pon('tipo', v.tipo)
     }
@@ -357,9 +375,18 @@ class Traductor {
           try {
             tipo = this.x.tipoDe(d.tipo, d)
           } finally {
-            v = this.local(d.nombre, tipo, !!d.medidas)
+            v = o.fija || this.actual?.fija ? this.fija(d.nombre, tipo, !!d.medidas) : this.local(d.nombre, tipo, !!d.medidas)
           }
-          this.preparar(d, v, () => this.pon('gl', v.i))
+          if (!v.fija) return this.preparar(d, v, () => this.pon('gl', v.i))
+          if (!d.medidas && !d.nuevo && !d.valor) return
+          // Su valor inicial se pone solo la primera vez.
+          const lista = this.fija(`${d.nombre}?`, 'boolean').i
+          this.pon('lv', lista)
+          const ya = this.pon('sisi', 0)
+          this.preparar(d, v, () => this.pon('gv', v.i))
+          this.pon('k', true)
+          this.pon('gv', lista)
+          this.hasta(ya)
         })
         return
       case 'const':
@@ -374,7 +401,11 @@ class Traductor {
         this.expresion(o.medidas[0])
         this.pon('redim', o.conservar)
         return
-      case 'asignar': return this.asignar(o.a, () => this.expresion(o.valor))
+      case 'asignar': {
+        const n = o.a.t === 'nombre' ? bajo(o.a.n) : ''
+        this.mirarFecha((this.locales.get(n) ?? this.f.variables.get(n))?.tipo, o.valor)
+        return this.asignar(o.a, () => this.expresion(o.valor))
+      }
       case 'llamar': {
         const q = o.que
         if (q.t === 'nombre' || q.t === 'miembro') this.llamada(q, [], q)
@@ -603,7 +634,7 @@ class Traductor {
         if (v.i < 0) this.alto(`«${v.nombre}» es una constante: no se puede cambiar.`, a)
         valor()
         if (!v.lista) this.pon('tipo', v.tipo)
-        this.pon(l ? 'gl' : 'gv', v.i)
+        this.pon(l && !l.fija ? 'gl' : 'gv', v.i)
         return
       }
       const p = this.f.rutinas.get(`=${n}`)
@@ -861,11 +892,6 @@ class Traductor {
   private expresion(e: Expresion, entero = false): void {
     switch (e.t) {
       case 'valor': return void this.constante(e.v)
-      case 'fecha': {
-        const f = leerFecha(e.v)
-        if (!f) this.alto(`«#${e.v}#» no es una fecha. Se escribe #31/12/2026# o #2026-12-31#.`, e)
-        return void this.pon('fecha', f.iso)
-      }
       case 'nuevo': return this.crear(e.clase, e.args, e)
       case 'no':
         this.expresion(e.a)
@@ -904,7 +930,7 @@ class Traductor {
       case 'nombre': {
         const n = bajo(e.n)
         const l = this.locales.get(n)
-        if (l) return this.leer(l, 'll')
+        if (l) return this.leer(l, l.fija ? 'lv' : 'll')
         if (this.hecha.resultado !== undefined && this.actual && n === bajo(this.actual.nombre)) return void this.pon('ll', this.hecha.resultado)
         const v = this.f.variables.get(n)
         if (v) return this.leer(v, 'lv')

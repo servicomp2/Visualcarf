@@ -21,7 +21,7 @@ function donde(codigo: string, mas: Unidad[] = [caja]) {
 
 describe('escribir código', () => {
   it('no pierde ni una letra al colorear', () => {
-    const c = 'Private Sub A() \' hola "x"\n  x = "a ""b"" c" & 12.5 \' ñ\nRem todo If\nd = #31/12/2026#\nme.If.b = Len(1)'
+    const c = 'Private Sub A() \' hola "x"\n  x = "a ""b"" c" & 12.5 \' ñ\nRem todo If\nd = "31/12/2026"\nme.If.b = Len(1)'
     expect(colorear(c).map((l) => l.map((t) => t.t).join('')).join('\n')).toBe(c)
     expect(colorear('If x = "If" Then \' If')[0]).toEqual([{ c: 'palabra', t: 'If' }, { c: '', t: ' x = ' }, { c: 'texto', t: '"If"' }, { c: '', t: ' ' }, { c: 'palabra', t: 'Then' }, { c: '', t: ' ' }, { c: 'comentario', t: "' If" }])
   })

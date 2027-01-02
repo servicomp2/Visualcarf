@@ -534,6 +534,43 @@ async fn mariadb() {
 }
 
 /// El mismo SQL da lo mismo en todos los motores.
+/// Las mayúsculas no cuentan y los acentos sí, igual en los tres motores.
+async fn letras(b: &Base, da: &impl AsyncFn(&str, Value, &str)) {
+    let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
+    b.crear_tabla(&Tabla { nombre: "Nombres".into(), columnas: vec![id, col("n", Tipo::Texto)], ..Tabla::default() }).await.unwrap();
+    b.hacer("INSERT INTO nombres (n) VALUES ('José'), ('JOSÉ'), ('Jose'), ('ÁRBOL'), ('ñu'), ('100%'), (NULL)", &[]).await.unwrap();
+    da("SELECT id FROM nombres WHERE n = 'josé' ORDER BY id", json!([]), "1 2").await;
+    da("SELECT id FROM nombres WHERE n = ? ORDER BY id", json!(["jose"]), "3").await;
+    da("SELECT id FROM nombres WHERE n <> 'JOSÉ' ORDER BY id", json!([]), "3 4 5 6").await;
+    da("SELECT id FROM nombres WHERE n IN ('josé', ?) ORDER BY id", json!(["Árbol"]), "1 2 4").await;
+    da("SELECT id FROM nombres WHERE n IN (SELECT LOWER(n) FROM nombres WHERE id = 2) ORDER BY id", json!([]), "1 2").await;
+    da("SELECT id FROM nombres WHERE n IN (SELECT n FROM nombres WHERE id = 2 UNION SELECT n FROM nombres WHERE id = 5) ORDER BY id", json!([]), "1 2 5").await;
+    da("SELECT a.id FROM nombres a WHERE a.n NOT IN (SELECT x.n FROM nombres x WHERE x.id <> a.id AND x.n IS NOT NULL) ORDER BY a.id", json!([]), "3 4 5 6").await;
+    da("SELECT id FROM nombres WHERE n LIKE 'jos_' ORDER BY id", json!([]), "1 2 3").await;
+    da("SELECT id FROM nombres WHERE n LIKE '%É' OR n LIKE ? OR n LIKE 'Ñ%' ORDER BY id", json!(["á%"]), "1 2 4 5").await;
+    da("SELECT id FROM nombres WHERE n NOT LIKE '%o%' ORDER BY id", json!([]), "5 6").await;
+    da("SELECT UPPER(n) AS u, LOWER(n) AS l FROM nombres WHERE id IN (1, 4, 5) ORDER BY id", json!([]), "JOSÉ,josé ÁRBOL,árbol ÑU,ñu").await;
+    da("SELECT COUNT(DISTINCT n) AS a, COUNT(n) AS b FROM nombres", json!([]), "6,6").await;
+    da("SELECT COUNT(*) AS c FROM nombres GROUP BY n ORDER BY c", json!([]), "1 1 1 1 1 1 1").await;
+    da("SELECT LOWER(n) AS l, COUNT(*) AS c FROM nombres WHERE n IS NOT NULL GROUP BY LOWER(n) ORDER BY c DESC LIMIT 1", json!([]), "josé,2").await;
+    da("SELECT a.id, b.id AS otro FROM nombres a JOIN nombres b ON a.n = b.n AND a.id < b.id", json!([]), "1,2").await;
+    da("SELECT NULLIF(n, 'JOSÉ') AS x FROM nombres WHERE id < 4 ORDER BY id", json!([]), "José - Jose").await;
+    da("SELECT CASE n WHEN 'josé' THEN 1 ELSE 2 END AS x FROM nombres WHERE id < 4 ORDER BY id", json!([]), "1 1 2").await;
+    if b.motor() != Motor::Postgres {
+        // En PostgreSQL, el orden de las letras es el de la base.
+        b.hacer("INSERT INTO nombres (n) VALUES ('nz'), ('oso'), ('azul')", &[]).await.unwrap();
+        da("SELECT n FROM nombres WHERE id > 3 AND n IS NOT NULL ORDER BY n", json!([]), "100% ÁRBOL azul nz ñu oso").await;
+        da("SELECT DISTINCT n FROM nombres WHERE id > 3 AND n IS NOT NULL ORDER BY n DESC", json!([]), "oso ñu nz azul ÁRBOL 100%").await;
+        da("SELECT MIN(n) AS a, MAX(n) AS z FROM nombres WHERE id > 3 AND n <> '100%'", json!([]), "ÁRBOL,oso").await;
+    }
+    // Los filtros de las tablas y los bloques hacen lo mismo.
+    for (operador, valor, esperados) in [("igual", "josé", 2), ("distinto", "josé", if b.motor() == Motor::Postgres { 5 } else { 8 }), ("empieza", "JOSÉ", 2), ("contiene", "árb", 1), ("termina", "Ñu", 1)] {
+        let f: Filtro = serde_json::from_value(json!({ "condiciones": [{ "campo": "n", "operador": operador, "valor": valor }] })).unwrap();
+        assert_eq!(b.listar("Nombres", &f).await.unwrap().filas.len(), esperados, "{operador} {valor}");
+    }
+    b.eliminar_tabla("Nombres").await.unwrap();
+}
+
 async fn estandar(b: &Base) {
     let id = Columna { clave: true, automatica: true, ..col("id", Tipo::Entero) };
     let crear = async |nombre: &str, columnas: Vec<Columna>| b.crear_tabla(&Tabla { nombre: nombre.into(), columnas, ..Tabla::default() }).await.unwrap();
@@ -636,6 +673,9 @@ async fn estandar(b: &Base) {
     da("SELECT nombre FROM personas p WHERE EXISTS (SELECT id FROM compras WHERE persona = p.id AND total > ?) AND p.saldo < (SELECT MAX(saldo) FROM personas)", json!([1]), "Ana").await;
     da("SELECT id FROM personas WHERE id NOT IN (SELECT persona FROM compras) AND nombre IN (SELECT UPPER(nombre) FROM personas) ORDER BY id", json!([]), "3 4").await;
 
+    fechas(b, &da).await;
+    letras(b, &da).await;
+
     assert_eq!(hacer("UPDATE personas SET edad = edad + ?, saldo = COALESCE(saldo, 0) + 1.5, visto = CURRENT_TIMESTAMP WHERE id >= ?", json!([1, 3])).await.afectados, 2);
     // Sin cambios de verdad también cuentan los registros encontrados.
     assert_eq!(hacer("UPDATE personas SET edad = edad WHERE id < 3", json!([])).await.afectados, 2);
@@ -661,4 +701,52 @@ async fn estandar(b: &Base) {
     }
     b.eliminar_tabla("Compras").await.unwrap();
     b.eliminar_tabla("Personas").await.unwrap();
+}
+
+/// Las fechas, entre comillas y con el día o el año delante, y lo que cada base escribe a su manera.
+async fn fechas(b: &Base, da: &impl AsyncFn(&str, Value, &str)) {
+    for s in ["'31/01/2026'", "\"31/01/2026\"", "'2026-01-31'", "\"31-1-2026\"", "[alta]"] {
+        da(&format!("SELECT id FROM personas WHERE alta = {s} AND id = 1"), json!([]), "1").await;
+    }
+    da("SELECT id FROM personas WHERE alta = ?", json!(["31/1/2026"]), "1").await;
+    da("SELECT id FROM personas WHERE \"1/1/2026\" < alta ORDER BY id", json!([]), "1 2").await;
+    da("SELECT id FROM personas WHERE visto BETWEEN '31/01/2026 9:00' AND \"31/01/2026 10:20\"", json!([]), "1").await;
+    da("SELECT id FROM personas WHERE nombre = \"ana\" OR \"nombre\" = \"BEA\" ORDER BY \"id\"", json!([]), "1 3").await;
+    // Con hora y sin hora: el día solo son las doce de la noche.
+    da("SELECT id FROM personas WHERE visto > alta AND DATE(visto) = alta AND DATE(visto) IN ('31/01/2026')", json!([]), "1").await;
+    da("SELECT COUNT(*) AS n FROM personas WHERE DATEADD('h', 0, alta) = alta AND alta IN (DATEADD('h', 0, alta)) AND alta BETWEEN DATEADD('h', 0, alta) AND alta", json!([]), "3").await;
+    da("SELECT COUNT(*) AS n FROM personas WHERE DATEADD('h', 0, alta) IN (SELECT alta FROM personas)", json!([]), "3").await;
+    da("SELECT HOUR(visto) AS h, MINUTE(visto) AS m, SECOND(visto) AS s, WEEKDAY(visto) AS d, DATE(visto) AS f FROM personas WHERE id = 1", json!([]), "10,20,0,7,2026-01-31").await;
+    // El 31 de enero más un mes es el 28 de febrero.
+    da("SELECT DATEADD('m', 1, alta) AS a, DATEADD(\"yyyy\", -1, alta) AS b, DATEADD(day, ?, alta) AS c, DATEADD('q', 1, alta) AS d, DATEADD('ww', 1, alta) AS e FROM personas WHERE id = 1", json!([5]), "2026-02-28,2025-01-31,2026-02-05,2026-04-30,2026-02-07").await;
+    da("SELECT DATEADD('h', 14, visto) AS a, DATEADD('n', -21, visto) AS b, DATEADD('s', 30, '31/01/2026 23:59:45') AS c, DATEADD('m', 1, visto) AS d FROM personas WHERE id = 1", json!([]), "2026-02-01 00:20:00,2026-01-31 09:59:00,2026-02-01 00:00:15,2026-02-28 10:20:00").await;
+    da("SELECT alta + 1 AS a, alta - ? AS b, 1 + alta AS c, alta - '01/01/2026' AS d, alta - ? AS e, '01/02/2026' - alta AS f FROM personas WHERE id = 1", json!([31, "1/1/2026"]), "2026-02-01,2025-12-31,2026-02-01,30,30,1").await;
+    da("SELECT id FROM personas WHERE alta >= CAMBIA - 30".replace("CAMBIA", "DATEADD('d', 0, '28/02/2026')").as_str(), json!([]), "1 2").await;
+    da(
+        "SELECT DATEDIFF('d', alta, '01/03/2026') AS a, DATEDIFF('ww', alta, '01/03/2026') AS b, DATEDIFF('m', ?, alta) AS c, DATEDIFF('q', '31/12/2025', alta) AS d, DATEDIFF('yyyy', ?, alta) AS e, DATEDIFF('h', alta, visto) AS f, DATEDIFF('n', visto, alta) AS g, DATEDIFF('s', '31/01/2026 10:19:30', visto) AS h FROM personas WHERE id = 1",
+        json!(["31/12/2024", "31/12/1999"]),
+        "29,4,13,1,27,10,-620,30",
+    )
+    .await;
+    da("SELECT DATEDIFF('01/03/2026', alta) AS a FROM personas WHERE id = 1", json!([]), "29").await;
+    // Lo que cada base llama a su manera.
+    da("SELECT IFNULL(saldo, 0) AS a, IIF(edad > 30, \"mayor\", \"menor\") AS b, LEFT(nombre, 2) AS c, RIGHT(nombre, 2) AS d, LEN(nombre) AS e, UCASE(nombre) AS f, RIGHT(nombre, 0) AS g FROM personas WHERE id = 3", json!([]), "0,menor,be,ea,3,BEA,").await;
+    da("SELECT COUNT(*) AS n FROM personas WHERE alta <= CURDATE() AND NOW() >= CURRENT_DATE() AND GETDATE() > '01/01/2026'", json!([]), "3").await;
+    da("SELECT TOP 2 id FROM personas ORDER BY id", json!([]), "1 2").await;
+    da("SELECT id FROM personas ORDER BY id LIMIT 1, 2", json!([]), "2 3").await;
+    da("SELECT p.id, SUM(c.total) AS t FROM personas p, compras c WHERE c.persona = p.id GROUP BY p.id ORDER BY p.id", json!([]), "1,13 2,1").await;
+    da("SELECT p.id FROM compras c RIGHT JOIN personas p ON c.persona = p.id WHERE c.id IS NULL ORDER BY p.id /* los que no compran */", json!([]), "3 4").await;
+    da("SELECT COUNT(*) AS n FROM personas p CROSS JOIN compras c", json!([]), "16").await;
+    // Una suma larga no puede tardar más que una corta.
+    da(&format!("SELECT 1{} AS s", " + 1".repeat(50)), json!([]), "51").await;
+    // El editor de órdenes, igual en todas.
+    use vcarf_datos::guion::separar;
+    let comun = async |s: &str| b.hacer_comun(&separar(Motor::Sqlite, s), 10).await;
+    let r = comun("SELECT nombre, saldo, activo, alta FROM personas WHERE nombre = \"ANA\"; SELECT id FROM personas WHERE id = 0").await.unwrap();
+    assert_eq!(r[0].columnas, ["nombre", "saldo", "activo", "alta"]);
+    assert_eq!(r[0].filas, [["Ana", "10.5", "Sí", "2026-01-31"].map(|s| Some(s.to_string())).to_vec()]);
+    assert_eq!((r[1].columnas.clone(), r[1].filas.len()), (vec!["id".to_string()], 0));
+    let r = comun("UPDATE personas SET alta = \"1/2/2026\" WHERE id = 1; UPDATE personas SET alta = '31/01/2026' WHERE alta = '2026-02-01'").await.unwrap();
+    assert_eq!(r.iter().map(|r| r.afectados).collect::<Vec<_>>(), [1, 1]);
+    assert!(comun("SELECT 1 AS a; SELECT nada FROM personas").await.unwrap_err().to_string().contains("Orden 2 de 2"));
 }

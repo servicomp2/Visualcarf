@@ -6,6 +6,7 @@
   import { ide } from './estado.svelte'
   import { aTabla, copiarTexto } from './portapapeles'
   import { consola, type Respuesta } from './sql.svelte'
+  import { pref } from './preferencias.svelte'
   import { registros } from './tablas'
 
   consola.entrar()
@@ -45,7 +46,8 @@
       </div>
     {/if}
   </div>
-  <p>{MOTORES[ide.proyecto!.conexion!.motor].nombre}. Ctrl+Intro ejecuta lo seleccionado o, sin selección, todo. Separa varias órdenes con punto y coma: si una falla, no se guarda ninguna.</p>
+  <label class="comun"><input type="checkbox" bind:checked={pref.sqlComun} />El mismo SQL en todas las bases</label>
+  <p>{pref.sqlComun ? 'Da lo mismo en SQLite, PostgreSQL y MariaDB. Los textos y las fechas van entre comillas dobles o simples: fecha >= "31/12/2026".' : `El SQL propio de ${MOTORES[ide.proyecto!.conexion!.motor].nombre}: puede no servir en las demás bases.`} Ctrl+Intro ejecuta lo seleccionado o, sin selección, todo. Separa varias órdenes con punto y coma: si una falla, no se guarda ninguna.</p>
   <div class="resultados">
     {#if consola.ocupado}<p role="status">Ejecutando…</p>{/if}
     {#if consola.error}<p class="error" role="alert">{consola.error}</p>{/if}
@@ -73,6 +75,7 @@
   .editor { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 20px 24px; }
   header { display: flex; align-items: center; gap: 8px; }
   h2 { display: flex; flex: 1; align-items: center; gap: 8px; font-size: 20px; }
+  .comun { display: flex; align-items: center; gap: 6px; font-size: 13px; }
   .zona { display: flex; flex: none; gap: 8px; height: 190px; }
   textarea { flex: 1; min-width: 0; resize: none; font-family: ui-monospace, 'DejaVu Sans Mono', monospace; font-size: 13px; line-height: 1.5; tab-size: 2; }
   .historial { width: 300px; overflow: auto; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--superficie); }

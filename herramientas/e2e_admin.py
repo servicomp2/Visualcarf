@@ -311,12 +311,22 @@ def usar_consultas(n, motor):
     n.js("const t = document.querySelector('textarea'); t.value = arguments[0]; t.dispatchEvent(new Event('input', {bubbles: true}))", "SELECT nombre FROM clientes ORDER BY id")
     n.clic(".editor button", "Ejecutar")
     n.cumple("return document.querySelectorAll('.resultados tbody tr').length === 3", "el resultado se ve")
+    # Lo que solo vale en una base se dice antes de hacer nada, y se puede usar si se pide.
     n.js("const t = document.querySelector('textarea'); t.value = arguments[0]; t.dispatchEvent(new Event('input', {bubbles: true}))", "DROP TABLE ventas")
+    n.clic(".editor button", "Ejecutar")
+    n.cumple("return document.querySelector('.editor p.error')?.textContent.startsWith('DROP se escribe de otra manera en cada base')", "dice que es propio de cada base")
+    n.js("document.querySelector('.comun input').click()")
     n.clic(".editor button", "Ejecutar")
     n.espera(".encima h2", "Esto puede borrar datos")
     n.clic(".encima button", "Cancelar")
+    n.js("document.querySelector('.comun input').click()")
+    # Las fechas, entre comillas dobles y con el día delante, en cualquier base.
+    n.js("const t = document.querySelector('textarea'); t.value = arguments[0]; t.dispatchEvent(new Event('input', {bubbles: true}))",
+         'SELECT fecha, DATEADD("m", 1, fecha) AS vence FROM ventas WHERE "1/2/2026" <= fecha AND fecha < "12/02/2026" ORDER BY fecha')
+    n.clic(".editor button", "Ejecutar")
+    n.cumple("return [...document.querySelectorAll('.resultados tbody td')].map(c => c.textContent.slice(0, 10)).join() === '2026-02-10,2026-03-10,2026-02-11,2026-03-11'", "las fechas")
     n.clic(".editor button", "Historial")
-    n.cumple("return document.querySelectorAll('.historial button').length === 3", "el historial")
+    n.cumple("return document.querySelectorAll('.historial button').length === 4", "el historial")
     n.captura(f"b2-sql-{motor}")
 
     # Consulta con dos tablas, totales, filtro y orden.

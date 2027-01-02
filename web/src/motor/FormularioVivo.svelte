@@ -21,6 +21,7 @@
   import { posicion } from '../nucleo/geometria'
   import { anotar, type Depurar } from './depurador'
   import MenuContextual from '../nucleo/MenuContextual.svelte'
+  import { leerFechaIso } from '../nucleo/valores'
   import { CATALOGO, seVe, ventanaDe, type Accion, type Columna, type Control, type ElementoMenu, type Fila, type Formulario, type Permiso, type Procedimiento, type Regla, type Tabla, type Valor } from '../nucleo/modelo'
 
   interface Props {
@@ -97,6 +98,7 @@
     return { fecha: fechaDeHoy(d), hora: `${n(d.getHours())}:${n(d.getMinutes())}`, segundos: n(d.getSeconds()) }
   }
   function convertir(c: Control, v: string): Valor {
+    if (v && ['fecha', 'calendario', 'fecha_hora'].includes(c.tipo)) v = leerFechaIso(v)?.replace(' ', 'T').slice(0, 16) ?? v
     if (v && (c.tipo === 'fecha' || c.tipo === 'calendario')) v = v.slice(0, 10)
     if (v && c.tipo === 'fecha_hora' && /^\d{4}-\d\d-\d\d$/.test(v)) v += 'T00:00'
     if (c.tipo === 'casilla' || c.tipo === 'interruptor') return ['true', 'sí', 'si', '1'].includes(v.trim().toLowerCase())
@@ -497,7 +499,10 @@
         case 'nuevo': await descartar(); return limpiar()
         case 'primero': case 'anterior': case 'siguiente': case 'ultimo': return navegar(a.tipo)
         case 'validar': return validar()
-        case 'cerrar': if (await cerrarse()) alCerrar(); return
+        case 'cerrar':
+          if (!(await cerrarse())) return
+          await codigo?.compartir()
+          return alCerrar()
         case 'salir': return invoke('app_salir')
         case 'refrescar': return alCambiarDatos()
         case 'abrir': {

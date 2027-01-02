@@ -2,7 +2,7 @@
 import { comparar, Decimal, negar, signo } from '../decimal'
 import { Fallo } from '../valores'
 import type { Instruccion, Programa, RutinaHecha } from './traducir'
-import { Coleccion, decimal, Fecha, FUNCIONES, inicial, Lista, logico, numero, operar, pasar, texto, type Dato } from './valores'
+import { Coleccion, decimal, Fecha, fijaDe, FUNCIONES, inicial, Lista, logico, numero, operar, pasar, texto, type Dato } from './valores'
 
 /** Lo que pone quien ejecuta: los controles, la base y los mensajes. */
 export interface Anfitrion {
@@ -175,7 +175,13 @@ export class Maquina {
     const u = this.p.unidades[m.de.u]
     const suyas = (m.r.nombres ?? []).flatMap((n, i) => (n ? [[n, m.locales[i]] as const] : []))
     const resultado = m.r.resultado === undefined ? [] : [[m.r.nombre, m.locales[m.r.resultado]] as const]
-    return Object.fromEntries([...suyas, ...resultado, ...u.variables.map((v, i) => [v.nombre, m.de.variables[i]] as const).filter(([n]) => !m.r.nombres?.includes(n))])
+    // Las «Static» de esta rutina se ven con su nombre; las de las demás, no.
+    const rutina = fijaDe(m.r, '')
+    const deUnidad = u.variables.flatMap((v, i) => {
+      const n = v.nombre.startsWith(rutina) ? v.nombre.slice(rutina.length) : v.nombre
+      return /[.?]/.test(n) ? [] : [[n, m.de.variables[i]] as const]
+    })
+    return Object.fromEntries([...suyas, ...resultado, ...deUnidad.filter(([n]) => !m.r.nombres?.includes(n))])
   }
   private async evaluar(m: Marco, codigo: Instruccion[], err: Err): Promise<Dato> {
     const n = m.locales.length
@@ -281,7 +287,6 @@ export class Maquina {
     switch (i[0]) {
       case 'k': pila.push(i[1]); return
       case 'kd': pila.push(decimal(i[1] as string)); return
-      case 'fecha': pila.push(new Fecha(i[1] as string)); return
       case 'll': pila.push(m.locales[i[1] as number]); return
       case 'gl': m.locales[i[1] as number] = saca(); return
       case 'lv': pila.push(m.de.variables[i[1] as number]); return

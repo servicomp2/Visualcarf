@@ -5367,6 +5367,7 @@ version = "0.0.6"
 dependencies = [
  "argon2",
  "futures-util",
+ "libsqlite3-sys",
  "miniz_oxide 0.8.9",
  "serde",
  "serde_json",

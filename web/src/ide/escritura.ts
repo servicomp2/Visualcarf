@@ -9,7 +9,7 @@ import { DE_PANTALLA, MIEMBROS_INFORME } from '../nucleo/codigo/ventana'
 import { listasDe, recorrer, todosLosElementos, type Evento } from '../nucleo/acciones'
 import type { Accion, Control, ElementoMenu, Formulario, Proyecto } from '../nucleo/modelo'
 
-const TROZO = /('.*$)|("(?:[^"]|"")*"?)|(#[^#\s][^#]*#)|([\p{L}_][\p{L}\p{N}_]*)|(\d+(?:\.\d+)?)|([^'"#\p{L}_\d]+|.)/gmu
+const TROZO = /('.*$)|("(?:[^"]|"")*"?)|([\p{L}_][\p{L}\p{N}_]*)|(\d+(?:\.\d+)?)|([^'"\p{L}_\d]+|.)/gmu
 export type Color = 'comentario' | 'texto' | 'numero' | 'palabra' | 'funcion' | ''
 /** Cada línea, en trozos con su color. */
 export function colorear(codigo: string): { c: Color; t: string }[][] {
@@ -17,13 +17,13 @@ export function colorear(codigo: string): { c: Color; t: string }[][] {
     const r: { c: Color; t: string }[] = []
     let antes = ''
     for (const m of linea.matchAll(TROZO)) {
-      const [t, comentario, texto, fecha, nombre, numero] = m
+      const [t, comentario, texto, nombre, numero] = m
       if (nombre && /^rem$/i.test(nombre) && !antes.trim()) {
         r.push({ c: 'comentario', t: linea.slice(m.index) })
         break
       }
       const miembro = /[.!]$/.test(antes)
-      const c: Color = comentario ? 'comentario' : texto ? 'texto' : fecha || numero ? 'numero' : !nombre || miembro ? '' : esReservada(nombre) || tipoBasico(nombre) ? 'palabra' : esFuncion(nombre) ? 'funcion' : ''
+      const c: Color = comentario ? 'comentario' : texto ? 'texto' : numero ? 'numero' : !nombre || miembro ? '' : esReservada(nombre) || tipoBasico(nombre) ? 'palabra' : esFuncion(nombre) ? 'funcion' : ''
       const ultimo = r.at(-1)
       if (ultimo && ultimo.c === c) ultimo.t += t
       else r.push({ c, t })
@@ -73,7 +73,7 @@ export function sangradoDeCierre(codigo: string, posicion: number): string | nul
 export const renombrarTras = (codigo: string, tras: RegExp, antes: string, ahora: string): string =>
   codigo.split('\n').map((linea) => {
     let hecho = ''
-    for (const m of linea.matchAll(TROZO)) hecho += m[4]?.toLowerCase() === antes.toLowerCase() && tras.test(hecho) ? ahora : m[0]
+    for (const m of linea.matchAll(TROZO)) hecho += m[3]?.toLowerCase() === antes.toLowerCase() && tras.test(hecho) ? ahora : m[0]
     return hecho
   }).join('\n')
 
@@ -83,7 +83,7 @@ export function renombrarEnCodigo(codigo: string, antes: string, ahora: string, 
   return codigo.split('\n').map((linea) => {
     let hecho = ''
     for (const m of linea.matchAll(TROZO)) {
-      const n = m[4]
+      const n = m[3]
       if (n && /^rem$/i.test(n) && !hecho.trim()) return linea
       const deOtro = /[.!]\s*$/.test(hecho) && !/\bme\s*\.\s*$/i.test(hecho)
       if (n && !deOtro && n.toLowerCase() === k) hecho += ahora

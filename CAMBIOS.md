@@ -1,6 +1,18 @@
 # Cambios
 
 ## Sin publicar
+- Las fechas se escriben entre comillas dobles en todas partes, `"31/12/2026"` o `"2026-12-31"`, con hora o sin ella: en el código, las fórmulas,
+  las condiciones, los controles y las consultas. Se comparan, se restan y se les suman días estén en el lado que estén. `#31/12/2026#` ya no se usa.
+- El mismo SQL en SQLite, PostgreSQL y MariaDB, también en el editor de órdenes SQL: mismas fechas, mismas funciones y mismos resultados. Las
+  mayúsculas no cuentan al comparar y los acentos sí, en las tres. Si necesitas algo propio de tu base, se desmarca una casilla.
+- Más SQL: `TOP`, `RIGHT JOIN`, `CROSS JOIN`, `DATEADD`, `DATEDIFF`, `HOUR`, `WEEKDAY`, `RIGHT`, sumar días a una fecha, y las formas de otras bases
+  como `NOW()`, `IFNULL`, `LEN` o `IIF`, que se traducen solas.
+- `{rol}` y `Application.Role` dan el nombre del rol, como `Ventas` o `Administración`. Los proyectos que lo comparaban con `admin` se
+  ponen al día solos al abrirlos; las aplicaciones ya generadas siguen igual hasta que las generes de nuevo.
+- `Static` conserva el valor de una variable entre llamadas.
+- Los dos libros, en el menú **Ayuda**, sin internet.
+- Corregido: una ventana que se cerraba justo después de cambiar una variable de un módulo podía no avisar a las demás.
+- Corregido: una consulta con cientos de operaciones podía cerrar el programa.
 - Manual de usuario en PDF: 30 capítulos paso a paso con un ejemplo completo, ejercicios resueltos y toda la referencia.
 - Referencias del lenguaje VisualCarf en PDF: cada orden, tipo, función y objeto del código, con ejemplos y su resultado.
 

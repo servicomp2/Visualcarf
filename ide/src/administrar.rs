@@ -107,14 +107,25 @@ pub async fn consulta_quitar(a: Datos<'_>, nombre: String) -> R<()> {
 pub struct Parar(Notify);
 
 #[tauri::command]
-pub async fn sql_separar(a: Datos<'_>, sql: String) -> R<Vec<Orden>> {
-    Ok(separar(a.base().await?.motor(), &sql))
+pub async fn sql_separar(a: Datos<'_>, sql: String, comun: bool) -> R<Vec<Orden>> {
+    let b = a.base().await?;
+    let ordenes = separar(en_que(b.motor(), comun), &sql);
+    // Lo que está mal se dice antes de pedir confirmación.
+    if comun {
+        b.revisar_comun(&ordenes).await.map_err(msj)?;
+    }
+    Ok(ordenes)
+}
+
+/// El SQL común separa sus órdenes igual en todas las bases: como SQLite.
+fn en_que(motor: Motor, comun: bool) -> Motor {
+    if comun { Motor::Sqlite } else { motor }
 }
 
 #[tauri::command]
-pub async fn sql_hacer(a: Datos<'_>, parar: State<'_, Parar>, sql: String, confirmado: bool) -> R<Vec<Respuesta>> {
+pub async fn sql_hacer(a: Datos<'_>, parar: State<'_, Parar>, sql: String, comun: bool, confirmado: bool) -> R<Vec<Respuesta>> {
     let b = a.base().await?;
-    let ordenes = separar(b.motor(), &sql);
+    let ordenes = separar(en_que(b.motor(), comun), &sql);
     if ordenes.is_empty() {
         return Err("Escribe una orden.".into());
     }
@@ -122,7 +133,7 @@ pub async fn sql_hacer(a: Datos<'_>, parar: State<'_, Parar>, sql: String, confi
         return Err("Esta orden cambia la base de datos y hay que confirmarla.".into());
     }
     tokio::select! {
-        r = b.hacer_guion(&ordenes, 1000) => r.map_err(msj),
+        r = async { if comun { b.hacer_comun(&ordenes, 1000).await } else { b.hacer_guion(&ordenes, 1000).await } } => r.map_err(msj),
         // Al soltar la tarea se cierra su conexión y lo que estuviera a medias se deshace.
         _ = parar.0.notified() => Err("Detenido.".into()),
     }

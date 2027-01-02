@@ -1,6 +1,6 @@
 # Límites
 
-Conocerlos antes evita sorpresas después. Son los de la versión 0.0.6.
+Conocerlos antes evita sorpresas después. Son los de la versión %VERSION%.
 
 ## Números y datos
 
@@ -8,8 +8,8 @@ Conocerlos antes evita sorpresas después. Son los de la versión 0.0.6.
 |---|---|
 | Cifras exactas de un número en SQLite | 15. Si no cabe, avisa y no lo guarda |
 | Cifras exactas en PostgreSQL y MariaDB | 38 |
-| Mayúsculas con acento en SQLite | Al buscar, `Á` y `á` son distintas |
-| Acentos en MariaDB | Al buscar, `a` y `á` son iguales |
+| Campos sin repetir en MariaDB | `Jose` y `José` cuentan como el mismo |
+| Orden de las letras en PostgreSQL | El que tenga la base |
 | Cambios en las tablas y los registros | No se deshacen. Haz copias |
 
 ## Aplicación

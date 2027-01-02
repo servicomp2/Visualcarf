@@ -83,7 +83,7 @@ producto       = signo { ( * / ÷ ) signo }       ÷ es la barra de dividir
 signo          = ( - / + ) signo / potencia
 potencia       = miembro { ^ ( miembro / - signo ) }
 miembro        = simple { . nombre / ! nombre / ( [ cálculos ] ) }
-simple         = número / texto / # fecha # / True / False / Nothing / Null
+simple         = número / texto / True / False / Nothing / Null
                / nombre / New nombre [ ( [ cálculos ] ) ] / ( cálculo )
                / . nombre                         dentro de With
 cálculos       = cálculo { , cálculo }
@@ -95,7 +95,7 @@ cálculos       = cálculo { , cálculo }
 nombre         = ( letra / _ ) { letra / cifra / _ }   / [ lo que sea ]
 número         = cifras [ . cifras ] / . cifras
 texto          = " { letra / "" } "
-fecha          = día/mes/año [ hora ] / año-mes-día [ hora ]
+fecha          = " día/mes/año [ hora ] " / " año-mes-día [ hora ] "
 hora           = horas:minutos [ :segundos ]
 comentario     = ' hasta el final de la línea / Rem hasta el final
 ```

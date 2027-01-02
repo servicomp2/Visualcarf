@@ -137,7 +137,7 @@ fn recurso(app: &AppHandle, nombre: &str) -> Result<PathBuf, String> {
     if ruta.is_file() { Ok(ruta) } else { Err(format!("Falta «{nombre}» en la instalación.")) }
 }
 
-/// Abre en el sistema los enlaces de «Acerca de». La interfaz no puede pedir otras direcciones.
+/// Abre en el sistema los libros del menú Ayuda y los enlaces de «Acerca de». La interfaz no puede pedir otras direcciones.
 #[tauri::command]
 fn acerca_abrir(app: AppHandle, que: String) -> Result<(), String> {
     let abridor = app.opener();
@@ -145,6 +145,8 @@ fn acerca_abrir(app: AppHandle, que: String) -> Result<(), String> {
         "repositorio" => abridor.open_url(env!("CARGO_PKG_REPOSITORY"), None::<&str>),
         "licencia" => abridor.open_url(concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/LICENCIAS.md"), None::<&str>),
         "terceros" => abridor.open_path(recurso(&app, "LICENCIAS-DE-TERCEROS.txt")?.to_string_lossy(), None::<&str>),
+        "manual" => abridor.open_path(recurso(&app, "VisualCarf-Manual-de-usuario.pdf")?.to_string_lossy(), None::<&str>),
+        "lenguaje" => abridor.open_path(recurso(&app, "VisualCarf-Referencias-del-lenguaje.pdf")?.to_string_lossy(), None::<&str>),
         _ => return Err("Enlace desconocido.".into()),
     }
     .map_err(|e| format!("No se pudo abrir: {e}"))

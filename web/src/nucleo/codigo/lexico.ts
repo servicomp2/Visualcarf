@@ -17,7 +17,7 @@ export class Alto extends Error {
 }
 
 export interface Pieza extends Sitio {
-  t: 'nombre' | 'numero' | 'texto' | 'fecha' | 'signo' | 'fin'
+  t: 'nombre' | 'numero' | 'texto' | 'signo' | 'fin'
   v: string
   /** Lleva un espacio delante: «Aviso (1)» no es lo mismo que «Aviso(1)». */
   suelta: boolean
@@ -57,7 +57,10 @@ export function separar(codigo: string, errores: ErrorCodigo[]): Pieza[][] {
       if (m[3] !== undefined) {
         if (m[3].length < 2 || !/^"(?:[^"]|"")*"$/.test(m[3])) errores.push({ ...sitio, mensaje: 'Falta la comilla que cierra el texto.' })
         actual.push({ t: 'texto', v: m[3].replace(/^"|"$/g, '').replaceAll('""', '"'), ...sitio })
-      } else if (m[4] !== undefined) actual.push({ t: 'fecha', v: m[4].trim(), ...sitio })
+      } else if (m[4] !== undefined) {
+        errores.push({ ...sitio, mensaje: `Las fechas van entre comillas dobles: "${m[4].trim() || '31/12/2026'}".` })
+        actual.push({ t: 'texto', v: m[4].trim(), ...sitio })
+      }
       else if (m[5]) actual.push({ t: 'numero', v: m[5], ...sitio })
       else if (m[6]) {
         // «Rem» es la otra forma de escribir un comentario.

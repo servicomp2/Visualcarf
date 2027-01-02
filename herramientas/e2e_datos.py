@@ -81,7 +81,7 @@ def facturas():
         boton("Limpiar", 300, 360, {"tipo": "borrar_registros", "tabla": "productos", "filtro": donde("nombre", "igual", "Té")}, poner("lblEstado", "quitados {afectados}")),
         boton("Fallar", 440, 360, {"tipo": "transaccion", "acciones": [{"tipo": "borrar_registros", "tabla": "facturas", "filtro": TODAS}], "error": [nota("No se puede", "error")]}),
         boton("Respaldar", 580, 360, {"tipo": "respaldar"}), boton("Restaurar", 580, 400, {"tipo": "restaurar"}),
-        boton("Usuarios", 20, 400, {"tipo": "usuarios"}), boton("Sesion", 160, 400, {"tipo": "cerrar_sesion"}),
+        boton("Usuarios", 20, 400, {"tipo": "usuarios"}), boton("Sesion", 160, 400, {"tipo": "cerrar_sesion"}), boton("Quien", 300, 400, poner("lblEstado", "{usuario} es {rol}")),
         c("lblEstado", "etiqueta", 20, 450, 500, texto="—"),
     ], "facturas")
     producto = formulario("frmProducto", "Producto", [c("txtNombre", "texto", 20, 20, campo="nombre"), c("lblNota", "etiqueta", 20, 60, 300, texto=""), c("btnListo", "boton", 20, 100, texto="Listo", clic=[{"tipo": "guardar"}, {"tipo": "cerrar"}])], "productos",
@@ -117,6 +117,8 @@ def usar_app(n):
     n.captura("d1-primero")
     n.clic("button", "Crear y entrar")
     n.espera("[data-nombre=txtCliente] input")
+    boton(n, "Quien")
+    texto(n, "lblEstado", "jefa es Administración")
 
     n.escribe("[data-nombre=txtCliente] input", "Ana")
     # Primera línea: al elegir el producto llega su precio y se calcula el importe.
@@ -205,6 +207,8 @@ def usar_app(n):
     etiqueta(n, "Contraseña", "secreta2")
     n.clic("button", "Entrar")
     n.espera("[data-nombre=txtCliente] input")
+    boton(n, "Quien")
+    texto(n, "lblEstado", "luis es Caja")
     boton(n, "Detalle")
     n.espera(".dialogo p, .nota .error span, .nota .aviso span")
     n.captura("d6-sin-permiso")

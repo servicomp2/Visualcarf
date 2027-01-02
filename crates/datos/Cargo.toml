@@ -8,7 +8,7 @@ license = "Apache-2.0"
 
 [features]
 default = ["sqlite", "postgres", "mariadb"]
-sqlite = ["sqlx/sqlite"]
+sqlite = ["sqlx/sqlite", "dep:libsqlite3-sys"]
 postgres = ["sqlx/postgres"]
 mariadb = ["sqlx/mysql"]
 
@@ -20,6 +20,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["sync"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki"] }
+
+# La misma que usa sqlx: solo para dar a SQLite las letras con acento, que de fábrica no entiende.
+libsqlite3-sys = { version = "0.40", default-features = false, optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

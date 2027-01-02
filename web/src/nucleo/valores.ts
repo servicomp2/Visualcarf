@@ -22,10 +22,19 @@ export const esSi = (v: Valor | Decimal) => v === true || ['true', 'sí', 'si', 
 /** Un resultado, como lo guardan los bloques. */
 export const guardado = (v: Valor | Decimal): Valor => (typeof v === 'number' || v instanceof Decimal ? cadena(v) : v)
 
-function aFecha(s: string, hoy: string): string {
-  if (['hoy', 'ahora'].includes(s.toLowerCase())) return hoy
-  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s)
-  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s.replace('T', ' ')
+/** Entiende «31/12/2026» y «2026-12-31», con hora o sin ella, y da «2026-12-31» o «2026-12-31 18:30:00». */
+export function leerFechaIso(s: string): string | null {
+  const m = /^(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})([/.-])(\d{1,2})\5(\d{4}))(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/.exec(s.trim())
+  if (!m) return null
+  const [a, mes, d] = m[1] ? [m[1], m[2], m[3]] : [m[7], m[6], m[4]]
+  const dia = new Date(Date.UTC(+a, +mes - 1, +d))
+  if (+a < 100 || dia.getUTCMonth() !== +mes - 1 || dia.getUTCDate() !== +d || +(m[8] ?? 0) > 23 || +(m[9] ?? 0) > 59 || +(m[10] ?? 0) > 59) return null
+  return `${a}-${dos(+mes)}-${dos(+d)}${m[8] ? ` ${dos(+m[8])}:${m[9]}:${m[10] ?? '00'}` : ''}`
+}
+/** El dato de un campo de fecha escrito de cualquier forma. Lo que no es una fecha se queda como está. */
+export function valorDeFecha(v: Valor, hoy = fechaDeHoy()): Valor {
+  if (typeof v !== 'string') return v
+  return ['hoy', 'ahora'].includes(v.trim().toLowerCase()) ? hoy : (leerFechaIso(v) ?? v)
 }
 
 /** Compara un dato con un valor. «valido» y «no_valido» no llegan aquí: dependen del control. */
@@ -45,12 +54,20 @@ export function probar(op: Operador, dato: Valor | Decimal, con: Valor | Decimal
     case 'termina': return a.toLocaleLowerCase().endsWith(b.toLocaleLowerCase())
   }
   if (typeof dato === 'boolean') return op === 'igual' && dato === esSi(con)
-  if (/^\d{4}-\d\d-\d\d/.test(a)) {
-    b = aFecha(b, hoy)
-    // Frente a una fecha sin hora, la hora no cuenta.
-    a = a.replace('T', ' ').slice(0, b.length || undefined)
-  }
+  // Da igual en qué lado esté la fecha y cómo esté escrita.
+  const [fa, fb] = [leerFechaIso(a), leerFechaIso(b)]
+  if (fa) b = String(valorDeFecha(b, hoy))
+  else if (fb) a = String(valorDeFecha(a, hoy))
+  const [x, y] = [fa ?? leerFechaIso(a), fb ?? leerFechaIso(b)]
   let orden: number
+  if (x && y) {
+    // Frente a una fecha sin hora, la hora no cuenta.
+    const n = Math.min(x.length, y.length)
+    orden = x.slice(0, n) < y.slice(0, n) ? -1 : x.slice(0, n) > y.slice(0, n) ? 1 : 0
+    return op === 'igual' ? !orden : op === 'mayor' ? orden > 0 : op === 'mayor_igual' ? orden >= 0 : op === 'menor' ? orden < 0 : orden <= 0
+  }
+  // «2026-05» es todo ese mes.
+  if (fa && /^\d{4}(-\d\d)?$/.test(b)) a = fa.slice(0, b.length)
   // «0414» y «414» son códigos distintos, aunque como números sean iguales.
   const codigo = (s: string) => /^-?0\d/.test(s)
   if (a.length < 400 && b.length < 400 && NUMERO.test(a) && NUMERO.test(b) && !(op === 'igual' && (codigo(a) || codigo(b)))) orden = comparar(aDecimal(a), aDecimal(b))

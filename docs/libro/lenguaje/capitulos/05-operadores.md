@@ -54,11 +54,13 @@ Dividir entre cero da error, también con `\` y `Mod`. Un número negativo solo 
 | fecha `-` fecha | Los días que hay entre las dos |
 
 ```vb da
-#28/02/2026# + 1 → 01/03/2026
-#31/12/2026# - #01/12/2026# → 30
+"28/02/2026" + 1 → 01/03/2026
+7 + "28/02/2026" → 07/03/2026
+"01/03/2026" - 1 → 28/02/2026
+"31/12/2026" - "01/12/2026" → 30
 ```
 
-La fecha va a la izquierda: `7 + Date` da error. Los días se redondean a un número entero. Para sumar horas o meses, `DateAdd`.
+Sumar dos fechas da error cuando una de ellas está en una variable `Date`; si las dos son textos, `+` los une. Los días se redondean a un número entero. Para sumar horas o meses, `DateAdd`.
 
 ## Comparar
 
@@ -78,8 +80,8 @@ La fecha va a la izquierda: `7 + Date` da error. Los días se redondean a un nú
 - **Número y `Nothing`**: el vacío cuenta como 0.
 - **Texto y `Nothing`**: el vacío es igual a `""`. No es mayor ni menor que nada.
 - **Verdadero o falso**: solo `=` y `<>` tienen sentido.
-- **Dos fechas**: si la de la derecha no lleva hora, la de la otra no se mira.
-- **Fecha con texto**: el texto se entiende como fecha, pero solo si la fecha va a la **izquierda**.
+- **Fechas**: da igual cómo estén escritas y en qué lado. Si una de las dos no lleva hora, la de la otra no se mira.
+- **Fecha con texto**: el texto se entiende como fecha. Si no lo es, no es igual a ella, y preguntar cuál va antes da error.
 - **Objetos**: solo `=`, `<>` e `Is`.
 
 ```vb da
@@ -90,14 +92,14 @@ La fecha va a la izquierda: `7 + Date` da error. Los días se redondean a un nú
 "0414" = "414" → No
 Nothing = 0 → Sí
 Nothing = "" → Sí
-#31/01/2026# < #01/02/2026# → Sí
-#05/02/2026 18:00# = #05/02/2026# → Sí
-#31/12/2026# = "31/12/2026" → Sí
-"31/12/2026" = #31/12/2026# → No
+"31/01/2026" < "01/02/2026" → Sí
+"05/02/2026 18:00" = "05/02/2026" → Sí
+"31/12/2026" = "2026-12-31" → Sí
+"01/01/2027" > "31/12/2026" → Sí
 ```
 
-::: atencion Dos textos con fechas
-`"31/12/2026" > "01/01/2027"` compara **textos**, y es verdadero. Conviértelos antes con `CDate`.
+::: consejo Las fechas se comparan como fechas
+`"31/12/2026" > "01/01/2027"` es falso, aunque como texto el 31 vaya detrás del 01. No hay que convertir nada antes.
 :::
 
 ### Patrones de Like

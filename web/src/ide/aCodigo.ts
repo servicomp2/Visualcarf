@@ -189,7 +189,7 @@ class Escritor {
     if (t === 'logico') return uno(SI.includes(limpio.toLowerCase()) ? 'True' : 'False', t)
     if (t !== 'texto' && NUMERO.test(limpio)) return { e: limpio.replace(',', '.'), t: 'numero', p: limpio.startsWith('-') ? 10 : SUELTO }
     if (t === 'fecha' && ['hoy', 'ahora'].includes(limpio.toLowerCase())) return uno('Date', t)
-    if (t !== 'texto' && FECHA.test(limpio)) return uno(`#${limpio.replace('T', ' ')}#`, 'fecha')
+    if (t !== 'texto' && FECHA.test(limpio)) return uno(`"${limpio.replace('T', ' ')}"`, 'fecha')
     return comillas(s)
   }
   /** Lo escrito en una casilla de valor: un dato, un texto con citas o una fórmula. */
@@ -211,6 +211,10 @@ class Escritor {
   }
   /** En una suma hay que decir que son números: dos textos se unirían. */
   private opera(op: '+' | '-' | '*' | '/' | '^', a: Trozo, b: Trozo): Trozo {
+    // «{vence} + 30» es otra fecha y «{vence} - HOY()», días.
+    if (op === '+' && a.t === 'fecha') return une(op, a, this.numero(b), 'fecha')
+    if (op === '+' && b.t === 'fecha') return une(op, this.numero(a), b, 'fecha')
+    if (op === '-' && a.t === 'fecha') return une(op, a, b, b.t === 'numero' ? 'fecha' : b.t === 'fecha' ? 'numero' : '?')
     return une(op, op === '+' && a.t !== 'numero' && b.t !== 'numero' ? this.numero(a) : a, b, 'numero')
   }
 

@@ -1,6 +1,6 @@
 // Los datos con los que trabaja el código y las funciones que los calculan. Nada de esto toca la pantalla ni la base.
 import { absoluto, cadena, COMA, comparar as ordenar, Decimal, dividir, encajar, escribir, MODOS, modoDe, multiplicar, piso, potencia, raiz, redondear, restar, resto, signo, sumar, truncar, type Num } from '../decimal'
-import { aDecimal, esSi, Fallo, fechaDeHoy, probar } from '../valores'
+import { aDecimal, esSi, Fallo, fechaDeHoy, leerFechaIso, probar } from '../valores'
 
 /** Fecha, con hora o sin ella: «2026-01-31» o «2026-01-31 18:30:00». */
 export class Fecha {
@@ -28,6 +28,9 @@ export class Coleccion {
 }
 /** Objetos del formulario, de la base o de una clase: los conoce quien ejecuta. */
 export type Dato = string | number | boolean | null | Fecha | Lista | Coleccion | object
+
+/** Cómo se guarda una variable `Static` entre las de su unidad. Con un punto no se puede confundir con otra. */
+export const fijaDe = (r: { nombre: string; clase: string }, n: string) => `${r.clase === 'let' ? '=' : ''}${r.nombre}.${n}`
 
 const MESES = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 15))
 const SEMANA = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i))
@@ -74,16 +77,13 @@ const conHora = (f: Fecha) => f.iso.length > 10
 
 /** Entiende 31/12/2026 y 2026-12-31, con hora o sin ella. */
 export function leerFecha(s: string): Fecha | null {
-  const m = /^(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}))(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/.exec(s.trim())
-  if (!m) return null
-  const [a, mes, d] = m[1] ? [m[1], m[2], m[3]] : [m[6], m[5], m[4]]
-  const fecha = new Date(Date.UTC(+a, +mes - 1, +d))
-  if (fecha.getUTCMonth() !== +mes - 1 || fecha.getUTCDate() !== +d || +(m[7] ?? 0) > 23 || +(m[8] ?? 0) > 59 || +(m[9] ?? 0) > 59) return null
-  return new Fecha(`${a}-${dos(+mes)}-${dos(+d)}${m[7] ? ` ${dos(+m[7])}:${m[8]}:${m[9] ?? '00'}` : ''}`)
+  const iso = leerFechaIso(s)
+  return iso ? new Fecha(iso) : null
 }
+/** Una fecha o un texto que se lee como fecha: «"31/12/2026"». */
+const deFecha = (v: Dato): Fecha | null => (v instanceof Fecha ? v : typeof v === 'string' ? leerFecha(v) : null)
 export function fecha(v: Dato): Fecha {
-  if (v instanceof Fecha) return v
-  const f = typeof v === 'string' ? leerFecha(v) : null
+  const f = deFecha(v)
   if (!f) throw new Fallo(texto(v) ? `«${texto(v)}» no es una fecha.` : 'Falta la fecha.')
   return f
 }
@@ -93,15 +93,21 @@ const entero = (v: Dato) => Number(redondear(decimal(v)))
 export function operar(op: string, a: Dato, b: Dato): Dato {
   switch (op) {
     case '&': return texto(a) + texto(b)
-    case '+':
+    case '+': {
       // Dos textos se unen; si alguno es un número, se suman.
       if (typeof a === 'string' && typeof b === 'string') return a + b
-      if (a instanceof Fecha) return sumarFecha('d', numero(b), a)
+      const [x, y] = [deFecha(a), deFecha(b)]
+      if (x && y) throw new Fallo('Dos fechas no se pueden sumar. A una fecha se le suman días.')
+      if (x) return sumarFecha('d', numero(b), x)
+      if (y) return sumarFecha('d', numero(a), y)
       return sumar(decimal(a), decimal(b))
-    case '-':
-      if (a instanceof Fecha && b instanceof Fecha) return diferencia('d', b, a)
-      if (a instanceof Fecha) return sumarFecha('d', -numero(b), a)
+    }
+    case '-': {
+      const [x, y] = [deFecha(a), deFecha(b)]
+      if (x && y) return diferencia('d', y, x)
+      if (x) return sumarFecha('d', -numero(b), x)
       return restar(decimal(a), decimal(b))
+    }
     case '*': return multiplicar(decimal(a), decimal(b))
     case '^': return potencia(decimal(a), decimal(b))
     case '/': return dividir(decimal(a), decimal(b))
@@ -128,6 +134,8 @@ function comparar(op: string, a: Dato, b: Dato): boolean {
     if (op !== '=' && op !== '<>') throw new Fallo('Los objetos no se pueden ordenar.')
     return (a === b) === (op === '=')
   }
+  // Con una fecha, lo otro también tiene que serlo para saber cuál va antes.
+  if (op !== '=' && op !== '<>' && (a instanceof Fecha || b instanceof Fecha) && texto(a).trim() && texto(b).trim()) [a, b] = [fecha(a), fecha(b)]
   const llano = (v: Dato) => (v instanceof Decimal ? v : simple(v))
   const [x, y] = [llano(a), llano(b)]
   // «5 > dato»: la comparación mira primero qué es el de la izquierda.
@@ -273,7 +281,9 @@ const buscar = (donde: string, que: string, desde: number) => donde.toLocaleLowe
 const conDato = (v: Dato[]): Dato[] => v.flatMap((x) => (x instanceof Lista ? x.datos : [x])).filter((x) => x !== null && x !== '')
 const sumarTodos = (v: Dato[]) => v.reduce<Num>((s, x) => sumar(s, decimal(x)), 0)
 const extremo = (v: Dato[], lado: 1 | -1): Dato => {
-  const l = conDato(v).map(decimal)
+  const todos = conDato(v)
+  if (todos.length && todos.every(deFecha)) return todos.map(fecha).reduce((a, b) => (a.iso < b.iso === lado < 0 ? a : b))
+  const l = todos.map(decimal)
   return l.length ? l.reduce((a, b) => (ordenar(a, b) * lado >= 0 ? a : b)) : null
 }
 
@@ -312,7 +322,7 @@ export const FUNCIONES: Record<string, Funcion> = {
   format: f('Format(dato, formato)', 'Escribe un número o una fecha: Format(total, "#,##0.00"), Format(Date, "dd/mm/yyyy").', 1, 2, ([a, b]) => {
     if (a === null || a === '') return ''
     const p = b === undefined ? '' : texto(b)
-    const dia = a instanceof Fecha ? a : typeof a === 'string' ? leerFecha(a) : null
+    const dia = deFecha(a)
     if (dia) return p ? formatoFecha(dia, p) : texto(dia)
     return formatoNumero(decimal(a), p)
   }),
@@ -365,7 +375,7 @@ export const FUNCIONES: Record<string, Funcion> = {
   dateadd: f('DateAdd("m", cuántos, fecha)', 'Suma tiempo: "d" días, "m" meses, "yyyy" años, "h" horas, "n" minutos.', 3, 3, ([a, b, c]) => sumarFecha(texto(a), numero(b), fecha(c))),
   datediff: f('DateDiff("d", desde, hasta)', 'El tiempo que hay entre dos fechas.', 3, 3, ([a, b, c]) => diferencia(texto(a), fecha(b), fecha(c))),
   dateserial: f('DateSerial(año, mes, día)', 'La fecha de esos números. El día 0 es el último del mes anterior.', 3, 3, ([a, b, c]) => deDia(new Date(Date.UTC(entero(a), entero(b) - 1, entero(c))), false)),
-  isdate: f('IsDate(dato)', 'Si es una fecha.', 1, 1, ([a]) => a instanceof Fecha || (typeof a === 'string' && !!leerFecha(a))),
+  isdate: f('IsDate(dato)', 'Si es una fecha.', 1, 1, ([a]) => !!deFecha(a)),
   isnumeric: f('IsNumeric(dato)', 'Si es un número.', 1, 1, ([a]) => {
     if (a instanceof Fecha || typeof a === 'boolean' || a === null || a === '') return false
     try {

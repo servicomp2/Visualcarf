@@ -63,6 +63,9 @@ En un servidor, compacta cuando no haya nadie trabajando: las tablas quedan bloq
 Para quien conozca SQL. Actívalo en **Configuración > Entorno** y aparecerá en el menú **Base de datos**. Antes de cambiar o borrar
 datos pide confirmación. Si ejecutas varias órdenes y una falla, no se guarda ninguna.
 
+Con **El mismo SQL en todas las bases**, que es lo normal, una orden da lo mismo en SQLite, PostgreSQL y MariaDB. Los textos y las fechas van
+entre comillas dobles o simples: `SELECT * FROM ventas WHERE fecha >= "01/12/2026"`. Desmárcalo para usar algo propio de tu base, como `CREATE`.
+
 ## 3. Generar las pantallas
 Con la tabla abierta, pulsa **Generar pantallas**. Se crean un listado con buscador y una ficha para crear, editar y
 eliminar. Puedes modificarlas como cualquier otro formulario.
@@ -237,7 +240,7 @@ Usa un módulo para funciones sueltas, que es lo normal, y una clase si necesita
 - La acción **Usar una función escrita en código** llama desde los bloques a una función pública de un módulo.
 
 **El editor** sugiere mientras escribes (Ctrl+Espacio las pide), sangra, cierra `End Sub` y marca los errores en su línea. Las
-variables se declaran siempre con `Dim`. Al cambiar el nombre de un control, un formulario, una tabla o un campo, cambia también en el código; dentro
+variables se declaran siempre con `Dim`, o con `Static` si tienen que conservar su valor entre llamadas. Al cambiar el nombre de un control, un formulario, una tabla o un campo, cambia también en el código; dentro
 del SQL no, pero queda señalado como error.
 
 ```vb
@@ -288,8 +291,12 @@ End Try
 ```
 
 También están `.OrderBy`, `.Limit`, `.First`, `.Count`, `.Update`, `.Delete` y, para quien venga de VB6, `DB.OpenRecordset`. El SQL es el
-mismo con SQLite, PostgreSQL y MariaDB, y se comprueba al escribirlo. Dos diferencias no dependen de VisualCarf: SQLite solo iguala
-mayúsculas y minúsculas de las letras sin acento, y MariaDB no distingue las letras con acento de las que no lo llevan.
+mismo con SQLite, PostgreSQL y MariaDB, y se comprueba al escribirlo: en las tres, las mayúsculas no cuentan al comparar y los acentos sí.
+Solo el orden de las letras en PostgreSQL es el que tenga configurado su base.
+
+**Fechas.** Van entre comillas dobles, con el día o con el año delante: `"31/12/2026"`, `"2026-12-31"`, `"31/12/2026 18:30"`. Se comparan, se
+restan y se les suman días estén en el lado que estén: `If vence < "31/12/2026" Then`. Sirve igual en las fórmulas, en los bloques, en el valor
+inicial de un control y en el SQL. Las almohadillas de VB6, `#31/12/2026#`, no se usan.
 
 **Números exactos.** `Decimal(12, 2)` guarda 12 cifras, 2 de ellas decimales: redondea y, si el número no cabe, avisa. `Currency` lleva 4 decimales.
 
@@ -303,6 +310,8 @@ usuarios se crean dentro de ella, con la acción **Administrar los usuarios**.
 
 Los permisos los aplica la aplicación. Quien tenga acceso directo a la base de datos puede leerla: en un servidor, limita
 también sus cuentas. Al cambiar de rol, la persona tiene que volver a entrar.
+
+En los textos y condiciones, `{rol}` es el nombre del rol, como `Ventas`; el de quien administra es `Administración`.
 
 ### Copias de seguridad
 **Hacer una copia de seguridad** guarda todas las tablas del proyecto en un archivo. **Restaurar una copia** cambia los datos actuales por los
@@ -417,6 +426,8 @@ Se envían los nombres de tus tablas, campos y formularios. No se envían los re
 ## 10. Actualizaciones
 VisualCarf busca versiones nuevas al abrirse y las descarga. Cuando una está lista, aparece un aviso con sus novedades:
 pulsa **Actualizar y reiniciar** o déjalo para **Más tarde**. En Linux se pide la contraseña del equipo.
+
+En **Ayuda** están también los dos libros en PDF: el *Manual de usuario* y las *Referencias del lenguaje*. Van con el programa: no hace falta internet.
 
 En **Acerca de VisualCarf** (en la pantalla de inicio y en el menú Ayuda) puedes buscar en el momento o
 desactivar la búsqueda automática. Ahí están también la versión, el autor, la licencia y el repositorio.

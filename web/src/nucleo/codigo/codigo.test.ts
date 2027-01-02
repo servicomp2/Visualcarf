@@ -53,7 +53,7 @@ describe('código: cálculos', () => {
   it('compara como los bloques', async () => {
     expect(await da('F = "ANA" = "ana"')).toBe(true)
     expect(await da('F = "10" > "9"')).toBe(true)
-    expect(await da('F = #2026-01-31# < #1/2/2026#')).toBe(true)
+    expect(await da('F = "2026-01-31" < "1/2/2026"')).toBe(true)
     expect(await da('F = "factura-01" Like "factura-##"')).toBe(true)
   })
   it('un dato vacío cuenta como 0 junto a un número', async () => {
@@ -78,11 +78,60 @@ describe('código: funciones', () => {
     expect(await da('F = Join(Split("a,b,c", ","), ";") & UBound(Split("a,b,c", ","))')).toBe('a;b;c2')
   })
   it('de fecha', async () => {
-    expect(await da('F = DateAdd("m", 1, #31/01/2026#)')).toEqual(new Fecha('2026-02-28'))
-    expect(await da('F = DateDiff("d", #2026-02-01#, #2026-03-01#)')).toBe(28)
-    expect(await da('F = Format(#2026-02-05 18:07:00#, "dd/mm/yy hh:nn") & Format(#2026-02-05 18:07:00#, " h:mm AM/PM")')).toBe('05/02/26 18:07 6:07 PM')
-    expect(await da('F = #2026-03-01# - 1')).toEqual(new Fecha('2026-02-28'))
+    expect(await da('F = DateAdd("m", 1, "31/01/2026")')).toEqual(new Fecha('2026-02-28'))
+    expect(await da('F = DateDiff("d", "2026-02-01", "2026-03-01")')).toBe(28)
+    expect(await da('F = Format("2026-02-05 18:07:00", "dd/mm/yy hh:nn") & Format("2026-02-05 18:07:00", " h:mm AM/PM")')).toBe('05/02/26 18:07 6:07 PM')
+    expect(await da('F = "2026-03-01" - 1')).toEqual(new Fecha('2026-02-28'))
     expect(await da('F = IsDate("31/02/2026")')).toBe(false)
+  })
+  it('las fechas van entre comillas, en el lado que sea', async () => {
+    const f = 'Dim d As Date\nd = "31/12/2026"\n'
+    expect(await da(`${f}F = (d = "31/12/2026") & ("31/12/2026" = d) & ("2026-12-31" = d) & (d = "31-12-2026") & ("1/1/2027" > d) & (d < "1/1/2027") & ("30/12/2026" = d)`)).toBe('SíSíSíSíSíSíNo')
+    expect(await da('F = ("05/02/2026 18:00" = "05/02/2026") & ("05/02/2026" = "05/02/2026 18:00") & ("05/02/2026 18:00" > "05/02/2026 9:30")')).toBe('SíSíSí')
+    expect(await da(`${f}F = (d + 1) & " " & (1 + d) & " " & (d - 30) & " " & (d - "1/12/2026") & " " & ("1/1/2027" - d)`)).toBe('01/01/2027 01/01/2027 01/12/2026 30 1')
+    expect(await da(`${f}F = Max(d, "1/1/2027") & " " & Min("1/1/2027", d) & " " & Year("5/2/2026") & " " & (d = "") & ("" <> d)`)).toBe('01/01/2027 31/12/2026 2026 NoSí')
+    expect(await da(`${f}Select Case d\nCase "1/1/2026" To "31/12/2026"\nF = "este"\nCase Else\nF = "otro"\nEnd Select`)).toBe('este')
+    // Un texto que no es una fecha es distinto, pero no va antes ni después.
+    expect(await da(`${f}F = ("hola" = d)`)).toBe(false)
+    await expect(da(`${f}F = ("hola" < d)`)).rejects.toThrow('«hola» no es una fecha.')
+    expect(dentro('Dim d As Date\nd = "31/02/2026"')).toEqual(['3: «31/02/2026» no es una fecha. Se escribe "31/12/2026" o "2026-12-31".'])
+    expect(dentro('Dim d As Date = "mañana"')[0]).toContain('no es una fecha')
+    expect(dentro('Dim d As Date\nd = #31/12/2026#')).toEqual(['3: Las fechas van entre comillas dobles: "31/12/2026".'])
+  })
+  it('Static conserva el valor entre llamadas', async () => {
+    const codigo = `Public Function Cuenta()
+Static n As Integer, desde As Integer = 10, l(2) As Integer, c As New Collection
+n = n + 1
+desde = desde + 1
+l(1) = l(1) + 2
+c.Add n
+Cuenta = n & "-" & desde & "-" & l(1) & "-" & c.Count
+End Function
+Public Function Otra()
+Static n As Integer
+n = n + 5
+Otra = n
+End Function
+Public Static Function Toda()
+Dim n As Integer
+n = n + 1
+Toda = n
+End Function
+Public Function Suelta()
+Dim n As Integer
+n = n + 1
+Suelta = n
+End Function`
+    const { m } = preparar([{ nombre: 'M', clase: 'modulo', codigo }])
+    const tres = async (r: string) => [await m.llamarEn('M', r), await m.llamarEn('M', r), await m.llamarEn('M', r)]
+    expect(await tres('Cuenta')).toEqual(['1-11-2-1', '2-12-4-2', '3-13-6-3'])
+    expect(await tres('Otra')).toEqual([5, 10, 15])
+    expect(await tres('Toda')).toEqual([1, 2, 3])
+    expect(await tres('Suelta')).toEqual([1, 1, 1])
+    // Cada objeto de una clase tiene los suyos.
+    const clase: Unidad = { nombre: 'Caja', clase: 'clase', codigo: 'Public Function Mas()\nStatic n As Integer\nn = n + 1\nMas = n\nEnd Function' }
+    const otra = preparar([clase, { nombre: 'M', clase: 'modulo', codigo: 'Public Function F()\nDim a As New Caja, b As New Caja\na.Mas\na.Mas\nF = a.Mas() & b.Mas()\nEnd Function' }])
+    expect(await otra.m.llamarEn('M', 'F')).toBe('31')
   })
   it('de número', async () => {
     expect(await da('F = Round(2.5) + Round(1.005, 2)')).toBe(4.01)

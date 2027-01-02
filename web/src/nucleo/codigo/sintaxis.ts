@@ -4,7 +4,6 @@ import { Alto, separar, type ErrorCodigo, type Pieza, type Sitio } from './lexic
 
 export type Expresion = Sitio & (
   | { t: 'valor'; v: Num | string | boolean | null }
-  | { t: 'fecha'; v: string }
   | { t: 'nombre'; n: string }
   /** `.Text` dentro de With no lleva objeto. */
   | { t: 'miembro'; de: Expresion | null; n: string }
@@ -28,7 +27,7 @@ export interface Caso {
   cuerpo: Orden[]
 }
 export type Orden = Sitio & (
-  | { t: 'dim'; lista: Declarada[] }
+  | { t: 'dim'; lista: Declarada[]; /** `Static` */ fija?: boolean }
   | { t: 'const'; lista: Declarada[] }
   | { t: 'redim'; conservar: boolean; en: Expresion; medidas: Expresion[] }
   | { t: 'asignar'; a: Expresion; valor: Expresion }
@@ -55,6 +54,8 @@ export interface Rutina extends Sitio {
   nombre: string
   clase: 'sub' | 'function' | 'get' | 'let'
   publica: boolean
+  /** `Static Sub`: todas sus variables conservan el valor. */
+  fija?: boolean
   parametros: (Declarada & { opcional: boolean })[]
   tipo: string
   cuerpo: Orden[]
@@ -151,7 +152,6 @@ class Lector {
     if (p.t === 'fin') this.alto('La línea está incompleta.')
     if (p.t === 'numero') return this.i++, { ...s, t: 'valor', v: leerNumero(p.v)! }
     if (p.t === 'texto') return this.i++, { ...s, t: 'valor', v: p.v }
-    if (p.t === 'fecha') return this.i++, { ...s, t: 'fecha', v: p.v }
     if (p.t === 'signo') {
       if (this.si('(')) {
         const a = this.expresion()
@@ -274,8 +274,8 @@ class Analizador {
         }
         const s = l.sitio
         const publica = l.si('public') || (l.si('private') ? false : null)
-        l.si('static')
-        if (l.es('sub') || l.es('function') || l.es('property')) r.rutinas.push(this.rutina(publica !== false))
+        const fija = l.si('static')
+        if (l.es('sub') || l.es('function') || l.es('property')) r.rutinas.push({ ...this.rutina(publica !== false), ...(fija && { fija }) })
         else if (l.si('const')) {
           for (const d of l.constantes()) r.variables.push({ ...d, publica: publica === true, constante: true })
           l.terminar()
@@ -389,7 +389,7 @@ class Analizador {
     switch (v) {
       case 'dim': case 'static': case 'private': case 'public':
         l.i++
-        return lista({ ...s, t: 'dim', lista: l.declaradas() })
+        return lista({ ...s, t: 'dim', lista: l.declaradas(), ...(v === 'static' && { fija: true }) })
       case 'const':
         l.i++
         return lista({ ...s, t: 'const', lista: l.constantes() })

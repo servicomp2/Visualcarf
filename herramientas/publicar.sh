@@ -92,7 +92,7 @@ notas=$(awk '/^## /{si = ($0 == "## Sin publicar"); next} si' CAMBIOS.md | sed '
 [ -n "$notas" ] || fallo "Escribe en CAMBIOS.md, bajo «Sin publicar», qué cambia para quien usa el programa."
 
 # Hasta que todo salga bien, un fallo deja los archivos como estaban.
-trap 'git checkout -q -- Cargo.toml Cargo.lock CAMBIOS.md' EXIT
+trap 'git checkout -q -- Cargo.toml Cargo.lock CAMBIOS.md docs/*.pdf' EXIT
 sed -i "0,/^version = .*/s//version = \"$version\"/" Cargo.toml
 sed -i "s/^## Sin publicar$/## Sin publicar\n\n## $version ($(date +%F))/" CAMBIOS.md
 cargo metadata --format-version 1 >/dev/null # pone la versión nueva en Cargo.lock
@@ -102,10 +102,15 @@ herramientas/motores.sh # el IDE de Linux también crea aplicaciones para Window
 herramientas/terceros.py
 (cd web && npx vite build --mode ide --logLevel error)
 herramientas/pruebas.sh
+# Los dos libros van dentro del programa y dicen a qué versión corresponden.
+echo "== Libros"
+[ -d target/libro/proyecto ] || docs/libro/figuras.sh preparar
+python3 docs/libro/crear.py
+python3 docs/libro/crear.py lenguaje
 echo "== Paquete .deb"
 VCARF_PREPARADO=1 herramientas/instaladores.sh linux
 
-git add Cargo.toml Cargo.lock CAMBIOS.md
+git add Cargo.toml Cargo.lock CAMBIOS.md docs/*.pdf
 git commit -qm "Versión $version"
 trap - EXIT
 git tag -a "v$version" -m "VisualCarf $version"

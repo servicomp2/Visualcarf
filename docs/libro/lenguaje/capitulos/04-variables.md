@@ -15,7 +15,7 @@ Declara {{variables|Dim}}. Es obligatorio antes de usarlas. Cada una lleva su ti
 ```vb corre
 Dim nombre As String, edad As Integer
 Dim tasa As Double = 0.16
-Dim desde As Date = #1/1/2026#
+Dim desde As Date = "1/1/2026"
 MsgBox nombre & edad            ' → 0
 MsgBox tasa                     ' → 0,16
 ```
@@ -29,6 +29,7 @@ Dentro de una rutina, una variable vale **en toda la rutina** desde donde se dec
 | Se declara | Con | Se ve desde | Dura |
 |---|---|---|---|
 | Dentro de una rutina | `Dim` | Esa rutina | Hasta que termina |
+| Dentro de una rutina | `Static` | Esa rutina | Como las de arriba |
 | Arriba de un formulario | `{{Private}}` o `Dim` | Sus rutinas | Mientras está abierto |
 | Arriba de un formulario | `{{Public}}` | Sus rutinas; otro formulario puede darle valor antes de abrirlo | Mientras está abierto |
 | Arriba de un módulo | `Private` o `Dim` | Ese módulo | Toda la aplicación |
@@ -40,9 +41,31 @@ Dentro de una rutina, una variable vale **en toda la rutina** desde donde se dec
 
 Si una variable de la rutina se llama igual que otra de fuera, manda la de la rutina.
 
-::: atencion Static no conserva el valor
-`{{Static}}` se acepta al pegar código de Visual Basic 6, pero funciona como `Dim`: la variable empieza de cero en cada llamada. Para conservar un valor entre llamadas, declárala **arriba** con `Private`.
-:::
+### Static
+
+```forma
+Static nombre [As tipo] [= valor] [, otro …]
+[Public / Private] Static Sub nombre()
+```
+
+Una variable `{{Static}}` se declara dentro de una rutina y solo se ve en ella, pero **conserva su valor** de una llamada a la siguiente. Dura lo mismo que las de arriba: en un formulario, mientras está abierto; en un módulo, toda la aplicación; en una clase, lo que dure el objeto, y cada objeto tiene la suya.
+
+```vb corre
+Public Function Turno() As Integer
+    Static n As Integer
+    n = n + 1
+    Turno = n
+End Function
+Public Sub Main()
+    MsgBox Turno() & Turno() & Turno()     ' → 123
+End Sub
+```
+
+El valor inicial se pone **una sola vez**, la primera que se pasa por ahí: con `Static n As Integer = 10`, la primera llamada parte de 10 y las demás, de lo que quedó.
+
+`Static` delante de `Sub`, `Function` o `Property` hace que conserven su valor **todas** las variables de esa rutina.
+
+La otra manera es declararla arriba, y entonces la ven también las demás rutinas:
 
 ```vb
 Private veces As Integer

@@ -5,12 +5,11 @@
 // ```vb mal          tiene que dar error           ```vb da             «expresión → resultado», una por línea: se calcula
 // ```vb corre        se ejecuta: lo que enseña cada MsgBox es lo que dice su «' → …». Con rutinas propias, empieza por Main
 // ```formula           una por línea; tras → va el resultado
-// ```sql             se ejecuta con SQLite sobre una copia de «Mi Tienda»; ```sql cambia, si no es un SELECT
+// ```sql             el SQL común, sobre una copia de «Mi Tienda»; ```sql cambia, si no es un SELECT
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 
 const raiz = resolve(import.meta.dirname, '../..')
@@ -67,11 +66,6 @@ try {
       if (dichos.join('|') !== esperado.join('|')) falla(`da ${dichos.join(' | ')} y el libro dice ${esperado.join(' | ')}`)
     } else if (e.idioma === 'sql') {
       ordenes.push({ sql: e.texto.trim(), datos: (e.texto.match(/\?/g) ?? []).length, hacer: !e.texto.includes('?'), falla, mal: e.info === 'mal' })
-      if (e.info === 'mal' || /\bYEAR\(|\bCONCAT\(|\bTRUE\b/.test(e.texto)) continue
-      const copia = `${temporal}/comprobar.db`
-      copyFileSync(`${guia}/datos.db`, copia)
-      const db = new DatabaseSync(copia)
-      try { e.info.includes('cambia') ? db.exec(e.texto) : db.prepare(e.texto).all() } catch (x) { falla(x.message) } finally { db.close(); rmSync(copia) }
     } else {
       const p = structuredClone(base)
       const [clase, nombre] = e.info.split(' ')

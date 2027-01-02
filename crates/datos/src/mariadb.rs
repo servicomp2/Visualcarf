@@ -21,9 +21,10 @@ pub async fn conectar(s: &Servidor) -> Resultado<MySqlPool> {
         .max_connections(4)
         .acquire_timeout(std::time::Duration::from_secs(10))
         // Comillas dobles para los nombres, como en los demás motores, y error en lugar de recortar valores.
+        // Qué puede salir junto a un total lo comprueba VisualCarf: MariaDB rechazaría agrupar por el texto exacto.
         .after_connect(|c, _| {
             Box::pin(async move {
-                c.execute("SET SESSION sql_mode = CONCAT(@@sql_mode, ',ANSI_QUOTES,STRICT_ALL_TABLES')").await?;
+                c.execute("SET SESSION sql_mode = CONCAT(REPLACE(@@sql_mode, 'ONLY_FULL_GROUP_BY', ''), ',ANSI_QUOTES,STRICT_ALL_TABLES')").await?;
                 Ok(())
             })
         })

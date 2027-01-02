@@ -23,7 +23,7 @@ Dim pagada As Boolean, vence As Date
 nombre = "Ana"
 cantidad = 3
 total = 19.5
-vence = #31/12/2026#
+vence = "31/12/2026"
 ```
 
 Es obligatorio, y es un favor: si te equivocas al escribir `totl`, el editor lo señala en lugar de crear una variable nueva y vacía.
@@ -67,7 +67,7 @@ aviso = aviso & vbCrLf & "Vence: " & Format(Date + 30, "dd/mm/yyyy")
 MsgBox aviso
 ```
 
-A una fecha se le suman días con `+`. Una línea larga se parte con un guion bajo al final.
+Las {{fechas|fechas, en el código}} se escriben **entre comillas dobles**, con el día delante, `"31/12/2026"`, o con el año delante, `"2026-12-31"`. Se comparan y se restan como fechas, estén en el lado que estén, y se les suman días con `+`. Una línea larga se parte con un guion bajo al final.
 
 ## Decidir
 

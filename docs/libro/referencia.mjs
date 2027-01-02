@@ -30,7 +30,7 @@ function lenguaje(P, V, B, W, E, controles) {
     acceso[n] = acceso[n] && acceso[n] !== clase ? 'Propiedad' : clase
   }
   const sql = fuente('crates/datos/src/estandar.rs')
-  const palabrasSql = [...new Set([.../RESERVADAS: [^=]*= \[([\s\S]*?)\];/.exec(sql)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]))].filter((n) => !['RIGHT', 'FULL', 'CROSS'].includes(n))
+  const palabrasSql = [...new Set([.../RESERVADAS: [^=]*= \[([\s\S]*?)\];/.exec(sql)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]))].filter((n) => n !== 'FULL')
   const funcionesSql = /Hay ([A-Z_, ]+ y [A-Z_]+)\./.exec(sql)[1].split(/, | y /)
   // Lo que va entre «${}» cambia en cada caso: se enseña con puntos suspensivos.
   const mensajes = (rutas, patron) => [...new Set(rutas.flatMap((r) => [...fuente(r).matchAll(patron)].map((m) => limpio(m[2]))))].filter((t) => /\s/.test(t) && !/^…?[^a-záéíóúñ]*$/i.test(t)).sort((a, b) => a.replace(/^[«…]+/, '').localeCompare(b.replace(/^[«…]+/, ''), 'es'))

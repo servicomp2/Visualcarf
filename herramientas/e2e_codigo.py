@@ -121,6 +121,20 @@ Largo:
     lblEstado.Caption = lblEstado.Caption & ". " & Err.Description
 End Sub
 
+Private Sub btnFechas_Click()
+    Dim d As Date
+    d = "31/12/2026"
+    fecDesde.Value = "1/2/2026"
+    DB.Execute "UPDATE productos SET alta = '15/03/2026' WHERE nombre = 'Pan'"
+    lblEstado.Caption = ("31/12/2026" = d) & " " & (d + 1) & " " & fecDesde.Value & " " & (fecDesde.Value < "2026-02-02") & " " & DB.productos.Where("alta = ?", "15/3/2026").Count & " " & DB.Value("SELECT DATEDIFF('d', '01/03/2026', alta) FROM productos WHERE nombre = 'Pan'")
+End Sub
+
+Private Sub btnStatic_Click()
+    Static n As Integer = 5
+    n = n + 1
+    lblEstado.Caption = "Static " & n
+End Sub
+
 Private Sub btnAbrir_Click()
     frmProducto.Caption = "No"
 End Sub
@@ -185,22 +199,23 @@ End Sub
 """
 columna = lambda nombre, tipo, **k: {"nombre": nombre, "tipo": tipo, "obligatoria": False, "clave": False, "automatica": False, "referencia": None, **k}
 ESQUEMA = [{"nombre": "productos", "columnas": [
-    columna("id", "entero", clave=True, automatica=True), columna("nombre", "texto", obligatoria=True), columna("precio", "decimal"), columna("activo", "booleano")]}]
+    columna("id", "entero", clave=True, automatica=True), columna("nombre", "texto", obligatoria=True), columna("precio", "decimal"), columna("activo", "booleano"), columna("alta", "fecha")]}]
 
 
 def proyecto():
     con = sqlite3.connect(TMP / "datos.db")
-    con.executescript("CREATE TABLE productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, precio REAL, activo BOOLEAN);"
+    con.executescript("CREATE TABLE productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, precio REAL, activo BOOLEAN, alta DATE);"
                       "INSERT INTO productos (nombre, precio, activo) VALUES ('Pan', 2.5, 1), ('Queso', 10, 1), ('Vino', 20.25, 0);")
     con.close()
     boton = lambda id, x, y, **k: c(id, "boton", x, y, 110, 32, texto=id, **k)
     principal = [
         c("lblEstado", "etiqueta", 10, 10, 420, texto="—"), c("lblFila", "etiqueta", 440, 10, 250, texto="—"), c("lblReloj", "etiqueta", 700, 10, 80, texto="—"),
         c("lstNombres", "lista", 10, 50, opciones=["Sobra"]), c("numPrecio", "numero", 190, 50, inicial="100"), c("txtMayus", "texto", 370, 50),
-        *[boton(n, 10 + 120 * (i % 6), 100 + 42 * (i // 6)) for i, n in enumerate(["btnCuenta", "btnIva", "btnFactura", "btnPregunta", "btnTodoNada", "btnOlvido", "btnFalla", "btnQueso", "btnEditar", "btnExacto"])],
+        *[boton(n, 10 + 120 * (i % 6), 100 + 42 * (i // 6)) for i, n in enumerate(["btnCuenta", "btnIva", "btnFactura", "btnPregunta", "btnTodoNada", "btnOlvido", "btnFalla", "btnQueso", "btnEditar", "btnExacto", "btnFechas"])],
         # Un bloque que usa una función escrita en código, y un control con bloques y código.
-        boton("btnFormula", 610, 142, clic=[{"tipo": "poner", "control": "lblEstado", "valor": "={numPrecio} / 3 * 3 + 0.1 + 0.2 + REDONDEAR(2.5; 0; \"par\")"}]),
-        boton("btnBloque", 490, 142, clic=[{"tipo": "codigo", "modulo": "Impuestos", "rutina": "ConIva", "datos": [{"nombre": "monto", "valor": "{numPrecio}"}, {"nombre": "tasa", "valor": "10"}], "control": "lblEstado"}]),
+        boton("btnFormula", 730, 142, clic=[{"tipo": "poner", "control": "lblEstado", "valor": "={numPrecio} / 3 * 3 + 0.1 + 0.2 + REDONDEAR(2.5; 0; \"par\")"}]),
+        boton("btnBloque", 610, 142, clic=[{"tipo": "codigo", "modulo": "Impuestos", "rutina": "ConIva", "datos": [{"nombre": "monto", "valor": "{numPrecio}"}, {"nombre": "tasa", "valor": "10"}], "control": "lblEstado"}]),
+        boton("btnStatic", 620, 50), c("fecDesde", "fecha", 620, 200, inicial="31/12/2026"),
         c("tblProductos", "rejilla", 10, 200, 600, 220, tabla="productos", columnas=[{"campo": "nombre", "titulo": "Nombre"}, {"campo": "precio", "titulo": "Precio"}]),
         c("tmrUno", "temporizador", intervalo=200),
         c("mnuPrincipal", "menu", elementos=[e("m1", "Saludar")]),
@@ -208,7 +223,7 @@ def proyecto():
     producto = [
         c("txtNombre", "texto", 10, 10, campo="nombre"), c("numPrecio", "numero", 10, 60, campo="precio"), c("lblOrigen", "etiqueta", 200, 10, 200, texto="—"), boton("btnGuardar", 10, 120),
     ]
-    forma = lambda id, controles, codigo, **k: {"id": id, "nombre": id, "titulo": id, "ancho": 800, "alto": 440, "controles": controles, "enMenu": False, "tabla": None, "codigo": codigo, **k}
+    forma = lambda id, controles, codigo, **k: {"id": id, "nombre": id, "titulo": id, "ancho": 860, "alto": 440, "controles": controles, "enMenu": False, "tabla": None, "codigo": codigo, **k}
     return {"formato": 1, "id": "pruebacodigo00001", "nombre": "Código", "version": "1.0.0", "tema": {"acento": "#005961", "modo": "claro"},
             "conexion": {"motor": "sqlite", "archivo": "datos.db"}, "inicio": "frmPrincipal", "navegacion": "ninguna", "esquema": ESQUEMA,
             "modulos": [{"id": "m1", "nombre": "Impuestos", "clase": "modulo", "codigo": MODULO}, {"id": "m2", "nombre": "Factura", "clase": "clase", "codigo": CLASE}],
@@ -247,6 +262,13 @@ def usar(n):
     n.cumple("return /^Sí Sí 12345678901234567[.,]8902 1[.,]31[.] 10000000 no cabe: el máximo son 7 cifras enteras y 2 decimales[.]$/.test(document.querySelector('[data-nombre=lblEstado]').innerText.trim())", "cálculo exacto y aviso si no cabe")
     pulsar("btnFormula")
     n.cumple("return /^102[.,]3$/.test(document.querySelector('[data-nombre=lblEstado]').innerText.trim())", "fórmula con redondeo")
+    n.cumple("return document.querySelector('[data-nombre=fecDesde] input').value === '2026-12-31'", "el valor inicial de una fecha, con el día delante")
+    pulsar("btnFechas")
+    texto(n, "lblEstado", "Sí 01/01/2027 01/02/2026 Sí 1 14")
+    assert dato("SELECT alta FROM productos WHERE nombre = 'Pan'") == "2026-03-15"
+    for i in (6, 7):
+        pulsar("btnStatic")
+        texto(n, "lblEstado", f"Static {i}")
     pulsar("btnFactura")
     texto(n, "lblEstado", "Total 25. La cantidad tiene que ser positiva.")
     pulsar("btnPregunta")

@@ -17,7 +17,7 @@
   import Entrar from './Entrar.svelte'
   import FormularioVivo from './FormularioVivo.svelte'
   import Usuarios from './Usuarios.svelte'
-  import { permisosDe, type Usuario } from './usuarios'
+  import { nombreRol, permisosDe, type Usuario } from './usuarios'
 
   interface Abierto {
     n: number
@@ -45,6 +45,8 @@
   let vistaActual = $state<FormularioVivo>()
   let sesion = $state<'ninguna' | 'primero' | 'pedir' | 'abierta'>('ninguna')
   let usuario = $state.raw<Usuario | null>(null)
+  /** Quien ha entrado, con el nombre de su rol: la clave con la que se guarda no le dice nada a nadie. */
+  const quien = $derived(usuario && { ...usuario, rol: nombreRol(proyecto!, usuario.rol) })
   let administrar = $state<'usuarios' | 'cambiar_clave' | null>(null)
   let depurar = $state.raw<Depurar>()
   /** El código del proyecto. Cada ventana tiene el suyo en marcha. */
@@ -104,7 +106,7 @@
         codigo = new CodigoVentana({
           proyecto: p,
           base: { datos, tablas: () => tablas, iniciar: () => Lote.iniciar(), alCambiar: avisarCambio },
-          usuario: () => usuario,
+          usuario: () => quien,
           abrir: async (f, registro, datos) => abrir(f.id, typeof registro === 'string' ? await buscarRegistro(f.id, registro) : registro, datos),
           informe: (informe, condiciones, modo) => invoke('ventana_informe', { informe, condiciones, modo }),
           paso: depurar?.linea,
@@ -259,7 +261,7 @@
       {#if actual}
         {#key actual.id}
           <FormularioVivo formulario={actual} {tablas} {refresco} registro={deFormulario?.registro} inicio={deFormulario?.inicio ?? undefined} bind:this={vistaActual}
-            procedimientos={proyecto.procedimientos} permisos={permisosDe(proyecto, usuario, actual.id)} {usuario} {depurar} {codigo} alTitular={(t) => ventana.setTitle(t)} {buscarRegistro} {alAdministrar} alAbrir={abrir} alCerrar={cerrarActual}
+            procedimientos={proyecto.procedimientos} permisos={permisosDe(proyecto, usuario, actual.id)} usuario={quien} {depurar} {codigo} alTitular={(t) => ventana.setTitle(t)} {buscarRegistro} {alAdministrar} alAbrir={abrir} alCerrar={cerrarActual}
             alCambiarDatos={avisarCambio} alEditar={(c) => (cambiosActual = c)} />
         {/key}
       {/if}
@@ -269,7 +271,7 @@
     <Dialogo titulo={a.titulo} ancho="{a.formulario.ancho + 2}px" alCerrar={() => cerrarConCuidado(a)}>
       <div style:height="{a.formulario.alto + altoBarras(a.formulario)}px">
         <FormularioVivo dentro formulario={a.formulario} registro={a.registro} inicio={a.inicio} bind:this={a.vista}
-          procedimientos={proyecto.procedimientos} permisos={permisosDe(proyecto, usuario, a.formulario.id)} {usuario} {depurar} {codigo} alTitular={(t) => void (a.titulo = t)} {buscarRegistro} {alAdministrar} {tablas} {refresco} alAbrir={abrir}
+          procedimientos={proyecto.procedimientos} permisos={permisosDe(proyecto, usuario, a.formulario.id)} usuario={quien} {depurar} {codigo} alTitular={(t) => void (a.titulo = t)} {buscarRegistro} {alAdministrar} {tablas} {refresco} alAbrir={abrir}
           alCerrar={() => quitar(a.n)} alCambiarDatos={avisarCambio} alEditar={(c) => (a.cambios = c)} />
       </div>
     </Dialogo>

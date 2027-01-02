@@ -148,7 +148,7 @@ Reports.infFacturas.Where("cliente", "=", Me.cliente).Export "pdf"
 
 ```vb trozo
 lblUsuario.Caption = Application.UserName
-btnPrecios.Visible = (Application.Role = "admin")
+btnPrecios.Visible = (Application.Role = "Administración")
 Application.Notify "Mi Tienda", "La copia ha terminado"
 ```
 

@@ -17,6 +17,8 @@
       "../salida/motores": "motores",
       "../salida/terceros/ide.txt": "LICENCIAS-DE-TERCEROS.txt",
       "../salida/terceros/motor.txt": "terceros-motor.txt",
+      "../docs/VisualCarf-Manual-de-usuario.pdf": "VisualCarf-Manual-de-usuario.pdf",
+      "../docs/VisualCarf-Referencias-del-lenguaje.pdf": "VisualCarf-Referencias-del-lenguaje.pdf",
       "../LICENSE": "LICENSE"
     },
     "publisher": "Cesar Augusto Rojas Fuenmayor",

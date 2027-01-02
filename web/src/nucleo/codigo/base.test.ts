@@ -95,7 +95,7 @@ describe('código: base de datos', () => {
     expect(await da('F = DB.Clientes.Find(1).alta')).toEqual(new Fecha('2026-01-31'))
   })
   it('crea, cambia y borra registros', async () => {
-    expect(await da('Dim c As New Clientes\nc.nombre = "Eva"\nc.saldo = "7.5"\nc.alta = #2026-05-01#\nF = c.IsNew\nc.Save\nF = F & c.id & c.IsNew\nc.saldo = c.saldo * 2\nc.Save\nF = F & DB.Clientes.Find(c.id).saldo')).toBe('Sí4No15')
+    expect(await da('Dim c As New Clientes\nc.nombre = "Eva"\nc.saldo = "7.5"\nc.alta = "2026-05-01"\nF = c.IsNew\nc.Save\nF = F & c.id & c.IsNew\nc.saldo = c.saldo * 2\nc.Save\nF = F & DB.Clientes.Find(c.id).saldo')).toBe('Sí4No15')
     expect(await da('Dim c As Clientes\nSet c = DB.Clientes.Find(4)\nc.Delete\nF = DB.Clientes.Count')).toBe(3)
     expect(await da('F = DB.Clientes.Where("saldo IS NULL").Update("saldo", 1) & DB.Clientes.Where("saldo < ?", 5).Delete')).toBe('11')
     expect(cambios).toBe(5)

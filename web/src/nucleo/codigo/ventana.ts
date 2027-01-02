@@ -5,7 +5,7 @@ import { dialogo, notar, OTRO_BOTON } from '../avisos.svelte'
 import { globales, ponerGlobal } from '../globales.svelte'
 import type { Accion, Clase, Condicion, Condiciones, Entrada, Fila, Formulario, ModoInforme, Operador, Proyecto, Valor } from '../modelo'
 import { Decimal, leerNumero } from '../decimal'
-import { Fallo } from '../valores'
+import { Fallo, valorDeFecha } from '../valores'
 import { BaseCodigo, type Enchufe } from './base'
 import { Detenido, Maquina, type Anfitrion, type Instancia, type Lugar, type VistaCodigo } from './maquina'
 import { Objeto, type Ahora, type Miembros } from './objetos'
@@ -240,8 +240,7 @@ export class CodigoVentana {
     if (!o) {
       o = new OtroFormulario(f, (f, registro, datos) => {
         // Antes de abrirla: la ventana nueva lee los módulos al empezar.
-        this.compartir()
-        return this.a.abrir(f, registro, datos)
+        return this.compartir().then(() => this.a.abrir(f, registro, datos))
       })
       this.otros.set(f.id, o)
     }
@@ -262,7 +261,7 @@ export class CodigoVentana {
         const opciones = d[3] instanceof Lista ? d[3].datos.map(texto) : []
         const tipo = opciones.length ? 'lista' : ENTRADAS[d[3] === undefined || d[3] === null ? 'text' : texto(d[3]).toLowerCase()]
         if (!tipo) throw new Fallo(`«${texto(d[3])}» no es un tipo de dato. Usa ${Object.keys(ENTRADAS).join(', ')} o una lista de opciones.`)
-        const entrada = { tipo, opciones, inicial: d[2] === undefined || d[2] === null ? '' : d[2] instanceof Fecha ? d[2].iso : texto(d[2]), obligatorio: false }
+        const entrada = { tipo, opciones, inicial: d[2] === undefined || d[2] === null ? '' : d[2] instanceof Fecha ? d[2].iso : tipo === 'fecha' ? String(valorDeFecha(texto(d[2]))) : texto(d[2]), obligatorio: false }
         return (await dialogo({ titulo: d[1] ? texto(d[1]) : await titulo(), texto: texto(d[0]), aceptar: 'Aceptar', cancelar: 'Cancelar', entrada }))
       }
       case 'Ask': return (await dialogo({ titulo: d[3] ? texto(d[3]) : await titulo(), texto: texto(d[0]), clase: 'pregunta', aceptar: d[1] ? texto(d[1]) : 'Sí', cancelar: d[2] ? texto(d[2]) : 'No' })) !== null
@@ -328,18 +327,18 @@ export class CodigoVentana {
       this.hondo--
       if (!antes && lote && this.base.lote === lote) this.base.lote = undefined
       if (anterior) this.activa = anterior
-      this.compartir()
+      return this.compartir()
     }
     let r: Dato
     try {
       r = await f()
     } catch (e) {
-      terminar()
+      await terminar()
       // Quien la abrió, o el último en terminar: nada se queda a medias en la base.
       if (primero || !this.dentro) await this.base.cerrar().catch(() => {})
       throw e
     }
-    terminar()
+    await terminar()
     if (lote && !antes) this.base.comprobar()
     if (!this.dentro && (await this.base.cerrar())) throw new Fallo('Quedó una transacción sin terminar y se ha deshecho: falta DB.CommitTrans.')
     return r
@@ -353,14 +352,16 @@ export class CodigoVentana {
       poner(desempaquetar(s))
     }
   }
-  /** Lo que cambió en los módulos llega a las demás ventanas. */
-  compartir() {
+  /** Lo que cambió en los módulos llega a las demás ventanas. Antes de cerrar la suya hay que esperarlo: se perdería por el camino. */
+  async compartir() {
+    const enviados: Promise<unknown>[] = []
     for (const [c, v] of this.maquina.deModulos()) {
       const s = empaquetar(v)
       if (s === null || this.enviado[c] === s) continue
       this.enviado[c] = s
-      ponerGlobal(MARCA + c, s).catch(() => {})
+      enviados.push(ponerGlobal(MARCA + c, s).catch(() => {}))
     }
+    await Promise.all(enviados)
   }
   detener() { this.maquina.detener() }
 }

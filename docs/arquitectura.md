@@ -108,6 +108,12 @@ Todo está en `web/src/nucleo/codigo`. El código no se compila ni pasa por `eva
 - **Transacciones**: una dentro de otra cuenta como la misma. Si la de dentro se deshace, la de fuera no se puede guardar.
 - **Bloques a código** (`ide/aCodigo.ts`): el resultado debe hacer lo mismo. `aCodigo.test.ts` pasa todas las acciones y compara unas cincuenta fórmulas
   calculadas de las dos maneras. Una acción nueva no compila hasta que se añade ahí.
+- **Fechas**: son textos entre comillas, `"31/12/2026"` o `"2026-12-31"`; no hay literal propio. Se reconocen donde hace falta una fecha:
+  al guardar en un `Date`, comparar, sumar o pasar a una función. Las lee `leerFechaIso` (`nucleo/valores.ts`) y, en Rust, `sql::leer_fecha`. Las dos
+  deben admitir lo mismo.
+- **`Static`**: es una variable oculta de la unidad, `rutina.nombre`, y una marca `rutina.nombre?` si tiene valor inicial. El punto impide que
+  coincida con otra.
+- Antes de cerrar una ventana se espera a `compartir()`: si no, lo último que cambió en un módulo no llega a las demás.
 - **Depurador**: la máquina avisa antes de cada línea solo si se está depurando. La interfaz de la aplicación guarda las paradas, para no
   preguntar al motor en cada línea. Lo que se consulta lo traduce el IDE y la máquina lo calcula con una copia de las variables.
 - **Editor** (`EditorCodigo.svelte`): un `textarea` transparente sobre el texto con colores. Así el cursor, la selección y Deshacer son
@@ -145,6 +151,12 @@ Todo está en `web/src/nucleo/codigo`. El código no se compila ni pasa por `eva
   nombre que ya no existe.
 - **Importar.** El IDE lee el archivo y lo interpreta antes de guardar nada; lo que entra va en una transacción. `calamine`
   lee Excel; para escribirlo se usa lo mismo que en los informes.
+- **SQL común** (`datos/src/estandar.rs`): `Lector` lo analiza y `Escritor` lo escribe para cada motor. Lo usan `DB` y el editor, salvo que
+  se pida el propio de la base. Lo que no da lo mismo en los tres se rechaza. Las comillas dobles son un texto donde va un valor y un nombre donde
+  solo cabe un campo; si se puede entender de las dos formas, da un error.
+- **Letras**: las mayúsculas no cuentan y los acentos sí. En SQLite, con la ordenación `VCARF` y con `LIKE`, `UPPER` y `LOWER` propias (`sqlite.rs`); en
+  MariaDB, con `utf8mb4_nopad_bin`, porque la suya toma «jose» por «josé». A cambio, esas comparaciones no usan los índices de texto, como ya
+  pasaba en PostgreSQL. El orden es el español, menos en PostgreSQL, que usa el de la base.
 - **SQL.** El editor separa las órdenes y las clasifica en lectura, cambio y peligro; las dos últimas piden confirmación. Lo que
   no se reconoce cuenta como cambio. Una exportación para MariaDB empieza activando `ANSI_QUOTES`.
 - Nada de esto pesa en las aplicaciones: la lectura de archivos y estas órdenes solo están en el IDE.

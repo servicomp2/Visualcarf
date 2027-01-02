@@ -53,10 +53,10 @@ Guárdala en un sitio seguro y crea un segundo administrador para emergencias.
 Con `{usuario}`, `{nombre_usuario}` y `{rol}` la aplicación sabe quién está delante:
 
 - **Saludar**: en **Al abrirse**, una etiqueta con `Hola, {nombre_usuario}`.
-- **Ocultar**: **Si** «`{rol}` es distinto de `admin`», **Ocultar** `btnPrecios`.
+- **Ocultar**: **Si** «`{rol}` es distinto de `Administración`», **Ocultar** `btnPrecios`.
 - **Dejar rastro**: un campo `vendedor` en `facturas` y, al abrir una nueva, **Poner un valor en** ese control: `{usuario}`.
 
-Quien administra tiene el `{rol}` `admin`. En los demás, `{rol}` da una clave interna y no el nombre que les pusiste: para distinguirlos entre sí, usa los permisos.
+`{rol}` es el nombre que le pusiste al rol, como `Ventas`. El de quien administra es `Administración`. Si le cambias el nombre a un rol, cambia también las condiciones que lo usen.
 
 Dejar rastro vale mucho: un día querrás saber quién hizo cada factura.
 

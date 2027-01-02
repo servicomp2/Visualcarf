@@ -18,6 +18,8 @@ const INICIALES = {
   propiedades: true,
   /** Editor de órdenes SQL, para quien lo conozca. */
   sql: false,
+  /** El editor SQL usa el de VisualCarf, que da lo mismo en todas las bases, y no el propio de la que esté abierta. */
+  sqlComun: true,
   /** Escribir código, además de los bloques. */
   codigo: false,
 }

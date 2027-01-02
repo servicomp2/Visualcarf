@@ -86,21 +86,25 @@ El texto tiene que acabar en la misma línea. Para un salto de línea se une `vb
 
 ### Fechas
 
-Entre almohadillas, con el **{{día delante|fechas, cómo se escriben}}** o con el año delante. La hora es opcional:
+Entre **comillas dobles**, como un texto, con el **{{día delante|fechas, cómo se escriben}}** o con el año delante. La hora es opcional:
 
 ```vb da
-#31/12/2026# → 31/12/2026
-#2026-12-31# → 31/12/2026
-#1/2/2026# → 01/02/2026
-#31/12/2026 18:30# → 31/12/2026 18:30
+CDate("31/12/2026") → 31/12/2026
+CDate("2026-12-31") → 31/12/2026
+CDate("1/2/2026") → 01/02/2026
+CDate("31/12/2026 18:30") → 31/12/2026 18:30
 ```
 
-`#1/2/2026#` es el **uno de febrero**. El año lleva siempre cuatro cifras. Entre el día, el mes y el año valen también el punto y el guion: `#31.12.2026#`. Una fecha que no existe se señala al escribirla:
+Un texto así se toma por una fecha donde hace falta una: al guardarlo en una variable `Date`, al compararlo con una fecha, al sumarle días o al dárselo a una función de fechas. No hay que convertir nada.
+
+`"1/2/2026"` es el **uno de febrero**. El año lleva siempre cuatro cifras. Entre el día, el mes y el año valen también el punto y el guion: `"31.12.2026"`. Una fecha que no existe se señala al escribirla:
 
 ```vb mal
 Dim d As Date
-d = #31/02/2026#
+d = "31/02/2026"
 ```
+
+Las almohadillas de Visual Basic 6, `#31/12/2026#`, no se usan: el editor las señala y dice cómo se escribe.
 
 ### Verdadero, falso y vacío
 
