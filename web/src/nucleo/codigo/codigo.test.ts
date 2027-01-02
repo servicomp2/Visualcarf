@@ -186,6 +186,7 @@ describe('código: errores al escribir', () => {
   it('señala la línea y sugiere', () => {
     expect(dentro('txtNombr.Text = 1')).toEqual(['2: «txtNombr» no existe. ¿Querías decir «txtNombre»?'])
     expect(dentro('txtNombre.Txt = 1')).toEqual(['2: «txtNombre» no tiene «Txt». ¿Querías decir «Text»?'])
+    expect(dentro('MsgB "Hola"')[0]).toContain('¿Querías decir «MsgBox»?')
     expect(dentro('total = 1')).toEqual(['2: «total» no existe. Si es una variable, decláralo antes: Dim total.'])
     expect(dentro('txtNombre = "a"')).toEqual(['2: «txtNombre» es un objeto. Indica qué parte quieres: txtNombre.Text.'])
     expect(dentro('Dim x\nx = Left("a")')).toEqual(['3: Faltan datos: es Left(texto, cuántas).'])

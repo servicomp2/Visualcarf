@@ -929,6 +929,9 @@ function parecido(n: string, todos: string[]): string | null {
   let mejor: string | null = null
   let menos = Math.min(3, Math.ceil(n.length / 3) + 1)
   const a = bajo(n)
+  // Un nombre a medio escribir: el más corto de los que empiezan así.
+  const empiezan = a.length > 2 ? todos.filter((t) => t && bajo(t).startsWith(a)) : []
+  if (empiezan.length) return empiezan.reduce((x, y) => (y.length < x.length ? y : x))
   for (const t of new Set(todos)) {
     if (!t) continue
     const b = bajo(t)
