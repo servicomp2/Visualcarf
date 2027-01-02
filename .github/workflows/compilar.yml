@@ -111,7 +111,7 @@ jobs:
           ETIQUETA: ${{ github.ref_name }}
         run: |
           version=${ETIQUETA#v}
-          awk -v v="$version" '/^## /{si = ($2 == v); next} si' CAMBIOS.md | sed '/^$/d' > notas.md
+          python3 herramientas/notas.py "$version" > notas.md
           test -s notas.md
           test -f "paquetes/VisualCarf_${version}_amd64.deb" -a -f "paquetes/VisualCarf_${version}_x64-setup.exe"
           gh release create "$ETIQUETA" --prerelease --latest=false --verify-tag --title "VisualCarf $version" --notes-file notas.md paquetes/*

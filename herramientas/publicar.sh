@@ -52,13 +52,13 @@ if [ "${1:-}" = --terminar ]; then
   mkdir -p "$listo/.github/workflows"
   cp .github/workflows/publicar.yml "$listo/.github/workflows/"
   python3 - "$actual" "$trabajo" "$deb" "$exe" "$pagina" <<'P'
-import datetime, json, re, sys
+import datetime, json, subprocess, sys
 from pathlib import Path
 version, trabajo, deb, exe, pagina = sys.argv[1], Path(sys.argv[2]), *sys.argv[3:]
-seccion = re.search(rf"^## {re.escape(version)} .*?\n(.*?)(?=^## |\Z)", Path("CAMBIOS.md").read_text(), re.M | re.S)
+notas = subprocess.run(["python3", "herramientas/notas.py", version], check=True, capture_output=True, text=True).stdout
 ficha = lambda f: {"signature": (trabajo / (f + ".sig")).read_text().strip(), "url": f"{pagina}/download/v{version}/{f}"}
 (trabajo / "rama/latest.json").write_text(json.dumps({
-    "version": version, "notes": seccion[1].strip(),
+    "version": version, "notes": notas.strip(),
     "pub_date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "platforms": {"linux-x86_64-deb": ficha(deb), "windows-x86_64-nsis": ficha(exe)}}, indent=2, ensure_ascii=False))
 P
