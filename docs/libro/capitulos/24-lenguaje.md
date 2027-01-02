@@ -132,10 +132,10 @@ meses(11) = 300
 Dim nombres As New Collection
 nombres.Add "Ana"
 nombres.Add "Luis"
-MsgBox nombres.Count & " nombres. El primero es " & nombres(0)
+MsgBox nombres.Count & " nombres. El primero es " & nombres(1)
 ```
 
-Las {{listas|listas, en el código}} y las {{colecciones|Collection}} **empiezan en 0**. `Dim meses(11)` tiene doce sitios, del 0 al 11. Usa una lista cuando sepas cuántos hay y una colección cuando no.
+Las {{listas|listas, en el código}} **empiezan en 0** y las {{colecciones|Collection}}, **en 1**. `Dim meses(11)` tiene doce sitios, del 0 al 11. Usa una lista cuando sepas cuántos hay y una colección cuando no.
 
 ## Funciones propias
 
@@ -153,7 +153,7 @@ End Sub
 
 `Optional` da un valor para cuando no se indica. También se puede devolver como en VB6, poniendo el resultado en el nombre de la función: `ConIva = …`.
 
-Lo que recibe una función es una copia: si lo cambia dentro, fuera no se nota. Por eso no existe `ByRef`.
+Un número, un texto o una fecha llegan a la función como una copia: si los cambia dentro, fuera no se nota. Por eso no existe `ByRef`. Las listas, las colecciones y los objetos no se copian: lo que la función cambie en ellos sí se ve fuera.
 
 ::: consejo
 Una función debería caber en la pantalla y hacer una sola cosa. Si para contar lo que hace necesitas decir «y además», son dos.
@@ -197,7 +197,7 @@ End Try
 ::: resumen
 - Declara siempre con `Dim` y elige el tipo.
 - `If` y `Select Case` deciden; `For`, `For Each` y `Do` repiten.
-- Las listas y las colecciones empiezan en 0.
+- Las listas empiezan en 0 y las colecciones, en 1.
 - Una función devuelve un resultado con `Return`.
 - `Try… Catch… End Try` atiende los errores.
 :::

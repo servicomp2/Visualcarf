@@ -1,6 +1,6 @@
 # El lenguaje
 
-Todo lo que se puede escribir en el código. El {cap:lenguaje} lo explica paso a paso.
+Todo lo que se puede escribir en el código. El {cap:lenguaje} lo explica paso a paso. Las reglas completas, con cada función y su resultado, están en un libro aparte: *Referencias del lenguaje VisualCarf*.
 
 ## Funciones
 
@@ -52,7 +52,6 @@ Cada control tiene las que le corresponden. El editor enseña solo las suyas al 
 
 | En VB6 | Aquí |
 |---|---|
-| Las colecciones empiezan en 1 | Empiezan en 0, como las listas |
 | `ByRef` cambia la variable de fuera | No existe: la función devuelve el resultado |
 | Se puede usar una variable sin declarar | `Dim` es obligatorio |
 | `Declare` llama a Windows | No existe: el programa funciona también en Linux |

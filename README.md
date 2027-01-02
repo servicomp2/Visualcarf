@@ -20,6 +20,7 @@ Descarga el paquete de tu sistema desde la [última versión](https://github.com
 
 ## Documentación
 - [Manual de usuario (PDF)](docs/VisualCarf-Manual-de-usuario.pdf): 30 capítulos con prácticas, ejercicios y referencia completa
+- [Referencias del lenguaje VisualCarf (PDF)](docs/VisualCarf-Referencias-del-lenguaje.pdf): todo lo que se puede escribir en el código, con ejemplos y su resultado
 - [Manual breve](docs/manual.md)
 - [Arquitectura y decisiones](docs/arquitectura.md)
 - [Cambios de cada versión](CAMBIOS.md)

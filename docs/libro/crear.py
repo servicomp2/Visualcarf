@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Crea el manual en PDF a partir de docs/libro/capitulos.
+"""Crea los manuales en PDF: el de usuario, de docs/libro/capitulos, y las referencias del lenguaje, de docs/libro/lenguaje/capitulos.
 
-Uso: crear.py [--borrador]. Con --borrador no comprueba los ejemplos.
+Uso: crear.py [lenguaje] [--borrador]. Con --borrador no comprueba los ejemplos.
 Necesita Google Chrome o Chromium, poppler (pdfinfo) y python3-markdown.
 
 En los capítulos, además de Markdown:
@@ -27,8 +27,12 @@ from PIL import Image
 
 AQUI = Path(__file__).resolve().parent
 RAIZ = AQUI.parent.parent
-TMP = RAIZ / "target/libro"
-SALIDA = RAIZ / "docs/VisualCarf-Manual-de-usuario.pdf"
+LENGUAJE = "lenguaje" in sys.argv
+CARPETA = AQUI / "lenguaje" if LENGUAJE else AQUI
+TMP = RAIZ / "target/libro" / ("lenguaje" if LENGUAJE else "")
+SALIDA = RAIZ / "docs" / ("VisualCarf-Referencias-del-lenguaje.pdf" if LENGUAJE else "VisualCarf-Manual-de-usuario.pdf")
+LIBRO = {"titulo": "Referencias del lenguaje VisualCarf", "portada": "Referencias<br>del lenguaje<br>VisualCarf", "sub": "Todas las órdenes, los tipos, las funciones y los objetos del código",
+         "clase": "tres"} if LENGUAJE else {"titulo": "Manual de usuario de VisualCarf", "portada": "Manual<br>de usuario", "sub": "Crea aplicaciones de escritorio con base de datos, paso a paso", "clase": ""}
 TITULOS = {"consejo": "Consejo", "atencion": "Atención", "saber": "Para saber más", "ejemplo": "Ejemplo", "practica": "Práctica guiada",
            "resumen": "Resumen", "preguntas": "Comprueba lo que sabes", "ejercicios": "Ejercicios"}
 RESERVADAS = set("""and as boolean byval byte call case catch class collection const continue currency date decimal dim do double each else elseif end
@@ -50,9 +54,12 @@ def colorear(texto, idioma):
     if idioma == "formula":
         regla = r'(?P<dato>\{[^}]*\})|(?P<texto>"[^"]*")|(?P<nota>→.*)|(?P<clave>\b[A-ZÁÉÍÓÚ]{2,}(?=\())'
     elif idioma == "sql":
-        regla = r"(?P<texto>'[^']*')|(?P<nota>--.*)|(?P<clave>\b(?:SELECT|FROM|WHERE|GROUP|ORDER|BY|DESC|ASC|AS|JOIN|LEFT|ON|COUNT|SUM|AVG|MIN|MAX|UPDATE|SET|DELETE|INSERT|INTO|VALUES|AND|OR|NOT|LIKE|HAVING|LIMIT|IN|IS|NULL)\b)"
+        regla = r"(?P<texto>'[^']*')|(?P<nota>--.*)|(?P<clave>\b(?:SELECT|FROM|WHERE|GROUP|ORDER|BY|DESC|ASC|AS|INNER|OUTER|JOIN|LEFT|ON|UNION|ALL|DISTINCT|OFFSET|BETWEEN|EXISTS|CASE|WHEN|THEN|ELSE|END|TRUE|FALSE|COUNT|SUM|AVG|MIN|MAX|UPDATE|SET|DELETE|INSERT|INTO|VALUES|AND|OR|NOT|LIKE|HAVING|LIMIT|IN|IS|NULL)\b)"
     elif idioma == "vb":
         regla = r"""(?P<texto>"(?:[^"]|"")*")|(?P<nota>'.*)|(?P<clave>\b[A-Za-z]+\b)"""
+    elif idioma == "forma":
+        # Cómo se escribe una orden: lo fijo lleva mayúscula inicial; los signos de la notación, en gris.
+        regla = r"(?P<clave>\b[A-Z][A-Za-z]*\b)|(?P<signo>\[|\]|\{|\}|…|(?<= )/(?= ))"
     else:
         return html.escape(texto)
     r, fin = [], 0
@@ -132,6 +139,20 @@ def referencia(que):
         return "".join(f'<h3>{g["grupo"]}</h3>' + dos(g["lista"], "Acción" if que == "acciones" else "Función", "Qué hace", negrita if que == "acciones" else c) for g in ref[que])
     if que == "sistema":
         return dos(ref["sistema"], "Dato", "Qué es")
+    if que == "controles-codigo":
+        comun = set.intersection(*(set(k["codigo"]) for k in ref["controles"] if "SetFocus" in k["codigo"]))
+        filas = []
+        for k in ref["controles"]:
+            propios = [n for n in k["codigo"] if n not in comun or "SetFocus" not in k["codigo"]]
+            eventos = [e["codigo"] for e in k["eventos"] if e["codigo"]]
+            filas.append([negrita(k["nombre"]) + f' <span class="valores">{k["prefijo"]}</span>', " ".join(map(c, propios)) or "Solo los comunes", " ".join(map(c, eventos)) or "—"])
+        return tabla(filas, ["Control", "Partes propias", "Eventos"], "ref tres controles")
+    if que == "acceso":
+        return tabla([[c(k), ref["acceso"][k], corto(v)] for k, v in ref["miembros"].items()], ["Se escribe", "Clase", "Qué es o qué hace"], "ref tres")
+    if que == "reservadas":
+        return f'<p class="palabras">{" ".join(map(c, ref["reservadas"]))}</p>'
+    if que.startswith("mensajes-"):
+        return f'<ul class="mensajes">{"".join(f"<li>{html.escape(m, quote=False)}</li>" for m in ref["mensajes"][que[9:]])}</ul>'
     if que == "miembros":
         return dos([{"nombre": k, "ayuda": v} for k, v in ref["miembros"].items()], "Se escribe", "Qué es o qué hace")
     if que.startswith("informe-"):
@@ -152,7 +173,7 @@ def en_linea(t):
     """Referencias, teclas y términos del índice."""
     def termino(m):
         texto, _, entrada = m.group(1).partition("|")
-        entrada = (entrada or texto).strip()
+        entrada = html.unescape((entrada or texto).strip())
         contador["termino"] += 1
         ancla = f'ix-{contador["termino"]}'
         terminos.setdefault(entrada, []).append(ancla)
@@ -180,6 +201,9 @@ def en_linea(t):
 def a_html(md, cap):
     """Markdown con las marcas propias del libro."""
     guardado = []
+    if LENGUAJE:
+        # Cada función u orden que tiene su propio título entra sola en el índice.
+        md = re.sub(r"^### `(([\w.]+)[^`\n]*)`$", r"### {{`\1`|\2}}", md, flags=re.M)
 
     def guardar(h):
         guardado.append(h)
@@ -197,7 +221,9 @@ def a_html(md, cap):
     fijos = []
 
     def fijo(m):
-        fijos.append(f"<code>{html.escape(m.group(1), quote=False)}</code>")
+        # Dentro del código también se marcan entradas del índice: `{{Left}}(texto)`.
+        partes = re.split(r"(\{\{[^{}]+\}\})", m.group(1))
+        fijos.append("<code>" + "".join(en_linea(html.escape(x, quote=False)) if x.startswith("{{") else html.escape(x, quote=False) for x in partes) + "</code>")
         return f"CODIGO{len(fijos) - 1}FIN"
     md = re.sub(r"`([^`\n]+)`", fijo, md)
 
@@ -232,8 +258,8 @@ CAPITULOS, PARTES = [], []
 
 def leer():
     """El orden de los capítulos es el de sus archivos: 04-primera-aplicacion.md, a1-controles.md…"""
-    partes = json.loads((AQUI / "partes.json").read_text())
-    for ruta in sorted((AQUI / "capitulos").glob("*.md"), key=lambda r: (r.name[0] == "a", int(re.match(r"a?(\d+)", r.name)[1]))):
+    partes = json.loads((CARPETA / "partes.json").read_text())
+    for ruta in sorted((CARPETA / "capitulos").glob("*.md"), key=lambda r: (r.name[0] == "a", int(re.match(r"a?(\d+)", r.name)[1]))):
         texto = ruta.read_text()
         prefijo, _, ident = ruta.stem.partition("-")
         num = str(int(prefijo)) if prefijo.isdigit() else chr(64 + int(prefijo[1:]))
@@ -252,7 +278,7 @@ def leer():
             assert f not in figuras, f"La figura {f} sale dos veces"
             figuras[f] = f'{k["num"]}.{n}'
     faltan = {r.stem for r in (AQUI / "figuras").glob("*.png")} - set(figuras)
-    if faltan:
+    if faltan and not LENGUAJE:
         avisos.append(f"Figuras sin usar: {', '.join(sorted(faltan))}")
 
 
@@ -275,35 +301,36 @@ def cuerpo_capitulo(k):
     return re.sub(r"<h2>(.*?)</h2>", seccion, h)
 
 
-def indice_alfabetico(paginas):
+def indice_alfabetico(paginas, repetidas=False):
     grupos = {}
     for entrada, anclas in terminos.items():
         principal, _, sub = entrada.partition(", ")
         vistas, enlaces = set(), []
         for a in anclas:
             p = paginas.get(a, 0)
-            if p not in vistas:
+            if p not in vistas or repetidas:
                 vistas.add(p)
                 enlaces.append((p, f'<a href="#{a}">{p or "000"}</a>'))
-        grupos.setdefault(sin_acentos(entrada).lstrip("«¿.")[0].upper(), []).append((sin_acentos(entrada), entrada, ", ".join(e for _, e in sorted(enlaces))))
+        letra = sin_acentos(entrada).lstrip("«¿.")[0].upper()
+        grupos.setdefault(letra if letra.isalpha() else "Signos", []).append((sin_acentos(entrada), entrada, ", ".join(e for _, e in sorted(enlaces))))
     r = []
-    for letra in sorted(grupos):
+    for letra in sorted(grupos, key=lambda l: (len(l) == 1, l)):
         r.append(f'<div class="letra">{letra}</div>')
         r += [f"<p>{corto(e)} {n}</p>" for _, e, n in sorted(grupos[letra])]
     return f'<div class="alfabetico">{"".join(r)}</div>'
 
 
-def documento(cuerpos, paginas):
+def documento(cuerpos, paginas, medir=False):
     pag = lambda a: str(paginas.get(a, "000"))
     version = re.search(r'^version = "([^"]+)"', (RAIZ / "Cargo.toml").read_text(), re.M).group(1)
     logo = (RAIZ / "marca/logotipo.svg").as_uri()
     oscuro = (RAIZ / "marca/logotipo-oscuro.svg").as_uri()
     reglas, r = [], []
-    r.append(f'''<section class="portada"><img class="logo" src="{oscuro}" alt="VisualCarf"><div class="pieza"></div>
-<h1>Manual<br>de usuario</h1><p class="sub">Crea aplicaciones de escritorio con base de datos, paso a paso</p>
+    r.append(f'''<section class="portada {LIBRO["clase"]}"><img class="logo" src="{oscuro}" alt="VisualCarf"><div class="pieza"></div>
+<h1>{LIBRO["portada"]}</h1><p class="sub">{LIBRO["sub"]}</p>
 <p class="autor">Cesar Augusto Rojas Fuenmayor</p><p class="edicion">Versión {version}</p></section>''')
     r.append(f'''<section class="creditos"><div><img src="{logo}" alt="VisualCarf">
-<p><b>Manual de usuario de VisualCarf</b><br>Corresponde a la versión {version} del programa.</p>
+<p><b>{LIBRO["titulo"]}</b><br>Corresponde a la versión {version} del programa.</p>
 <p>© 2027 Cesar Augusto Rojas Fuenmayor.</p>
 <p>VisualCarf es de uso gratuito, también en empresas, con la licencia PolyForm Shield 1.0.0: no se puede vender ni usar para hacerle competencia sin permiso del autor. Las aplicaciones que creas con él son tuyas y puedes venderlas.</p>
 <p>Las personas, los teléfonos, los correos y las ventas de los ejemplos son inventados.</p>
@@ -324,18 +351,18 @@ def documento(cuerpos, paginas):
             numerado = k["num"].isdigit()
             nombre = f'cap{k["num"]}'
             corrido = f'{"Capítulo" if numerado else "Apéndice"} {k["num"]}'
-            reglas.append(f'''@page {nombre}:left {{ @top-left {{ content: "{corrido}"; }} @bottom-left {{ content: counter(page); }} @bottom-right {{ content: "Manual de usuario de VisualCarf"; font-weight: 400; color: #486166; }} }}
+            reglas.append(f'''@page {nombre}:left {{ @top-left {{ content: "{corrido}"; }} @bottom-left {{ content: counter(page); }} @bottom-right {{ content: "{LIBRO["titulo"]}"; font-weight: 400; color: #486166; }} }}
 @page {nombre}:right {{ @top-right {{ content: "{k["titulo"]}"; }} @bottom-right {{ content: counter(page); }} }}''')
             if numerado:
                 sec = "".join(f'<li><a href="#{a}"><span>{t}</span><i>{pag(a)}</i></a></li>' for a, t in k["secciones"])
                 r.append(f'''<section class="abre" id="{k["id"]}"><div class="banda"><div class="num">{k["num"]}</div><div class="pieza"></div><h1>{k["titulo"]}</h1></div>
-<div class="bajo"><p class="entrada">{markdown.markdown(en_linea(k["entrada"]))[3:-4]}</p><div class="dos"><div><h4>Al terminar sabrás</h4>{k["objetivos"]}</div><div><h4>En este capítulo</h4><ul class="secciones">{sec}</ul></div></div></div></section>''')
+<div class="bajo"><p class="entrada">{markdown.markdown(en_linea(k["entrada"]))[3:-4]}</p><div class="{"dos" if k["objetivos"] else "una"}">{f'<div><h4>Al terminar sabrás</h4>{k["objetivos"]}</div>' if k["objetivos"] else ""}<div><h4>En este capítulo</h4><ul class="secciones">{sec}</ul></div></div></div></section>''')
                 r.append(f'<section class="cuerpo" style="page:{nombre}">{cuerpos[k["id"]]}</section>')
             else:
                 r.append(f'<section class="cuerpo apendice" style="page:{nombre}"><div class="titulo-apendice" id="{k["id"]}"><span>Apéndice {k["num"]}</span><h1>{k["titulo"]}</h1><p>{markdown.markdown(en_linea(k["entrada"]))[3:-4]}</p></div>{cuerpos[k["id"]]}</section>')
-    h = "".join(r).replace("%%INDICE%%", indice_alfabetico(paginas))
+    h = "".join(r).replace("%%INDICE%%", indice_alfabetico(paginas, medir))
     estilo = (AQUI / "estilo.css").read_text()
-    return f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Manual de usuario de VisualCarf {version}</title><meta name="author" content="Cesar Augusto Rojas Fuenmayor"><style>{estilo}{"".join(reglas)}</style></head><body>{h}</body></html>'
+    return f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>{LIBRO["titulo"]} {version}</title><meta name="author" content="Cesar Augusto Rojas Fuenmayor"><style>{estilo}{"".join(reglas)}</style></head><body>{h}</body></html>'
 
 
 def imprimir(h, destino):
@@ -349,6 +376,18 @@ def imprimir(h, destino):
     return {m.group(2): int(m.group(1)) for m in re.finditer(r'^\s*(\d+) \[.*?\] "([^"]+)"', salida, re.M)}
 
 
+def completo(cuerpos):
+    """Que no falte nada: todo lo que el lenguaje admite tiene que estar explicado fuera de las listas que salen solas."""
+    texto = " ".join(k["texto"] for k in CAPITULOS if k["num"].isdigit())
+    escrito = {p.lower() for t in re.findall(r"`([^`\n]+)`|^```\w*[^\n]*\n(.*?)^```$", texto, re.S | re.M) for p in re.findall(r"[A-Za-z_]\w*", " ".join(t))}
+    faltan = sorted({n for n in ref["todo"] if n.lower() not in escrito})
+    titulos = {t.lower() for t in re.findall(r"^### `([\w.]+)", texto, re.M)}
+    faltan += sorted(f"{n} (sin título propio)" for n in ref["conTitulo"] if n.lower() not in titulos)
+    if faltan:
+        raise SystemExit(f"Sin explicar: {', '.join(faltan)}")
+    print(f'{len(ref["todo"])} palabras, funciones y partes del lenguaje: todas están explicadas')
+
+
 def main():
     TMP.mkdir(parents=True, exist_ok=True)
     datos = TMP / "referencia.json"
@@ -359,15 +398,20 @@ def main():
     (TMP / "ejemplos.json").write_text(json.dumps(ejemplos, ensure_ascii=False, indent=1))
     if "--borrador" not in sys.argv:
         subprocess.run(["node", str(AQUI / "comprobar.mjs"), str(TMP / "ejemplos.json")], check=True)
-    # Los números de página pueden mover alguna línea: se repite hasta que coincidan.
-    paginas = imprimir(documento(cuerpos, {}), TMP / "pasada.pdf")
+    if LENGUAJE:
+        completo(cuerpos)
+    # Los números de página pueden mover alguna línea: se repite hasta que coincidan. El PDF solo da la página de lo que tiene
+    # un enlace, y el índice no repite páginas: para medir, las lleva todas. Va al final, así que no mueve nada.
+    paginas = imprimir(documento(cuerpos, {}, True), TMP / "pasada.pdf")
     for _ in range(5):
-        final = imprimir(documento(cuerpos, paginas), TMP / "pasada.pdf")
+        final = imprimir(documento(cuerpos, paginas, True), TMP / "pasada.pdf")
         if final == paginas:
             break
         paginas = final
     else:
         raise SystemExit("Los números de página no se estabilizan")
+    ultima = imprimir(documento(cuerpos, paginas), TMP / "pasada.pdf")
+    assert all(paginas.get(a) == n for a, n in ultima.items()), "El índice ha movido alguna página"
     pedidas = {a for l in terminos.values() for a in l} | {k["id"] for k in CAPITULOS}
     assert not pedidas - set(final), f"Sin página: {sorted(pedidas - set(final))[:5]}"
     destino = TMP / "borrador.pdf" if "--borrador" in sys.argv else SALIDA

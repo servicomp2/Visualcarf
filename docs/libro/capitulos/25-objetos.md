@@ -147,8 +147,8 @@ Reports.infFacturas.Where("cliente", "=", Me.cliente).Export "pdf"
 {{`Application`|Application}} sabe cómo se llama el programa, quién lo usa y cómo cerrarlo:
 
 ```vb trozo
-lblUsuario.Caption = Application.UserName & " (" & Application.Role & ")"
-btnPrecios.Visible = Application.Role = "Administrador"
+lblUsuario.Caption = Application.UserName
+btnPrecios.Visible = (Application.Role = "admin")
 Application.Notify "Mi Tienda", "La copia ha terminado"
 ```
 

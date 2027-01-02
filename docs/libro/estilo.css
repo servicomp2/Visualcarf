@@ -141,3 +141,18 @@ table:not(.ref) { break-inside: avoid; }
 table.ref td { padding-top: .75mm; padding-bottom: .75mm; }
 p:has(+ .codigo), p:has(+ figure), p:has(+ table) { break-after: avoid; }
 .cuerpo dt { margin-top: 1.5mm; }
+
+/* Referencias del lenguaje */
+.portada.tres h1 { top: 104mm; } .portada.tres .sub { top: 163mm; }
+.portada.tres .pieza { top: 30mm; }
+.abre .una { max-width: 118mm; }
+.cuerpo h3 code { font-size: 1em; font-weight: 600; color: var(--acento); }
+table.ref.controles td:nth-child(2) { width: 42%; } table.ref.controles code { display: inline-block; margin-right: 1.2mm; }
+.palabras code { display: inline-block; width: 24%; }
+.mensajes { columns: 2; column-gap: 7mm; font-size: 8.2pt; line-height: 1.4; padding-left: 4mm; } .mensajes li { break-inside: avoid; margin-bottom: 1mm; }
+
+.codigo.forma { background: #fff; border-color: var(--acento); border-left-width: 1mm; }
+.codigo.forma .clave { color: var(--acento); font-weight: 600; }
+.codigo.forma .signo { color: #8a9ca0; }
+td:first-child code { overflow-wrap: normal; word-break: normal; }
+.apendice table { break-inside: auto; }

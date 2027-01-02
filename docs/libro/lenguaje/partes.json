@@ -1,0 +1,8 @@
+[
+ {"id":"parte-1","rotulo":"Parte 1","titulo":"Los fundamentos","entrada":"Cómo se escribe, qué datos hay, dónde se guardan y cómo se calcula con ellos.","capitulos":["1","2","3","4","5"]},
+ {"id":"parte-2","rotulo":"Parte 2","titulo":"Las órdenes","entrada":"Todo lo que se puede mandar: asignar, decidir, repetir, llamar y atender errores.","capitulos":["6","7","8","9","10"]},
+ {"id":"parte-3","rotulo":"Parte 3","titulo":"Dónde vive el código","entrada":"Formularios, módulos y clases: qué se ve desde cada sitio y cuándo se ejecuta.","capitulos":["11","12"]},
+ {"id":"parte-4","rotulo":"Parte 4","titulo":"Las funciones","entrada":"Todas las que ya existen, con ejemplos y su resultado.","capitulos":["13","14","15","16","17"]},
+ {"id":"parte-5","rotulo":"Parte 5","titulo":"Los objetos","entrada":"Controles, formularios, base de datos, informes y la propia aplicación.","capitulos":["18","19","20","21","22"]},
+ {"id":"apendices","rotulo":"Consulta","titulo":"Apéndices","entrada":"La gramática entera, los mensajes de error, los límites y las diferencias con Visual Basic 6.","capitulos":["A","B","C","D","E","F"]}
+]

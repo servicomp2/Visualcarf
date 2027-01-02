@@ -25,7 +25,7 @@ Un **{{rol|roles}}** es un puesto, no una persona: vendedor, almacén, consulta.
 | **Cambiar** | Modificar los que hay |
 | **Eliminar** | Borrarlos |
 
-El rol **{{Administrador|administrador, rol}}** siempre existe y puede con todo.
+El rol **{{Administración|administrador, rol}}** siempre existe y puede con todo.
 
 ::: practica Un rol para el mostrador
 1. Pulsa **Rol nuevo** y llámalo `Vendedor`.
@@ -53,10 +53,12 @@ Guárdala en un sitio seguro y crea un segundo administrador para emergencias.
 Con `{usuario}`, `{nombre_usuario}` y `{rol}` la aplicación sabe quién está delante:
 
 - **Saludar**: en **Al abrirse**, una etiqueta con `Hola, {nombre_usuario}`.
-- **Ocultar**: **Si** «`{rol}` es distinto de `Administrador`», **Ocultar** `btnPrecios`.
+- **Ocultar**: **Si** «`{rol}` es distinto de `admin`», **Ocultar** `btnPrecios`.
 - **Dejar rastro**: un campo `vendedor` en `facturas` y, al abrir una nueva, **Poner un valor en** ese control: `{usuario}`.
 
-Lo último vale mucho: un día querrás saber quién hizo cada factura.
+Quien administra tiene el `{rol}` `admin`. En los demás, `{rol}` da una clave interna y no el nombre que les pusiste: para distinguirlos entre sí, usa los permisos.
+
+Dejar rastro vale mucho: un día querrás saber quién hizo cada factura.
 
 ## Copias desde la aplicación
 

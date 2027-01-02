@@ -2,11 +2,14 @@
 // Uso: node docs/libro/comprobar.mjs ejemplos.json
 // ```vb              rutinas de un formulario      ```vb trozo          líneas sueltas
 // ```vb modulo Uno   un módulo                     ```vb clase Uno      una clase
-// ```vb mal          tiene que dar error           ```formula           una por línea; tras → va el resultado
+// ```vb mal          tiene que dar error           ```vb da             «expresión → resultado», una por línea: se calcula
+// ```vb corre        se ejecuta: lo que enseña cada MsgBox es lo que dice su «' → …». Con rutinas propias, empieza por Main
+// ```formula           una por línea; tras → va el resultado
 // ```sql             se ejecuta con SQLite sobre una copia de «Mi Tienda»; ```sql cambia, si no es un SELECT
-import { copyFileSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 
@@ -15,10 +18,14 @@ const web = `${raiz}/web`
 const guia = `${raiz}/target/libro/proyecto/mi-tienda`
 const { createServer } = await import(pathToFileURL(createRequire(`${web}/package.json`).resolve('vite')).href.replace(/index\.cjs$/, 'dist/node/index.js'))
 const s = await createServer({ root: web, configFile: `${web}/vite.config.ts`, mode: 'test', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }, logLevel: 'error', appType: 'custom' })
+const temporal = dirname(resolve(process.argv[2]))
 const fallos = []
+const ordenes = []
 let hechos = 0
 try {
   const { traducirProyecto } = await s.ssrLoadModule('/src/nucleo/codigo/proyecto.ts')
+  const { Maquina } = await s.ssrLoadModule('/src/nucleo/codigo/maquina.ts')
+  const { texto: escribir } = await s.ssrLoadModule('/src/nucleo/codigo/valores.ts')
   const { CATALOGO } = await s.ssrLoadModule('/src/nucleo/modelo.ts')
   const { errorDeFormula, evaluar } = await s.ssrLoadModule('/src/nucleo/formula.ts')
   const base = JSON.parse(readFileSync(`${guia}/mi-tienda.vcarf`, 'utf8'))
@@ -43,8 +50,25 @@ try {
           if (t !== esperado) falla(`${f} da ${t} y el libro dice ${esperado}`)
         }
       }
+    } else if (e.info === 'da' || e.info === 'corre') {
+      const filas = e.texto.split('\n').filter((l) => l.trim())
+      const entero = e.info === 'corre' && /^(Public |Private )?(Sub|Function|Property)\b/m.test(e.texto)
+      const esperado = e.info === 'da' ? filas.map((l) => l.split(' → ').slice(1).join(' → ').trim()) : filas.filter((l) => l.includes("' → ")).map((l) => l.split("' → ")[1].trim())
+      const codigo = e.info === 'da' ? `Sub Main()\n${filas.map((l) => `MsgBox ${l.split(' → ')[0].trim()}`).join('\n')}\nEnd Sub` : entero ? e.texto : `Sub Main()\n${e.texto}\nEnd Sub`
+      const p = { ...structuredClone(base), modulos: [...modulos.values(), { id: 'x', nombre: 'Ejemplo', clase: 'modulo', codigo }] }
+      const { programa, errores } = traducirProyecto(p, p.esquema)
+      for (const x of errores) falla(`${x.unidad}, línea ${x.linea}: ${x.mensaje}`)
+      if (errores.length) continue
+      const dichos = []
+      try {
+        await new Maquina(JSON.parse(JSON.stringify(programa)), { funcion: (_, d) => (dichos.push(escribir(d[0]).replace(/\r?\n/g, '⏎').trim()), 1) }).llamarEn('Ejemplo', 'Main')
+      } catch (x) { dichos.push(`Error: ${x.message}`) }
+      if (!esperado.length) falla('no dice qué tiene que salir')
+      if (dichos.join('|') !== esperado.join('|')) falla(`da ${dichos.join(' | ')} y el libro dice ${esperado.join(' | ')}`)
     } else if (e.idioma === 'sql') {
-      const copia = `${raiz}/target/libro/comprobar.db`
+      ordenes.push({ sql: e.texto.trim(), datos: (e.texto.match(/\?/g) ?? []).length, hacer: !e.texto.includes('?'), falla, mal: e.info === 'mal' })
+      if (e.info === 'mal' || /\bYEAR\(|\bCONCAT\(|\bTRUE\b/.test(e.texto)) continue
+      const copia = `${temporal}/comprobar.db`
       copyFileSync(`${guia}/datos.db`, copia)
       const db = new DatabaseSync(copia)
       try { e.info.includes('cambia') ? db.exec(e.texto) : db.prepare(e.texto).all() } catch (x) { falla(x.message) } finally { db.close(); rmSync(copia) }
@@ -63,14 +87,24 @@ try {
         }
       }
       p.modulos = [...modulos.values()]
-      const { errores } = traducirProyecto(p, p.esquema)
+      const { errores, consultas } = traducirProyecto(p, p.esquema)
+      for (const c of consultas) ordenes.push({ sql: c.sql, datos: c.datos, falla })
       if (clase === 'mal') { if (!errores.length) falla('tendría que dar error y no lo da') }
       else for (const x of errores) falla(`${x.unidad}, línea ${x.linea}: ${x.mensaje}`)
     }
+  }
+  // El SQL pasa por el mismo sitio que en las aplicaciones.
+  if (ordenes.length) {
+    const [db, lista] = [`${temporal}/sql.db`, `${temporal}/sql.json`]
+    copyFileSync(`${guia}/datos.db`, db)
+    writeFileSync(lista, JSON.stringify(ordenes.map(({ sql, datos, hacer }) => ({ sql, datos, hacer }))))
+    const r = JSON.parse(execFileSync('cargo', ['run', '-q', '-p', 'vcarf-datos', '--example', 'comprobar_sql', '--', db, lista], { cwd: raiz, encoding: 'utf8', env: { ...process.env, CARGO_TARGET_DIR: `${raiz}/target` } }))
+    r.forEach((m, i) => { if (ordenes[i].mal ? !m : m) ordenes[i].falla(ordenes[i].mal ? 'el SQL tendría que dar error' : `SQL: ${m}\n${ordenes[i].sql}`) })
+    rmSync(db)
   }
 } finally {
   await s.close()
 }
 for (const f of fallos) console.error(f)
-console.log(`${hechos} ejemplos comprobados, ${fallos.length} fallos`)
+console.log(`${hechos} ejemplos y ${ordenes.length} órdenes SQL comprobados, ${fallos.length} fallos`)
 if (fallos.length) process.exitCode = 1

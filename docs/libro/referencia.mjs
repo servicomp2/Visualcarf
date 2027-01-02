@@ -15,6 +15,50 @@ const textos = JSON.parse(readFileSync(`${import.meta.dirname}/textos.json`, 'ut
 const faltan = []
 const explicar = (grupo, nombre) => textos[grupo]?.[nombre] ?? (faltan.push(`${grupo}.${nombre}`), '')
 
+const fuente = (r) => readFileSync(`${raiz}/${r}`, 'utf8')
+/** Lo que necesitan las referencias del lenguaje: las palabras, cómo se usa cada parte y todos los mensajes de error. */
+function lenguaje(P, V, B, W, E, controles) {
+  const sintaxis = fuente('web/src/nucleo/codigo/sintaxis.ts')
+  const reservadas = /RESERVADAS = new Set\('([^']+)'/.exec(sintaxis)[1].split(' ')
+  // «On Error» y otras que solo cuentan en su sitio.
+  const otras = ['error', 'explicit', 'collection', 'class_initialize', 'me', 'err', 'iif']
+  const valores = fuente('web/src/nucleo/codigo/valores.ts')
+  const tipos = [...[.../const TIPOS[^{]*\{[^}]*\}> = \{([\s\S]*?)\n\}/.exec(valores)[1].matchAll(/^  (\w+):/gm)].map((m) => m[1]), ...[.../const IGUALES[^{]*\{(.*)\}/.exec(valores)[1].matchAll(/(\w+): '/g)].map((m) => m[1])]
+  const acceso = {}
+  for (const c of controles) for (const [n, m] of Object.entries(P.miembrosDe(c.tipo))) {
+    const clase = m.llama ? 'Método' : m.pone ? 'Propiedad' : 'Propiedad, solo se lee'
+    acceso[n] = acceso[n] && acceso[n] !== clase ? 'Propiedad' : clase
+  }
+  const sql = fuente('crates/datos/src/estandar.rs')
+  const palabrasSql = [...new Set([.../RESERVADAS: [^=]*= \[([\s\S]*?)\];/.exec(sql)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]))].filter((n) => !['RIGHT', 'FULL', 'CROSS'].includes(n))
+  const funcionesSql = /Hay ([A-Z_, ]+ y [A-Z_]+)\./.exec(sql)[1].split(/, | y /)
+  // Lo que va entre «${}» cambia en cada caso: se enseña con puntos suspensivos.
+  const mensajes = (rutas, patron) => [...new Set(rutas.flatMap((r) => [...fuente(r).matchAll(patron)].map((m) => limpio(m[2]))))].filter((t) => /\s/.test(t) && !/^…?[^a-záéíóúñ]*$/i.test(t)).sort((a, b) => a.replace(/^[«…]+/, '').localeCompare(b.replace(/^[«…]+/, ''), 'es'))
+  const limpio = (t) => {
+    let r = '', hondo = 0
+    for (let i = 0; i < t.length; i++) {
+      if (!hondo && t.startsWith('${', i)) { hondo = 1; i++; r += '…' }
+      else if (hondo) hondo += t[i] === '{' ? 1 : t[i] === '}' ? -1 : 0
+      else r += t[i]
+    }
+    return r.replace(/\{[^{} ]*\}/g, '…').replace(/\\(["'`])/g, '$1').replace(/…+/g, '…')
+  }
+  const c = 'web/src/nucleo/codigo/'
+  const alto = /(?:alto\(|mensaje: |new Alto\()(?:[^'`"\n(]*\? )?(['`])((?:\\.|\$\{(?:[^{}]|\{[^{}]*\}|`[^`]*`)*\}|(?!\1)[^\\])*)\1/g
+  const fallo = /new Fallo\((?:[^'`"\n]*\? )?(['`])((?:\\.|\$\{(?:[^{}]|\{[^{}]*\}|`[^`]*`)*\}|(?!\1)[^\\])*)\1/g
+  const malo = /malo\((?:format!\()?(")((?:\\.|[^"\\])*)"/g
+  return {
+    reservadas: [...reservadas].sort(), acceso,
+    mensajes: {
+      escribir: mensajes([`${c}lexico.ts`, `${c}sintaxis.ts`, `${c}traducir.ts`], alto),
+      ejecutar: mensajes(['maquina', 'valores', 'objetos', 'pantalla', 'base', 'ventana'].map((n) => `${c}${n}.ts`).concat('web/src/nucleo/decimal.ts', 'web/src/nucleo/valores.ts'), fallo),
+      sql: mensajes(['crates/datos/src/estandar.rs'], malo),
+    },
+    todo: [...new Set([...reservadas, ...otras, ...tipos, ...Object.keys(V.CONSTANTES), ...palabrasSql, ...funcionesSql, ...Object.values(E.EVENTOS).map((e) => e.nombre), 'Timer',
+      ...Object.keys(acceso), ...P.MIEMBROS_FORMULARIO, ...P.MIEMBROS_OTRO, ...B.MIEMBROS_BASE, ...B.MIEMBROS_TABLA, ...B.MIEMBROS_REGISTRO, ...B.MIEMBROS_REGISTROS, ...W.MIEMBROS_APLICACION, ...W.MIEMBROS_INFORME])],
+    conTitulo: [...Object.values(V.FUNCIONES).map((q) => q.uso.split(/[( ]/)[0]), ...Object.keys(W.DE_PANTALLA), 'IIf'],
+  }
+}
 try {
   const { CATALOGO, PIEZAS } = await de('nucleo/modelo.ts')
   const { filasControl, eventosControl, filasFormulario, eventosFormulario } = await de('ide/filas.ts')
@@ -75,6 +119,7 @@ try {
     funciones: [...Object.values(V.FUNCIONES), ...Object.values(W.DE_PANTALLA)].map((q) => ({ nombre: q.uso, ayuda: q.ayuda })),
     constantes: Object.entries(V.CONSTANTES).map(([n]) => { const [nombre, ayuda] = explicar('constantes', n); return { nombre, ayuda } }),
     miembros: Object.fromEntries([...new Set(controles.flatMap((c) => c.codigo))].map((n) => [n, textos.miembros?.[n] ?? ''])),
+    ...lenguaje(P, V, B, W, E, controles),
     me: miembros('me', P.MIEMBROS_FORMULARIO), otro: miembros('otro', P.MIEMBROS_OTRO), aplicacion: miembros('aplicacion', W.MIEMBROS_APLICACION), informeCodigo: miembros('informe', W.MIEMBROS_INFORME),
     db: miembros('db', B.MIEMBROS_BASE), tabla: miembros('tabla', B.MIEMBROS_TABLA), registro: miembros('registro', B.MIEMBROS_REGISTRO), recordset: miembros('recordset', B.MIEMBROS_REGISTROS),
     informe: { informe: unir([I.filasInforme(informe, tablas)]), seccion: unir(secciones), elemento: unir(elementos), piezas: I.PIEZAS_INFORME.map((g) => ({ categoria: g.categoria, piezas: g.piezas.map((q) => q.nombre) })) },
