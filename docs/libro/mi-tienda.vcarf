@@ -1,0 +1,460 @@
+{
+  "formato": 1,
+  "id": "560b4f7e27c2bdebd322c441b3a3b3bb",
+  "nombre": "Mi Tienda",
+  "version": "1.0.0",
+  "tema": {
+    "acento": "#005961",
+    "modo": "claro"
+  },
+  "conexion": {
+    "motor": "sqlite",
+    "archivo": "datos.db"
+  },
+  "inicio": null,
+  "formularios": [
+    {
+      "id": "1b588331597b70fd",
+      "nombre": "frmClientes",
+      "titulo": "Clientes",
+      "ancho": 800,
+      "alto": 560,
+      "enMenu": true,
+      "tabla": null,
+      "controles": [
+        {
+          "id": "99bd800e12535755",
+          "tipo": "etiqueta",
+          "nombre": "lblTitulo",
+          "x": 24,
+          "y": 24,
+          "ancho": 400,
+          "alto": 32,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Clientes",
+          "estilo": "titulo"
+        },
+        {
+          "id": "3b851fad4041a3ca",
+          "tipo": "boton",
+          "nombre": "btnNuevo",
+          "x": 656,
+          "y": 24,
+          "ancho": 120,
+          "alto": 32,
+          "anclas": {
+            "izquierda": false,
+            "derecha": true,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Nuevo",
+          "estilo": "principal",
+          "clic": [
+            {
+              "tipo": "abrir",
+              "formulario": "ddb4af707bc3e9a6"
+            }
+          ]
+        },
+        {
+          "id": "5257c37d27e1a1ba",
+          "tipo": "rejilla",
+          "nombre": "tblClientes",
+          "x": 24,
+          "y": 72,
+          "ancho": 752,
+          "alto": 464,
+          "anclas": {
+            "izquierda": true,
+            "derecha": true,
+            "arriba": true,
+            "abajo": true
+          },
+          "visible": true,
+          "activo": true,
+          "columnas": [
+            {
+              "campo": "nombre",
+              "titulo": "Nombre"
+            },
+            {
+              "campo": "telefono",
+              "titulo": "Telefono"
+            },
+            {
+              "campo": "correo",
+              "titulo": "Correo"
+            },
+            {
+              "campo": "ciudad",
+              "titulo": "Ciudad"
+            },
+            {
+              "campo": "activo",
+              "titulo": "Activo"
+            }
+          ],
+          "buscador": true,
+          "tabla": "clientes",
+          "alAbrir": "ddb4af707bc3e9a6"
+        }
+      ],
+      "ventana": {
+        "borde": "redimensionable",
+        "minimizar": true,
+        "maximizar": true,
+        "estado": "normal",
+        "siempreEncima": false,
+        "rotulo": "formulario",
+        "apertura": "ventana",
+        "modal": true
+      }
+    },
+    {
+      "id": "ddb4af707bc3e9a6",
+      "nombre": "frmClientesFicha",
+      "titulo": "Clientes",
+      "ancho": 560,
+      "alto": 304,
+      "enMenu": false,
+      "tabla": "clientes",
+      "controles": [
+        {
+          "id": "77716c9e2d9f6001",
+          "tipo": "etiqueta",
+          "nombre": "lblNombre",
+          "x": 24,
+          "y": 24,
+          "ancho": 240,
+          "alto": 24,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Nombre *",
+          "estilo": "secundario"
+        },
+        {
+          "id": "dce6c7b9806f7e90",
+          "tipo": "texto",
+          "nombre": "txtNombre",
+          "x": 24,
+          "y": 48,
+          "ancho": 240,
+          "alto": 32,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "formato": "libre",
+          "campo": "nombre",
+          "obligatorio": true
+        },
+        {
+          "id": "9c09f180d2bb5b30",
+          "tipo": "etiqueta",
+          "nombre": "lblTelefono",
+          "x": 296,
+          "y": 24,
+          "ancho": 240,
+          "alto": 24,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Telefono",
+          "estilo": "secundario"
+        },
+        {
+          "id": "5734c14a3c08885b",
+          "tipo": "texto",
+          "nombre": "txtTelefono",
+          "x": 296,
+          "y": 48,
+          "ancho": 240,
+          "alto": 32,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "formato": "libre",
+          "campo": "telefono",
+          "obligatorio": false
+        },
+        {
+          "id": "c9eba8558cbd6115",
+          "tipo": "etiqueta",
+          "nombre": "lblCorreo",
+          "x": 24,
+          "y": 96,
+          "ancho": 240,
+          "alto": 24,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Correo",
+          "estilo": "secundario"
+        },
+        {
+          "id": "fcf1b78dcf3ed2b2",
+          "tipo": "texto",
+          "nombre": "txtCorreo",
+          "x": 24,
+          "y": 120,
+          "ancho": 240,
+          "alto": 32,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "formato": "libre",
+          "campo": "correo",
+          "obligatorio": false
+        },
+        {
+          "id": "197c6fb620f379e4",
+          "tipo": "etiqueta",
+          "nombre": "lblCiudad",
+          "x": 296,
+          "y": 96,
+          "ancho": 240,
+          "alto": 24,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Ciudad",
+          "estilo": "secundario"
+        },
+        {
+          "id": "e3c29f3e6e636dd3",
+          "tipo": "texto",
+          "nombre": "txtCiudad",
+          "x": 296,
+          "y": 120,
+          "ancho": 240,
+          "alto": 32,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "formato": "libre",
+          "campo": "ciudad",
+          "obligatorio": false
+        },
+        {
+          "id": "9d0e560f94d2683d",
+          "tipo": "casilla",
+          "nombre": "chkActivo",
+          "x": 24,
+          "y": 192,
+          "ancho": 240,
+          "alto": 32,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": true,
+            "abajo": false
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Activo",
+          "campo": "activo",
+          "obligatorio": false
+        },
+        {
+          "id": "5088afc8e93eaf76",
+          "tipo": "boton",
+          "nombre": "btnGuardar",
+          "x": 416,
+          "y": 248,
+          "ancho": 120,
+          "alto": 32,
+          "anclas": {
+            "izquierda": false,
+            "derecha": true,
+            "arriba": false,
+            "abajo": true
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Guardar",
+          "estilo": "principal",
+          "clic": [
+            {
+              "tipo": "guardar"
+            },
+            {
+              "tipo": "cerrar"
+            }
+          ]
+        },
+        {
+          "id": "9bc5b39eb15103a9",
+          "tipo": "boton",
+          "nombre": "btnCancelar",
+          "x": 288,
+          "y": 248,
+          "ancho": 120,
+          "alto": 32,
+          "anclas": {
+            "izquierda": false,
+            "derecha": true,
+            "arriba": false,
+            "abajo": true
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Cancelar",
+          "estilo": "normal",
+          "clic": [
+            {
+              "tipo": "cerrar"
+            }
+          ]
+        },
+        {
+          "id": "6ee4b0b004d4f37b",
+          "tipo": "boton",
+          "nombre": "btnEliminar",
+          "x": 24,
+          "y": 248,
+          "ancho": 120,
+          "alto": 32,
+          "anclas": {
+            "izquierda": true,
+            "derecha": false,
+            "arriba": false,
+            "abajo": true
+          },
+          "visible": true,
+          "activo": true,
+          "texto": "Eliminar",
+          "estilo": "peligro",
+          "clic": [
+            {
+              "tipo": "eliminar"
+            },
+            {
+              "tipo": "cerrar"
+            }
+          ]
+        }
+      ],
+      "ventana": {
+        "borde": "fija",
+        "minimizar": false,
+        "maximizar": false,
+        "estado": "normal",
+        "siempreEncima": false,
+        "rotulo": "formulario",
+        "apertura": "ventana",
+        "modal": true
+      }
+    }
+  ],
+  "esquema": [
+    {
+      "nombre": "clientes",
+      "columnas": [
+        {
+          "nombre": "id",
+          "tipo": "entero",
+          "nativo": "INTEGER",
+          "obligatoria": false,
+          "clave": true,
+          "automatica": true,
+          "referencia": null
+        },
+        {
+          "nombre": "nombre",
+          "tipo": "texto",
+          "nativo": "VARCHAR(255)",
+          "obligatoria": true,
+          "clave": false,
+          "automatica": false,
+          "referencia": null
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto",
+          "nativo": "VARCHAR(255)",
+          "obligatoria": false,
+          "clave": false,
+          "automatica": false,
+          "referencia": null
+        },
+        {
+          "nombre": "correo",
+          "tipo": "texto",
+          "nativo": "VARCHAR(255)",
+          "obligatoria": false,
+          "clave": false,
+          "automatica": false,
+          "referencia": null
+        },
+        {
+          "nombre": "ciudad",
+          "tipo": "texto",
+          "nativo": "VARCHAR(255)",
+          "obligatoria": false,
+          "clave": false,
+          "automatica": false,
+          "referencia": null
+        },
+        {
+          "nombre": "activo",
+          "tipo": "booleano",
+          "nativo": "BOOLEAN",
+          "obligatoria": false,
+          "clave": false,
+          "automatica": false,
+          "referencia": null
+        }
+      ]
+    }
+  ]
+}
