@@ -7,6 +7,7 @@ consulta. Con VCARF_MOTOR_BASE=postgres o mariadb, las consultas van contra el s
 Usa el IDE y el motor de desarrollo, que guardan sin preguntar.
 """
 import json, os, shutil, sqlite3, subprocess, time, zipfile
+from pathlib import Path
 from e2e import RAIZ, TMP, CTRL, Navegador, crear_tabla
 from e2e_logica import Editor
 
@@ -398,6 +399,17 @@ def usar_consultas(n, motor):
     queda("SELECT COUNT(*) FROM ventas", [("4",)], leer)
     queda("SELECT nombre, cantidad FROM compras", [("Ana", "2"), ("Luis", "1")], leer)
 
+    # Los libros de Ayuda se abren de los archivos que van con el programa.
+    for texto in ("Manual de usuario", "Referencias del lenguaje"):
+        menu(n, "Ayuda", texto)
+    fin = time.time() + 8
+    abiertos = TMP / "abierto.txt"
+    while not abiertos.exists() or len(abiertos.read_text().splitlines()) < 2:
+        assert time.time() < fin, "los libros no se abren"
+        time.sleep(0.1)
+    libros = [Path(r) for r in abiertos.read_text().splitlines()]
+    assert sorted(r.name for r in libros) == ["VisualCarf-Manual-de-usuario.pdf", "VisualCarf-Referencias-del-lenguaje.pdf"] and all(r.read_bytes()[:4] == b"%PDF" for r in libros), libros
+
     n.clic(".herramientas [aria-label=Guardar]")
     ruta = TMP / "tienda/tienda.vcarf"
     fin = time.time() + 8
@@ -444,6 +456,13 @@ if __name__ == "__main__":
             if parte not in (None, nombre):
                 continue
             shutil.rmtree(TMP / "tienda", ignore_errors=True)
+            # En lugar del lector de PDF, un guion que apunta lo que se le pide abrir.
+            abridor = TMP / "abridor/xdg-open"
+            abridor.parent.mkdir(exist_ok=True)
+            abridor.write_text(f'#!/bin/sh\necho "$1" >> "{TMP}/abierto.txt"\n')
+            abridor.chmod(0o755)
+            if str(abridor.parent) not in os.environ["PATH"]:
+                os.environ["PATH"] = f"{abridor.parent}:{os.environ['PATH']}"
             n = Editor(ide)
             try:
                 ruta = usar_datos(n) if nombre == "datos" else usar_consultas(n, motor)
