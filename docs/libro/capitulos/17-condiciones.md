@@ -89,9 +89,9 @@ Vendes tres productos. Hay que guardar la venta y restar las existencias. Si se 
 **{{Todo o nada}}** agrupa varias acciones: si una falla, **se deshacen todas**, como si no hubieran empezado. En el mundo de las bases de datos se llama {{transacción}}.
 
 ::: practica Descontar las existencias al vender
-1. En `frmFacturasFicha`, abre el evento **Después de guardar**.
+1. En `frmFacturasFicha`, arrastra el campo `id` de `facturas` para tener `numId`, y abre el evento **Después de guardar** del formulario.
 2. Añade **Todo o nada**.
-3. Dentro, **Por cada registro de** `lineas`, solo los que cumplan «`factura` es igual a» la clave de esta factura.
+3. Dentro, **Por cada registro de** `lineas`, solo los que cumplan «`factura` es igual a `{numId}`».
 4. Dentro, **Cambiar registros de** `productos`, donde «`id` es igual a `{lineas.producto}`»: en `existencia`, `={productos.existencia} - {lineas.cantidad}`.
 5. Prueba con una factura y mira la tabla de productos.
 :::
@@ -117,11 +117,11 @@ Las existencias se restarían dos veces. Para un comercio de verdad, añade a `f
 ::: ejercicios
 1. Crea un botón que suba un 5 % los precios, redondeados a dos decimales, y diga cuántos ha cambiado.
 2. Al abrir el resumen, muestra en una etiqueta cuántas facturas hay este mes.
-3. Antes de guardar una factura, impide vender un producto sin existencias.
+3. Crea un botón que borre las facturas de importe 0, después de preguntar, y diga cuántas ha borrado.
 :::
 
 ::: soluciones
 **Comprueba lo que sabes.** 1. Todas. 2. `{vuelta}`. 3. No: basta **Cambiar registros de** `productos`, sin condiciones. 4. Se deshacen las tres.
 
-**Ejercicio 1.** **Cambiar registros de** `productos`: en `precio`, `=REDONDEAR({productos.precio} * 1,05; 2)`. Después, **Mostrar un mensaje**: `{afectados} precios cambiados`. **Ejercicio 2.** **Contar o sumar registros de** `facturas`, solo los que cumplan «`fecha` es mayor o igual que» `=SUMARDIAS(HOY(); 1 - DIA(HOY()))`, con el resultado en una etiqueta. **Ejercicio 3.** En **Antes de guardar**, busca en `productos` el producto de la línea y, si `{productos.existencia}` es menor que la cantidad, **Mostrar un mensaje** y **Terminar aquí**.
+**Ejercicio 1.** **Cambiar registros de** `productos`: en `precio`, `=REDONDEAR({productos.precio} * 1,05; 2)`. Después, **Mostrar un mensaje**: `{afectados} precios cambiados`. **Ejercicio 2.** **Contar o sumar registros de** `facturas`, solo los que cumplan «`fecha` es mayor o igual que» `=SUMARDIAS(HOY(); 1 - DIA(HOY()))`, con el resultado en una etiqueta. **Ejercicio 3.** **Preguntar sí o no** y, en el sí, **Borrar registros de** `facturas`, solo los que cumplan «`total` es igual a 0», y **Mostrar un mensaje**: `{afectados} facturas borradas`.
 :::

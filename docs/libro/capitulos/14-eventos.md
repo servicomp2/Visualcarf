@@ -71,11 +71,15 @@ Escribe el mensaje como lo dirías en voz alta y cambia después las partes vari
 - **Registro**: vacío, el formulario se abre para crear uno nuevo. Con una clave, abre ese registro: `{tblClientes.id}`.
 - **Datos para rellenar**: qué se escribe en sus controles al abrirse. Así, el botón **Nueva factura** de la ficha de Ana puede abrir la factura con Ana ya elegida.
 
+### La clave del registro abierto
+
+Más de una vez necesitarás saber **qué registro** se está viendo. Su número está en el campo `id`. Arrástralo desde el explorador hasta el formulario y aparecerá un control `numId`, desactivado para que nadie lo cambie. Desde ese momento, `{numId}` es la {{clave del registro abierto}}. Está vacío mientras el registro es nuevo y se rellena al guardarlo. Si no quieres que se vea, quítale **Visible**.
+
 ::: practica Una factura desde la ficha del cliente
-1. Abre `frmClientesFicha` y pon un botón `btnFactura`, con el texto `Nueva factura`.
+1. Abre `frmClientesFicha`, arrastra dentro el campo `id` de `clientes` y pon un botón `btnFactura`, con el texto `Nueva factura`.
 2. En **Al pulsar**, añade **Abrir un formulario** y elige `frmFacturasFicha`.
 3. Deja el registro vacío.
-4. Añade un dato: en `lstCliente`, la clave del cliente que se está viendo.
+4. Pulsa **Pasar un dato**, elige `lstCliente` y escribe `{numId}`.
 5. Ejecuta y pruébalo desde un cliente ya guardado.
 :::
 
