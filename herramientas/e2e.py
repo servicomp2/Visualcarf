@@ -268,7 +268,7 @@ def usar_ide(n):
     n.clic("button", "Generar aplicación")
     n.escribe("#carpeta-salida", str(TMP / "salida"))
     n.clic(".dialogo button", "Generar")
-    n.cumple("return document.querySelectorAll('.hecho').length === 4 || document.querySelector('.dialogo .error')", "la generación termina", 30)
+    n.cumple("return document.querySelectorAll('.hecho').length === 5 || document.querySelector('.dialogo .error')", "la generación termina", 30)
     n.captura("6-generar")
     assert not n.busca(".dialogo .error"), n.js("return document.querySelector('.dialogo').innerText")
     print(n.js("return [...document.querySelectorAll('.hecho')].map(h => h.innerText).join('\\n')"))
@@ -402,11 +402,17 @@ def servidores():
 
 
 def instaladores(salida):
-    """El .deb se extrae con dpkg-deb; el de Windows instala, actualiza y quita dentro de un Wine aparte."""
+    """El .deb se extrae con dpkg-deb; el de Windows instala, actualiza y quita dentro de un Wine aparte.
+    El asistente de Windows se prueba en e2e_instalador.py."""
     deb = next(salida.glob("*_amd64.deb"))
     subprocess.run(["dpkg-deb", "-x", deb, TMP / "deb"], check=True)
     instalado = next((TMP / "deb/usr/lib").glob("*/mi-tienda"))
     assert instalado.read_bytes() == (salida / "mi-tienda-linux/mi-tienda").read_bytes()
+    # El AppImage se abre de verdad: extrae lo que lleva y dentro está el mismo programa.
+    unico = next(salida.glob("*-x86_64.AppImage"))
+    subprocess.run([unico, "--appimage-extract"], cwd=TMP, check=True, capture_output=True)
+    dentro = TMP / "squashfs-root"
+    assert (dentro / "usr/bin/mi-tienda").read_bytes() == instalado.read_bytes() and (dentro / "vcarf-mi-tienda.desktop").exists()
     if not shutil.which("wine"):
         print("Instalador de Windows sin probar: falta Wine")
         return instalado

@@ -243,45 +243,57 @@ fn prueba_detener(prueba: State<'_, EnPrueba>) {
     }
 }
 
-/// Genera la aplicación en una subcarpeta de `carpeta` y devuelve dónde quedó y cuánto pesa.
+/// Crea la aplicación para una plataforma. `formatos`: «programa», suelto; «deb», «appimage» y «exe», sus paquetes.
 #[tauri::command]
-async fn exportar(
-    app: AppHandle,
-    carpeta: String,
-    archivo: String,
-    plataforma: String,
-    proyecto: Value,
-    instalador: bool,
-) -> Result<Value, String> {
+async fn exportar(app: AppHandle, carpeta: String, archivo: String, plataforma: String, proyecto: Value, formatos: Vec<String>) -> Result<Vec<Value>, String> {
+    use vcarf_proyecto::instaladores::{Formato, crear};
     if archivo.is_empty() || !archivo.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err("El nombre del ejecutable no es válido.".into());
     }
     let motor = motor(&app, &plataforma, &proyecto)?;
-    let destino = Path::new(&carpeta).join(format!("{archivo}-{plataforma}"));
-    std::fs::create_dir_all(&destino).map_err(|e| format!("No se pudo crear la carpeta: {e}"))?;
+    let salida = Path::new(&carpeta);
+    std::fs::create_dir_all(salida).map_err(|e| format!("No se pudo crear la carpeta: {e}"))?;
     let windows = plataforma == "windows";
+    let suelto = formatos.iter().any(|f| f == "programa");
+    // Los paquetes se hacen a partir del programa: si no se ha pedido, se prepara aparte.
+    let aparte = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let destino = if suelto { salida.join(format!("{archivo}-{plataforma}")) } else { aparte.path().to_path_buf() };
+    std::fs::create_dir_all(&destino).map_err(|e| format!("No se pudo crear la carpeta: {e}"))?;
     let ejecutable = destino.join(if windows { format!("{archivo}.exe") } else { archivo.clone() });
-    let mut bytes = vcarf_proyecto::empaquetar(&motor, &proyecto, &ejecutable)
-        .map_err(|e| format!("No se pudo generar el ejecutable: {e}"))?;
+    let mut bytes = vcarf_proyecto::empaquetar(&motor, &proyecto, &ejecutable).map_err(|e| format!("No se pudo generar el ejecutable: {e}"))?;
     if windows {
         let dll = "WebView2Loader.dll";
-        bytes += std::fs::copy(motor.with_file_name(dll), destino.join(dll))
-            .map_err(|e| format!("No se pudo copiar {dll}: {e}"))?;
+        bytes += std::fs::copy(motor.with_file_name(dll), destino.join(dll)).map_err(|e| format!("No se pudo copiar {dll}: {e}"))?;
     }
     // Las licencias de los componentes obligan a repartirlas con la aplicación.
-    std::fs::copy(recurso(&app, "terceros-motor.txt")?, destino.join("LICENCIAS-DE-TERCEROS.txt"))
-        .map_err(|e| format!("No se pudieron copiar las licencias: {e}"))?;
-    if !instalador {
-        return Ok(json!({ "ejecutable": ejecutable.to_string_lossy(), "bytes": bytes }));
+    std::fs::copy(recurso(&app, "terceros-motor.txt")?, destino.join("LICENCIAS-DE-TERCEROS.txt")).map_err(|e| format!("No se pudieron copiar las licencias: {e}"))?;
+    let mut hechos = vec![];
+    if suelto {
+        hechos.push(json!({ "ruta": ejecutable.to_string_lossy(), "bytes": bytes }));
     }
-    let base = windows.then(|| motor.parent().and_then(Path::parent).unwrap_or(Path::new("")).join("instalador.exe"));
-    let paquete = vcarf_proyecto::instaladores::crear(base.as_deref(), &destino, Path::new(&carpeta), &archivo, &proyecto)
-        .map_err(|e| format!("No se pudo crear el instalador: {e}"))?;
-    let pesa = std::fs::metadata(&paquete).map(|m| m.len()).unwrap_or_default();
-    Ok(json!({
-        "ejecutable": ejecutable.to_string_lossy(), "bytes": bytes,
-        "instalador": { "ruta": paquete.to_string_lossy(), "bytes": pesa },
-    }))
+    let base = motor.parent().and_then(Path::parent).unwrap_or(Path::new("")).join("instalador.exe");
+    for f in &formatos {
+        let formato = match (f.as_str(), windows) {
+            ("programa", _) => continue,
+            ("deb", false) => Formato::Deb,
+            ("appimage", false) => Formato::AppImage,
+            ("exe", true) => Formato::Exe,
+            _ => return Err(format!("No se puede crear «{f}» para {plataforma}.")),
+        };
+        let paquete = crear(formato, &base, &destino, salida, &archivo, &proyecto).map_err(|e| format!("No se pudo crear el paquete: {e}"))?;
+        let pesa = std::fs::metadata(&paquete).map(|m| m.len()).unwrap_or_default();
+        hechos.push(json!({ "ruta": paquete.to_string_lossy(), "bytes": pesa }));
+    }
+    Ok(hechos)
+}
+
+/// Enseña en el sistema la carpeta donde ha quedado la aplicación.
+#[tauri::command]
+fn carpeta_abrir(app: AppHandle, carpeta: String) -> Result<(), String> {
+    if !Path::new(&carpeta).is_dir() {
+        return Err("Esa carpeta ya no existe.".into());
+    }
+    app.opener().open_path(carpeta, None::<&str>).map_err(|e| format!("No se pudo abrir: {e}"))
 }
 
 fn main() {
@@ -315,6 +327,7 @@ fn main() {
             prueba_activa,
             prueba_detener,
             exportar,
+            carpeta_abrir,
             acerca_abrir,
             actualizar::actualizacion_estado,
             actualizar::actualizacion_automatica,

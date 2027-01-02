@@ -15,6 +15,8 @@ base64 = { version = "0.22", optional = true }
 flate2 = { version = "1", optional = true }
 tar = { version = "0.4", optional = true, default-features = false }
 serde_json = "1"
+backhand = { version = "0.25.5", default-features = false, features = ["gzip"], optional = true }
 
 [features]
-iconos = ["dep:editpe", "dep:image", "dep:base64", "dep:flate2", "dep:tar"]
+iconos = ["dep:editpe", "dep:image", "dep:base64", "dep:flate2", "dep:tar", "dep:backhand"]
+backhand = ["dep:backhand"]

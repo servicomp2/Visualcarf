@@ -1,6 +1,9 @@
+#[path = "asistente.rs"]
+mod asistente;
+
 use serde_json::{Value, json};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,14 +12,12 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
 };
-use windows::Win32::UI::Shell::{
-    FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHGetKnownFolderPath, ShellExecuteW, ShellLink,
-};
+use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHGetKnownFolderPath, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::{
     IDOK, IDRETRY, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_RETRYCANCEL, MB_SETFOREGROUND, MB_YESNO,
-    MESSAGEBOX_STYLE, MessageBoxW, SW_SHOWNORMAL,
+    MESSAGEBOX_STYLE, MessageBoxW,
 };
-use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
+use windows::core::{GUID, HSTRING, Interface, PCWSTR};
 
 const MARCA: &[u8; 16] = b"VCARF-INSTALA-01";
 const FICHA: &str = "aplicacion.json";
@@ -63,7 +64,7 @@ pub fn main() {
         desinstalar(Path::new(carpeta), &mut avisos)
     } else {
         match carga() {
-            Ok(Some(tar)) => instalar(tar, &mut avisos),
+            Ok(Some(tar)) => instalar(tar, &argumentos, &mut avisos),
             Ok(None) => preparar_salida(&mut avisos),
             Err(e) => Err(e),
         }
@@ -112,104 +113,172 @@ fn para_archivo(nombre: &str) -> String {
     if limpio.is_empty() { "Aplicación".into() } else { limpio.into() }
 }
 
-fn instalar(datos: Vec<u8>, avisos: &mut Avisos) -> R<()> {
-    let mut archivos: Vec<(String, Vec<u8>)> = vec![];
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(&datos[..]));
-    for entrada in tar.entries().map_err(|e| e.to_string())? {
-        let mut entrada = entrada.map_err(|e| format!("El instalador está dañado: {e}"))?;
-        let nombre = entrada.path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
-        // Todo va suelto en una carpeta: una ruta aquí solo puede ser un engaño.
-        if nombre.contains(['/', '\\', ':']) || nombre.starts_with('.') {
-            return Err("El instalador está dañado.".into());
-        }
-        let mut b = vec![];
-        entrada.read_to_end(&mut b).map_err(|e| format!("El instalador está dañado: {e}"))?;
-        archivos.push((nombre, b));
-    }
-    let ficha: Value = archivos
-        .iter()
-        .find(|(n, _)| n == FICHA)
-        .and_then(|(_, b)| serde_json::from_slice(b).ok())
-        .ok_or("El instalador está dañado.")?;
-    let de = |k: &str| ficha[k].as_str().unwrap_or_default().to_string();
-    let (id, nombre, version, archivo) = (de("id"), de("nombre"), de("version"), de("archivo"));
-    let seguro = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    if !seguro(&id) || !seguro(&archivo) {
-        return Err("El instalador está dañado.".into());
-    }
-    avisos.titulo = nombre.clone();
+/// Lo que se va a instalar y dónde.
+#[derive(Clone)]
+struct Plan {
+    archivos: std::sync::Arc<Vec<(String, Vec<u8>)>>,
+    ficha: Value,
+    id: String,
+    nombre: String,
+    version: String,
+    archivo: String,
+    autor: String,
+    condiciones: String,
+    destino: PathBuf,
+    version_anterior: Option<String>,
+    menu: bool,
+    escritorio: bool,
+}
 
-    let programas = carpeta_de(&FOLDERID_LocalAppData)?.join("Programs");
-    let mut destino = programas.join(&archivo);
-    // Otra aplicación puede llamarse igual.
-    if destino.exists() && leer_ficha(&destino).is_none_or(|f| f["id"] != ficha["id"]) {
-        destino = programas.join(format!("{archivo}-{}", &id[..id.len().min(8)]));
-    }
-    let anterior = leer_ficha(&destino);
-    let texto = match anterior.as_ref().and_then(|a| a["version"].as_str()) {
-        Some(v) if v == version => format!("«{nombre}» {version} ya está instalada.\n\n¿Instalarla de nuevo? Tus datos no se tocan."),
-        Some(v) => format!("¿Cambiar «{nombre}» {v} por la versión {version}?\n\nTus datos no se tocan."),
-        None => format!("¿Instalar «{nombre}» {version} en este equipo?"),
-    };
-    if !avisos.pregunta(&texto) {
-        return Ok(());
-    }
+fn es_segura(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
 
-    fs::create_dir_all(&destino).map_err(|e| format!("No se pudo crear la carpeta «{}»: {e}", destino.display()))?;
-    let propio = std::env::current_exe().and_then(fs::read).map_err(|e| e.to_string())?;
-    // El desinstalador es este programa sin la aplicación dentro.
-    archivos.push((QUITAR.into(), propio[..propio.len() - 24 - datos.len()].to_vec()));
-    loop {
-        match copiar(&destino, &archivos) {
-            Ok(()) => break,
-            Err(e) if !avisos.callado => {
-                let texto = format!("No se pudo copiar la aplicación. Si está abierta, ciérrala.\n\n{e}");
-                if avisos.caja(&texto, MB_RETRYCANCEL | MB_ICONERROR) != IDRETRY.0 {
-                    std::process::exit(1);
-                }
+impl Plan {
+    fn leer(datos: &[u8]) -> R<Self> {
+        let dañado = || "El instalador está dañado. Vuelve a descargarlo.".to_string();
+        let mut archivos: Vec<(String, Vec<u8>)> = vec![];
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(datos));
+        for entrada in tar.entries().map_err(|_| dañado())? {
+            let mut entrada = entrada.map_err(|_| dañado())?;
+            let nombre = entrada.path().map_err(|_| dañado())?.to_string_lossy().into_owned();
+            // Todo va suelto en una carpeta: una ruta aquí solo puede ser un engaño.
+            if nombre.contains(['/', '\\', ':']) || nombre.starts_with('.') {
+                return Err(dañado());
             }
-            Err(e) => return Err(e),
+            let mut b = vec![];
+            entrada.read_to_end(&mut b).map_err(|_| dañado())?;
+            archivos.push((nombre, b));
         }
+        let ficha: Value = archivos.iter().find(|(n, _)| n == FICHA).and_then(|(_, b)| serde_json::from_slice(b).ok()).ok_or_else(dañado)?;
+        let de = |k: &str| ficha[k].as_str().unwrap_or_default().to_string();
+        let (id, archivo) = (de("id"), de("archivo"));
+        if !es_segura(&id) || !es_segura(&archivo) {
+            return Err(dañado());
+        }
+        // El desinstalador es este programa sin la aplicación dentro.
+        let propio = std::env::current_exe().and_then(fs::read).map_err(|e| e.to_string())?;
+        archivos.push((QUITAR.into(), propio[..propio.len() - 24 - datos.len()].to_vec()));
+
+        // Si ya está instalada, sigue en su carpeta, aunque no sea la de costumbre.
+        let suya = |d: &Path| leer_ficha(d).filter(|f| f["id"] == ficha["id"]);
+        let programas = carpeta_de(&FOLDERID_LocalAppData)?.join("Programs");
+        let costumbre = [programas.join(&archivo), programas.join(format!("{archivo}-{}", &id[..id.len().min(8)]))];
+        let instalada = leer_registro(HKEY_CURRENT_USER, &format!(r"{DESINSTALAR}\VisualCarf-{id}"), "InstallLocation").map(PathBuf::from);
+        let encontrada = instalada.into_iter().chain(costumbre.clone()).find_map(|d| suya(&d).map(|f| (d, f)));
+        let quedan = |i: usize| encontrada.as_ref().is_none_or(|(_, a)| a["accesos"][i].as_str().is_some_and(|r| Path::new(r).exists()));
+        Ok(Self {
+            // Al actualizar no vuelve a aparecer un acceso que la persona quitó.
+            menu: quedan(0),
+            escritorio: quedan(1),
+            version_anterior: encontrada.as_ref().map(|(_, a)| a["version"].as_str().unwrap_or_default().to_string()),
+            // Otra aplicación puede llamarse igual.
+            destino: encontrada.map(|(d, _)| d).unwrap_or_else(|| costumbre[usize::from(costumbre[0].exists())].clone()),
+            nombre: de("nombre"),
+            version: de("version"),
+            autor: de("autor"),
+            condiciones: de("condiciones"),
+            archivos: archivos.into(),
+            id,
+            archivo,
+            ficha,
+        })
+    }
+    fn bytes(&self) -> u64 {
+        self.archivos.iter().map(|(_, b)| b.len() as u64).sum()
+    }
+    fn ejecutable(&self) -> PathBuf {
+        self.destino.join(format!("{}.exe", self.archivo))
     }
 
-    let ejecutable = destino.join(format!("{archivo}.exe"));
-    let acceso = format!("{}.lnk", para_archivo(&nombre));
-    let menu = carpeta_de(&FOLDERID_Programs)?.join(&acceso);
-    let escritorio = carpeta_de(&FOLDERID_Desktop)?.join(&acceso);
-    // Al actualizar no vuelve a aparecer en el escritorio un acceso que la persona quitó.
-    let tenia = anterior.as_ref().is_none_or(|a| a["accesos"][1].as_str().is_some_and(|r| Path::new(r).exists()));
-    // Si cambió de nombre, no quedan los accesos de antes.
-    if let Some(a) = &anterior {
-        borrar_accesos(a);
-    }
-    enlazar(&menu, &ejecutable, &nombre)?;
-    if tenia {
-        enlazar(&escritorio, &ejecutable, &nombre)?;
-    }
-    let mut completa = ficha.clone();
-    completa["archivos"] = json!(archivos.iter().map(|(n, _)| n).collect::<Vec<_>>());
-    completa["accesos"] = json!([menu.to_string_lossy(), escritorio.to_string_lossy()]);
-    fs::write(destino.join(FICHA), serde_json::to_vec(&completa).unwrap()).map_err(|e| e.to_string())?;
-    anotar(&id, &nombre, &version, &destino, &ejecutable, archivos.iter().map(|(_, b)| b.len()).sum())?;
-
-    if !hay_webview2() && avisos.pregunta("La aplicación está instalada, pero a este equipo le falta «Microsoft Edge WebView2», el componente gratuito de Windows que enseña sus ventanas.\n\n¿Abrir la página de Microsoft para descargarlo?") {
-        if !avisos.callado {
-            unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(WEBVIEW2), None, None, SW_SHOWNORMAL) };
+    /// Comprueba una carpeta escrita o elegida. Si ya tiene otras cosas, se crea una dentro: al quitar la aplicación no se mezclan.
+    fn elegir(&mut self, carpeta: &str) -> R<()> {
+        let mut d = PathBuf::from(carpeta);
+        if carpeta.is_empty() || !d.is_absolute() || carpeta.chars().skip(2).any(|c| r#"<>:"|?*"#.contains(c) || c.is_control()) {
+            return Err("Escribe la ruta completa de una carpeta, como C:\\Aplicaciones.".into());
         }
-        return Ok(());
+        if d.is_file() {
+            return Err("Eso es un archivo. Elige una carpeta.".into());
+        }
+        let con_cosas = |d: &Path| fs::read_dir(d).is_ok_and(|mut l| l.next().is_some());
+        let mia = |d: &Path| leer_ficha(d).is_some_and(|f| f["id"] == self.ficha["id"]);
+        if con_cosas(&d) && !mia(&d) {
+            d = d.join(&self.archivo);
+            if con_cosas(&d) && !mia(&d) {
+                return Err(format!("En «{}» ya hay otras cosas. Elige otra carpeta.", d.display()));
+            }
+        }
+        // Se prueba a escribir: así se sabe ahora y no a mitad de la copia.
+        let primera = d.ancestors().take_while(|a| !a.exists()).last().map(Path::to_path_buf);
+        let prueba = d.join("prueba.vcarf-tmp");
+        let hecho = fs::create_dir_all(&d).and_then(|_| fs::write(&prueba, b"")).and_then(|_| fs::remove_file(&prueba));
+        if let Some(p) = primera {
+            // Solo se quitan las carpetas que se acaban de crear, y están vacías.
+            for a in d.ancestors().take_while(|a| a.starts_with(&p)) {
+                let _ = fs::remove_dir(a);
+            }
+        }
+        hecho.map_err(|_| "No tienes permiso para instalar en esa carpeta. Elige otra, por ejemplo una dentro de tu carpeta personal.".to_string())?;
+        self.destino = d;
+        Ok(())
     }
-    if !avisos.callado && avisos.pregunta(&format!("«{nombre}» está instalada. La encontrarás en el menú Inicio y en el escritorio.\n\n¿Abrirla ahora?")) {
-        Command::new(&ejecutable).current_dir(&destino).spawn().map_err(|e| format!("No se pudo abrir: {e}"))?;
+
+    /// Instala. Cuenta cómo va, de 0 a 100.
+    fn hacer(&self, avance: &mut dyn FnMut(u32, &str)) -> R<()> {
+        let anterior = leer_ficha(&self.destino);
+        fs::create_dir_all(&self.destino).map_err(|e| format!("No se pudo crear la carpeta «{}»: {e}", self.destino.display()))?;
+        copiar(&self.destino, &self.archivos, avance).map_err(|e| format!("No se pudo copiar la aplicación.\n\n{e}"))?;
+        avance(92, "Creando los accesos directos…");
+        let ejecutable = self.ejecutable();
+        let acceso = format!("{}.lnk", para_archivo(&self.nombre));
+        let menu = carpeta_de(&FOLDERID_Programs)?.join(&acceso);
+        let escritorio = carpeta_de(&FOLDERID_Desktop)?.join(&acceso);
+        // Si cambió de nombre, no quedan los accesos de antes.
+        if let Some(a) = &anterior {
+            borrar_accesos(a);
+        }
+        for (si, ruta) in [(self.menu, &menu), (self.escritorio, &escritorio)] {
+            if si {
+                enlazar(ruta, &ejecutable, &self.nombre)?;
+            }
+        }
+        avance(96, "Anotando la aplicación en Windows…");
+        let mut completa = self.ficha.clone();
+        completa["archivos"] = json!(self.archivos.iter().map(|(n, _)| n).collect::<Vec<_>>());
+        completa["accesos"] = json!([menu.to_string_lossy(), escritorio.to_string_lossy()]);
+        fs::write(self.destino.join(FICHA), serde_json::to_vec(&completa).unwrap()).map_err(|e| e.to_string())?;
+        self.anotar()?;
+        avance(100, "Terminado");
+        Ok(())
     }
-    Ok(())
+}
+
+fn instalar(datos: Vec<u8>, argumentos: &[std::ffi::OsString], avisos: &mut Avisos) -> R<()> {
+    let mut plan = Plan::leer(&datos)?;
+    avisos.titulo = plan.nombre.clone();
+    // «/D=C:\carpeta», como en otros instaladores.
+    if let Some(d) = argumentos.iter().filter_map(|a| a.to_str()).find_map(|a| a.strip_prefix("/D=").or_else(|| a.strip_prefix("/d="))) {
+        if plan.version_anterior.is_none() {
+            plan.elegir(d)?;
+        }
+    }
+    if avisos.callado { plan.hacer(&mut |_, _| {}) } else { asistente::abrir(plan, avisos) }
 }
 
 /// Primero se escribe todo aparte: si algo falla, sigue la versión anterior.
-fn copiar(destino: &Path, archivos: &[(String, Vec<u8>)]) -> R<()> {
+fn copiar(destino: &Path, archivos: &[(String, Vec<u8>)], avance: &mut dyn FnMut(u32, &str)) -> R<()> {
     let nuevo = |n: &str| destino.join(format!("{n}.nuevo"));
     let hecho = (|| {
+        let total = archivos.iter().map(|(_, b)| b.len()).sum::<usize>().max(1);
+        let mut van = 0;
         for (n, b) in archivos {
-            fs::write(nuevo(n), b).map_err(|e| format!("{n}: {e}"))?;
+            let mal = |e| format!("{n}: {e}");
+            let mut f = File::create(nuevo(n)).map_err(mal)?;
+            for trozo in b.chunks(256 * 1024) {
+                f.write_all(trozo).map_err(mal)?;
+                van += trozo.len();
+                avance((van * 90 / total) as u32, &destino.join(n).to_string_lossy());
+            }
         }
         // El programa va primero: es el único que puede estar en uso.
         let mut orden: Vec<_> = archivos.iter().map(|(n, _)| n).collect();
@@ -250,42 +319,44 @@ fn poner(clave: &str, nombre: &str, valor: &str) -> R<()> {
     let r = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(clave), &HSTRING::from(nombre), REG_SZ.0, Some(v.as_ptr() as *const _), (v.len() * 2) as u32) };
     if r == ERROR_SUCCESS { Ok(()) } else { Err(format!("No se pudo anotar la aplicación en Windows ({}).", r.0)) }
 }
-/// La añade a «Aplicaciones instaladas» de Windows.
-fn anotar(id: &str, nombre: &str, version: &str, destino: &Path, ejecutable: &Path, bytes: usize) -> R<()> {
-    let clave = format!(r"{DESINSTALAR}\VisualCarf-{id}");
-    let quitar = format!("\"{}\"", destino.join(QUITAR).display());
-    for (n, v) in [
-        ("DisplayName", nombre),
-        ("DisplayVersion", version),
-        ("DisplayIcon", &ejecutable.to_string_lossy()),
-        ("InstallLocation", &destino.to_string_lossy()),
-        ("UninstallString", &quitar),
-        ("QuietUninstallString", &format!("{quitar} /S")),
-        ("Publisher", nombre),
-    ] {
-        poner(&clave, n, v)?;
-    }
-    for (n, v) in [("EstimatedSize", (bytes / 1024) as u32), ("NoModify", 1), ("NoRepair", 1)] {
-        unsafe {
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(&clave), &HSTRING::from(n), REG_DWORD.0, Some(&v as *const u32 as *const _), 4);
+impl Plan {
+    /// La añade a «Aplicaciones instaladas» de Windows.
+    fn anotar(&self) -> R<()> {
+        let clave = format!(r"{DESINSTALAR}\VisualCarf-{}", self.id);
+        let quitar = format!("\"{}\"", self.destino.join(QUITAR).display());
+        let web = self.ficha["web"].as_str().unwrap_or_default();
+        for (n, v) in [
+            ("DisplayName", self.nombre.as_str()),
+            ("DisplayVersion", &self.version),
+            ("DisplayIcon", &self.ejecutable().to_string_lossy()),
+            ("InstallLocation", &self.destino.to_string_lossy()),
+            ("UninstallString", &quitar),
+            ("QuietUninstallString", &format!("{quitar} /S")),
+            ("Publisher", if self.autor.is_empty() { &self.nombre } else { &self.autor }),
+            ("URLInfoAbout", web),
+        ] {
+            if !v.is_empty() {
+                poner(&clave, n, v)?;
+            }
         }
+        for (n, v) in [("EstimatedSize", (self.bytes() / 1024) as u32), ("NoModify", 1), ("NoRepair", 1)] {
+            unsafe {
+                let _ = RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(&clave), &HSTRING::from(n), REG_DWORD.0, Some(&v as *const u32 as *const _), 4);
+            }
+        }
+        Ok(())
     }
-    Ok(())
+}
+fn leer_registro(raiz: HKEY, clave: &str, nombre: &str) -> Option<String> {
+    let mut b = [0u16; 1024];
+    let mut n = size_of_val(&b) as u32;
+    let r = unsafe { RegGetValueW(raiz, &HSTRING::from(clave), &HSTRING::from(nombre), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as *mut _), Some(&mut n)) };
+    if r == ERROR_SUCCESS { unsafe { PCWSTR(b.as_ptr()).to_string() }.ok() } else { None }
 }
 
 fn hay_webview2() -> bool {
     let clave = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
-    let version = |raiz: HKEY, rama: &str| {
-        let mut b = [0u16; 64];
-        let mut n = size_of_val(&b) as u32;
-        let r = unsafe {
-            RegGetValueW(raiz, &HSTRING::from(format!(r"{rama}\{clave}")), w!("pv"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as *mut _), Some(&mut n))
-        };
-        r == ERROR_SUCCESS && {
-            let v = unsafe { PCWSTR(b.as_ptr()).to_string() }.unwrap_or_default();
-            !v.is_empty() && v != "0.0.0.0"
-        }
-    };
+    let version = |raiz, rama: &str| leer_registro(raiz, &format!(r"{rama}\{clave}"), "pv").is_some_and(|v| !v.is_empty() && v != "0.0.0.0");
     version(HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node") || version(HKEY_LOCAL_MACHINE, "SOFTWARE") || version(HKEY_CURRENT_USER, "Software")
 }
 

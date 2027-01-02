@@ -485,6 +485,17 @@ export interface Rol {
 /** Rol que siempre existe y puede con todo. */
 export const ADMINISTRADOR = 'admin'
 
+export interface Paquete {
+  autor?: string
+  correo?: string
+  web?: string
+  /** La primera línea es el resumen. */
+  descripcion?: string
+  /** Apartado del menú de Linux. */
+  categoria?: string
+  /** Si las hay, el instalador de Windows pide aceptarlas. */
+  condiciones?: string
+}
 export interface Proyecto {
   formato: 1
   id: string
@@ -499,6 +510,8 @@ export interface Proyecto {
   navegacion?: 'lateral' | 'ninguna'
   /** Icono junto al reloj. Con `cerrar`, la aplicación sigue ahí al cerrar su ventana. */
   bandeja?: 'icono' | 'cerrar'
+  /** Lo que se cuenta de la aplicación en sus instaladores. */
+  paquete?: Paquete
   formularios: Formulario[]
   informes?: Informe[]
   procedimientos?: Procedimiento[]
