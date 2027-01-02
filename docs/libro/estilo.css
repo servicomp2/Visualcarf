@@ -1,0 +1,139 @@
+:root { --acento: #005961; --ambar: #ffbe45; --marfil: #fffdf5; --fondo: #f4f8f8; --borde: #77898b; --texto: #162e33; --segundo: #486166; }
+@page { size: 190mm 235mm; margin: 24mm 20mm 21mm 20mm; font-family: 'IBM Plex Sans'; font-size: 8pt; font-weight: 500; color: #005961; }
+@page :left { margin-left: 18mm; margin-right: 24mm; }
+@page :right { margin-left: 24mm; margin-right: 18mm; }
+@page lisa { margin: 0; }
+@page lisa:left { margin: 0; }
+@page lisa:right { margin: 0; }
+@page contenido:left { @bottom-left { content: counter(page); } }
+@page contenido:right { @bottom-right { content: counter(page); } }
+* { box-sizing: border-box; }
+html { font: 9.6pt/1.5 'IBM Plex Sans', sans-serif; color: var(--texto); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; hyphens: auto; }
+a { color: inherit; text-decoration: none; }
+p { margin: 0 0 2.6mm; orphans: 2; widows: 2; }
+h1, h2, h3, h4 { line-height: 1.2; break-after: avoid; break-inside: avoid; hyphens: none; text-wrap: balance; }
+i, em { font-style: italic; }
+
+/* Portada, créditos y partes */
+.portada, .creditos, .abre-parte, .abre { page: lisa; width: 190mm; height: 234.9mm; position: relative; overflow: hidden; }
+.portada { background: var(--acento); color: var(--marfil); padding: 26mm 22mm; break-after: page; }
+.portada .logo { width: 62mm; display: block; }
+.pieza { background: var(--ambar); border-radius: 17%/23%; }
+.portada .pieza { position: absolute; right: -14mm; top: 62mm; width: 74mm; height: 55.5mm; }
+.portada h1 { position: absolute; left: 22mm; top: 122mm; margin: 0; font-size: 46pt; font-weight: 700; line-height: 1.02; }
+.portada .sub { position: absolute; left: 22mm; top: 162mm; width: 118mm; font-size: 15pt; line-height: 1.35; }
+.portada .autor { position: absolute; left: 22mm; bottom: 24mm; margin: 0; font-size: 11pt; font-weight: 500; }
+.portada .edicion { position: absolute; right: 22mm; bottom: 24mm; margin: 0; font-size: 11pt; font-weight: 500; }
+.creditos { break-after: page; }
+.creditos div { position: absolute; left: 22mm; bottom: 26mm; width: 112mm; font-size: 8.6pt; color: var(--segundo); }
+.creditos img { width: 42mm; margin-bottom: 8mm; }
+.abre-parte { background: var(--acento); color: var(--marfil); padding: 42mm 22mm 0; break-before: right; break-after: page; }
+.abre-parte .pieza { width: 26mm; height: 19.5mm; margin-bottom: 14mm; }
+.abre-parte > p { font-size: 13pt; font-weight: 500; margin: 0 0 1mm; }
+.abre-parte h1 { font-size: 34pt; margin: 0 0 7mm; }
+.abre-parte .intro { font-size: 11.5pt; width: 118mm; margin-bottom: 12mm; }
+.abre-parte ul { list-style: none; margin: 0; padding: 0; width: 132mm; }
+.abre-parte li a { display: flex; gap: 4mm; padding: 2mm 0; font-size: 11pt; }
+.abre-parte li b { width: 8mm; }
+.abre-parte li span { flex: 1; }
+.abre-parte li i, .abre li i, .contenido i { font-style: normal; font-variant-numeric: tabular-nums; }
+
+/* Apertura de capítulo */
+.abre { break-before: page; break-after: page; }
+.abre .banda { height: 92mm; background: var(--acento); color: var(--marfil); position: relative; }
+.abre .num { position: absolute; left: 20mm; top: 13mm; font-size: 92pt; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.abre .banda .pieza { position: absolute; right: 20mm; top: 18mm; width: 22mm; height: 16.5mm; }
+.abre .banda h1 { position: absolute; left: 21mm; right: 20mm; bottom: 11mm; margin: 0; font-size: 27pt; font-weight: 700; }
+.abre .bajo { padding: 11mm 20mm 0 21mm; }
+.abre .entrada { font-size: 12pt; line-height: 1.5; margin-bottom: 9mm; }
+.abre .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 11mm; }
+.abre h4 { margin: 0 0 3mm; font-size: 11pt; color: var(--acento); }
+.abre ul { margin: 0; padding: 0; list-style: none; }
+.abre .dos > div:first-child li { padding-left: 5mm; position: relative; margin-bottom: 1.8mm; }
+.abre .dos > div:first-child li::before { content: ''; position: absolute; left: 0; top: 1.9mm; width: 2.4mm; height: 1.8mm; border-radius: .5mm; background: var(--ambar); }
+.secciones a { display: flex; gap: 3mm; margin-bottom: 1.8mm; }
+.secciones span { flex: 1; }
+.secciones i { color: var(--segundo); }
+
+/* Contenido */
+.contenido { page: contenido; break-before: right; }
+.contenido h1 { font-size: 27pt; color: var(--acento); margin: 0 0 8mm; }
+.contenido .parte { margin: 6mm 0 2mm; font-size: 11pt; font-weight: 700; color: var(--acento); break-after: avoid; }
+.contenido .parte span { font-weight: 500; margin-right: 2mm; }
+.contenido .cap { font-weight: 500; margin-top: 2mm; break-after: avoid; }
+.contenido .cap a, .contenido .sec a { display: flex; }
+.contenido .cap b { width: 9mm; }
+.contenido .cap span, .contenido .sec span { flex: 1; }
+.contenido .sec { padding-left: 9mm; font-size: 8.7pt; line-height: 1.45; color: var(--segundo); }
+
+/* Cuerpo */
+.cuerpo { break-before: page; }
+.cuerpo h2 { font-size: 15.5pt; color: var(--acento); margin: 7.5mm 0 2.6mm; }
+.cuerpo h2 .n { font-weight: 500; margin-right: 1mm; }
+.cuerpo > h2:first-child { margin-top: 0; }
+.cuerpo h3 { font-size: 11.3pt; margin: 5mm 0 1.6mm; }
+.cuerpo ul, .cuerpo ol { margin: 0 0 3mm; padding-left: 6mm; }
+.cuerpo li { margin-bottom: 1.1mm; }
+.cuerpo li::marker { color: var(--acento); }
+.cuerpo ol { list-style: none; counter-reset: paso; padding-left: 9mm; }
+.cuerpo ol > li { counter-increment: paso; position: relative; margin-bottom: 2mm; break-inside: avoid; }
+.cuerpo ol > li::before { content: counter(paso); position: absolute; left: -9mm; top: .2mm; width: 5.4mm; height: 5.4mm; border-radius: 50%; background: var(--acento); color: #fff; font-size: 8pt; font-weight: 700; line-height: 5.4mm; text-align: center; }
+code { font: 500 .92em 'IBM Plex Mono', monospace; color: #00474e; hyphens: none; overflow-wrap: anywhere; }
+kbd { font: 500 .88em 'IBM Plex Sans'; border: .25mm solid var(--borde); border-radius: 1mm; padding: 0 1.2mm; background: #fff; white-space: nowrap; }
+.ancla { position: relative; }
+
+figure { margin: 4mm 0 5mm; break-inside: avoid; text-align: center; }
+figure img { display: inline-block; max-height: 118mm; object-fit: contain; border: .25mm solid #c9d5d6; border-radius: 1mm; }
+figcaption { margin-top: 1.8mm; font-size: 8.5pt; line-height: 1.4; color: var(--segundo); text-align: left; }
+figcaption b { color: var(--acento); margin-right: 1mm; }
+
+table { width: 100%; border-collapse: collapse; margin: 2.5mm 0 4.5mm; font-size: 8.8pt; line-height: 1.4; }
+th { text-align: left; font-weight: 700; color: #fff; background: var(--acento); padding: 1.5mm 2.2mm; }
+td { padding: 1.4mm 2.2mm; vertical-align: top; border-bottom: .2mm solid #c9d5d6; }
+tr { break-inside: avoid; }
+thead { display: table-header-group; break-after: avoid; }
+tbody tr:nth-child(even) td { background: var(--fondo); }
+table.ref td:first-child { width: 36%; }
+table.ref.tres td:first-child { width: 25%; }
+table.ref.tres td:nth-child(2) { width: 22%; }
+.valores { display: block; color: var(--segundo); font-size: 8pt; }
+
+.codigo { margin: 2.5mm 0 4mm; border: .25mm solid #c9d5d6; border-radius: 1.4mm; background: var(--fondo); break-inside: avoid; overflow: hidden; }
+.codigo.largo { break-inside: auto; }
+.codigo .rotulo { font-size: 8pt; font-weight: 500; color: var(--segundo); padding: 1.2mm 3mm; border-bottom: .25mm solid #c9d5d6; background: #fff; }
+.codigo pre { margin: 0; padding: 2.4mm 3mm; font: 8.1pt/1.5 'IBM Plex Mono', monospace; white-space: pre-wrap; hyphens: none; }
+.codigo i { font-style: normal; }
+.codigo .clave { color: #1b4fa8; }
+.codigo .texto { color: #9a3412; }
+.codigo .nota { color: #17673d; }
+.codigo .dato { color: var(--acento); font-weight: 500; }
+
+/* Recuadros */
+.caja { margin: 3.5mm 0 4.5mm; border-radius: 2mm; background: var(--fondo); break-inside: avoid; }
+.caja .cabeza { padding: 2.6mm 4mm 0; font-size: 9.8pt; break-after: avoid; }
+.caja .cabeza span { font-weight: 700; color: var(--acento); }
+.caja .cabeza b { font-weight: 500; }
+.caja .dentro { padding: 1.2mm 4mm 2.2mm; }
+.caja .dentro > :last-child { margin-bottom: 1mm; }
+.consejo { background: #eaf4ee; } .consejo .cabeza span { color: #17673d; }
+.atencion { background: #fff3d9; } .atencion .cabeza span { color: #864900; }
+.practica, .preguntas, .ejercicios, .resumen { border: .35mm solid var(--acento); background: #fff; }
+.practica .cabeza, .preguntas .cabeza, .ejercicios .cabeza, .resumen .cabeza { background: var(--acento); color: #fff; padding: 1.8mm 4mm; border-radius: 1.4mm 1.4mm 0 0; }
+.practica .cabeza span, .preguntas .cabeza span, .ejercicios .cabeza span, .resumen .cabeza span { color: var(--ambar); margin-right: 1mm; }
+.practica .dentro, .preguntas .dentro, .ejercicios .dentro, .resumen .dentro { padding-top: 3mm; }
+
+/* Apéndices */
+.apendice { break-before: page; font-size: 9pt; }
+.titulo-apendice { border-bottom: .7mm solid var(--ambar); margin-bottom: 6mm; padding-bottom: 1mm; }
+.titulo-apendice span { font-weight: 500; color: var(--segundo); }
+.titulo-apendice h1 { font-size: 24pt; color: var(--acento); margin: 0 0 2mm; }
+.apendice h2 { font-size: 13.5pt; }
+.ficha { margin-bottom: 5mm; }
+.ficha h3 small { font: 500 8.5pt 'IBM Plex Mono'; color: var(--segundo); margin-left: 1mm; }
+.ficha p { break-after: avoid; } .ficha .eventos { font-size: 8.6pt; break-after: auto; break-before: avoid; }
+dl { margin: 0; } dt { font-weight: 700; color: var(--acento); margin-top: 2.4mm; break-after: avoid; } dd { margin: 0; } dd p { margin: 0; }
+.alfabetico { columns: 3; column-gap: 6mm; font-size: 8.3pt; line-height: 1.4; }
+.alfabetico p { margin: 0 0 .6mm; padding-left: 3mm; text-indent: -3mm; hyphens: none; }
+.alfabetico .letra { font-size: 12pt; font-weight: 700; color: var(--acento); margin: 3mm 0 1mm; break-after: avoid; }
+table:not(.ref) { break-inside: avoid; }

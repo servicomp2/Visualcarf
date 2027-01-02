@@ -1,0 +1,10 @@
+[
+ {"id":"parte-1","rotulo":"Parte 1","titulo":"Primeros pasos","entrada":"Instalas VisualCarf, conoces su pantalla y terminas tu primera aplicación.","capitulos":["1","2","3","4"]},
+ {"id":"parte-2","rotulo":"Parte 2","titulo":"Los datos","entrada":"Aprendes a guardar la información en orden, a relacionarla y a sacar respuestas de ella.","capitulos":["5","6","7","8","9"]},
+ {"id":"parte-3","rotulo":"Parte 3","titulo":"Las pantallas","entrada":"Dibujas los formularios, eliges los controles y decides cómo se ven y cómo se recorren.","capitulos":["10","11","12","13"]},
+ {"id":"parte-4","rotulo":"Parte 4","titulo":"El comportamiento","entrada":"Con bloques, y sin escribir código, decides qué hace la aplicación en cada momento.","capitulos":["14","15","16","17","18","19"]},
+ {"id":"parte-5","rotulo":"Parte 5","titulo":"Resultados y seguridad","entrada":"Gráficos, informes, usuarios y copias: lo que convierte un programa en una herramienta de trabajo.","capitulos":["20","21","22"]},
+ {"id":"parte-6","rotulo":"Parte 6","titulo":"Programar con código","entrada":"Para cuando los bloques no bastan. Es opcional: todo lo anterior funciona sin esta parte.","capitulos":["23","24","25","26","27"]},
+ {"id":"parte-7","rotulo":"Parte 7","titulo":"Entregar la aplicación","entrada":"Creas los instaladores, los repartes y mantienes el programa al día.","capitulos":["28","29","30"]},
+ {"id":"apendices","rotulo":"Referencia","titulo":"Apéndices","entrada":"Para consultar. Las tablas de los cinco primeros salen del propio programa.","capitulos":["A","B","C","D","E","F","G","H","I","J"]}
+]

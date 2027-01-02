@@ -668,6 +668,8 @@ def aplicacion():
         n.ventana(2)
         n.escribe("[aria-label=numExistencia], [data-nombre=numExistencia] input", "-4")
         n.clic("button", "Guardar")
+        # El motivo se ve con el cursor en el control; sin gestor de ventanas, la aplicación no llega a tenerlo.
+        n.js("document.querySelector('.motivo').style.display = 'block'")
         time.sleep(0.6)
         n.foto("app-validacion")
     except BaseException:
