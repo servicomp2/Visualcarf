@@ -5363,7 +5363,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-datos"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "argon2",
  "futures-util",
@@ -5376,7 +5376,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-informes"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "base64 0.22.1",
  "miniz_oxide 0.8.9",
@@ -5389,7 +5389,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-instalador"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "embed-resource",
  "flate2",
@@ -5400,7 +5400,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-motor"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "base64 0.22.1",
  "gio",
@@ -5420,7 +5420,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-proyecto"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "backhand",
  "base64 0.22.1",
@@ -5433,7 +5433,7 @@ dependencies = [
 
 [[package]]
 name = "vcarf-puente"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "gtk",
  "serde",
@@ -5466,7 +5466,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "visualcarf"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anthropic",
  "calamine",

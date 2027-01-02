@@ -72,6 +72,11 @@ class Navegador:
 
     def clic(self, selector, texto=None):
         e = self.espera(selector, texto)
+        # Un botón apagado no hace nada: «Crear tabla» lo está hasta que la base se conecta.
+        fin = time.time() + 8
+        while self.js("return !!arguments[0].disabled", e):
+            assert time.time() < fin, f"Sigue apagado {selector} {texto or ''}"
+            time.sleep(0.05)
         self._pedir("POST", f"/element/{e[ELEMENTO]}/click", {})
 
     def escribe(self, selector, valor):

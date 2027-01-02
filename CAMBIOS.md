@@ -1,6 +1,8 @@
 # Cambios
 
 ## Sin publicar
+
+## 0.0.6 (2027-01-01)
 - Escribir código al estilo de Visual Basic 6, para quien lo necesite: en los eventos, en módulos y en clases. Los bloques siguen siendo la
   forma normal de trabajar; el código está oculto y se activa en **Configuración > Entorno**.
 - Editor con colores, sugerencias, sangrado automático y errores marcados en su línea, también los de las consultas.

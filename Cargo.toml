@@ -4,7 +4,7 @@ members = ["crates/datos", "crates/informes", "crates/instalador", "crates/proye
 default-members = ["crates/datos", "crates/informes", "crates/proyecto", "crates/puente"]
 
 [workspace.package]
-version = "0.0.5"
+version = "0.0.6"
 edition = "2024"
 authors = ["Cesar Augusto Rojas Fuenmayor"]
 repository = "https://github.com/servicomp2/Visualcarf"
