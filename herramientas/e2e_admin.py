@@ -161,7 +161,7 @@ def usar_datos(n):
     marcado = lambda quien, valor: n.cumple(f"return document.querySelector(\"[aria-label='deuda: {quien}']:not(:disabled)\")?.value === '{valor}'", f"deuda: {quien} {valor}")
     marcado("decimales", 4)
     cambia(n, "[aria-label='deuda: decimales']", "0")
-    n.espera(".encima p", "sin perder cifras")
+    n.cumple("return document.querySelector('.encima p')?.innerText.includes('no cabe sin perder cifras: «5.25»')", "avisa de lo que se perdería")
     n.clic(".encima button", "Aceptar")
     marcado("decimales", 4)
     cambia(n, "[aria-label='deuda: decimales']", "2")

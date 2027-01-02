@@ -246,7 +246,7 @@ def usar(n):
     pulsar("btnExacto")
     n.cumple("return /^Sí Sí 12345678901234567[.,]8902 1[.,]31[.] 10000000 no cabe: el máximo son 7 cifras enteras y 2 decimales[.]$/.test(document.querySelector('[data-nombre=lblEstado]').innerText.trim())", "cálculo exacto y aviso si no cabe")
     pulsar("btnFormula")
-    texto(n, "lblEstado", "102.3")
+    n.cumple("return /^102[.,]3$/.test(document.querySelector('[data-nombre=lblEstado]').innerText.trim())", "fórmula con redondeo")
     pulsar("btnFactura")
     texto(n, "lblEstado", "Total 25. La cantidad tiene que ser positiva.")
     pulsar("btnPregunta")

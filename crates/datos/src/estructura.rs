@@ -240,8 +240,20 @@ impl Base {
         }
         let Some(uno) = malos.first() else { return Ok(()) };
         let muestra: String = uno.chars().take(40).collect();
-        let cuales = if a == Tipo::Texto { "no caben en un texto de 255 letras" } else if a == Tipo::Decimal && c.tipo == a { "no caben sin perder cifras" } else { "no se pueden convertir" };
-        Err(Error::Invalido(format!("Hay {} valores de «{}» que {cuales}. Por ejemplo: «{muestra}». Corrígelos y vuelve a intentarlo.", malos.len(), c.nombre)))
+        let uno_solo = malos.len() == 1;
+        let cuales = match (a, uno_solo) {
+            (Tipo::Texto, true) => "no cabe en un texto de 255 letras",
+            (Tipo::Texto, false) => "no caben en un texto de 255 letras",
+            (Tipo::Decimal, true) if c.tipo == a => "no cabe sin perder cifras",
+            (Tipo::Decimal, false) if c.tipo == a => "no caben sin perder cifras",
+            (_, true) => "no se puede convertir",
+            (_, false) => "no se pueden convertir",
+        };
+        Err(Error::Invalido(if uno_solo {
+            format!("Hay un valor de «{}» que {cuales}: «{muestra}». Corrígelo y vuelve a intentarlo.", c.nombre)
+        } else {
+            format!("Hay {} valores de «{}» que {cuales}. Por ejemplo: «{muestra}». Corrígelos y vuelve a intentarlo.", malos.len(), c.nombre)
+        }))
     }
 
     /// Añade un campo que SQLite solo admite rehaciendo la tabla.
