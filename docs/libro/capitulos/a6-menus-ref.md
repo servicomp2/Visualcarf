@@ -14,7 +14,7 @@ Los menús de VisualCarf, de izquierda a derecha. Lo señalado con * aparece al 
 | **Base de datos** | Tabla y consulta nuevas, administrar, diagrama, órdenes SQL\*, importar, exportar a SQL, conexión |
 | **Depurar** | Ejecutar, ejecutar sin depurar, detener, pausar, paso a paso, paso sin entrar, paneles de errores y de salida |
 | **Herramientas** | Asistente, configuración |
-| **Ayuda** | Buscar actualizaciones, acerca de VisualCarf |
+| **Ayuda** | Manual de usuario, referencias del lenguaje, buscar actualizaciones, acerca de VisualCarf |
 
 ## Los atajos
 

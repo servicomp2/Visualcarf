@@ -549,7 +549,7 @@ def ordenes_sql(n):
     n.escribe("[aria-label='Orden SQL']", "SELECT ciudad, COUNT(*) AS cuantos FROM clientes GROUP BY ciudad ORDER BY cuantos DESC")
     n.clic(".editor button", "Ejecutar")
     n.cumple("return document.querySelectorAll('.editor table tbody tr').length > 2", "el resultado")
-    n.foto("sql", ".editor", hasta=420)
+    n.foto("sql", ".editor", hasta=530)
 
 
 @escena
