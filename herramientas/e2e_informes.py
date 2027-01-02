@@ -183,33 +183,46 @@ def abrir_en_aplicacion(ruta):
                                "anclas": {"izquierda": True, "derecha": False, "arriba": True, "abajo": False}, "clic": list(a)}
     num = {**boton("numCliente", 10), "tipo": "numero", "y": 20, "inicial": "2"}
     num.pop("clic"), num.pop("texto")
-    f = {"id": "f", "nombre": "frmInicio", "titulo": "Inicio", "ancho": 460, "alto": 160, "enMenu": True, "tabla": None, "controles": [
+    f = {"id": "f", "nombre": "frmInicio", "titulo": "Inicio", "ancho": 460, "alto": 200, "enMenu": True, "tabla": None, "controles": [
         num, boton("Ver", 10, {"tipo": "informe", "informe": i["id"], "modo": "ver", "filtro": filtro("{numCliente}")}),
         boton("Pdf", 140, {"tipo": "informe", "informe": i["id"], "modo": "pdf", "filtro": filtro("3")}),
-        boton("Imprimir", 270, {"tipo": "informe", "informe": i["id"], "modo": "imprimir", "filtro": filtro("1")})]}
+        boton("Imprimir", 270, {"tipo": "informe", "informe": i["id"], "modo": "imprimir", "filtro": filtro("1")}),
+        {**boton("VerCodigo", 10), "y": 120}, {**boton("PdfCodigo", 140), "y": 120}]}
+    # Lo mismo, pedido desde el código.
+    f["codigo"] = f"""Private Sub VerCodigo_Click()
+    Reports.{i["nombre"]}.Where("cliente", "=", numCliente.Value).Show
+End Sub
+
+Private Sub PdfCodigo_Click()
+    Reports.{i["nombre"]}.Where("cliente", "=", 3).Export "pdf"
+End Sub
+"""
     p.update(formularios=[f], inicio="f")
-    ruta.write_text(json.dumps(p))
+    escrito = ruta.with_suffix(".origen")
+    escrito.write_text(json.dumps(p))
+    subprocess.run(["node", RAIZ / "herramientas/traducir.mjs", escrito, ruta], check=True)
     n = Navegador(MOTOR, ["--proyecto", str(ruta)])
     try:
-        n.clic("[data-nombre] button", "Ver")
-        n.ventana(2)
-        # El dato que se pide, junto con el filtro del botón.
-        n.espera(".dialogo .hoja input")
-        n.js("const e = document.querySelector('.dialogo .hoja input'); e.value = '2026-02-01'; e.dispatchEvent(new Event('input', {bubbles: true}))")
-        n.clic(".dialogo button", "Aceptar")
-        esperadas = sum(v[0] == 2 and v[1] >= "2026-02-01" for v in VENTAS)
-        n.espera(".visor .cuantos", f"{esperadas} registros")
-        t = n.js("return document.querySelector('.visor').textContent")
-        assert "Bruno Peña" in t and "Ana Muñoz" not in t
-        n.captura("i10-aplicacion")
-        cerrar(n)
-        (SALIDA / "ventas-por-cliente.pdf").unlink()
-        n.clic("[data-nombre] button", "Pdf")
-        n.ventana(2)
-        n.clic(".dialogo button", "Aceptar")
-        _, texto = pdf("ventas-por-cliente.pdf")
-        assert "Carla Ibáñez" in texto and "Bruno" not in texto
-        cerrar(n)
+        for ver, en_pdf in (("Ver", "Pdf"), ("VerCodigo", "PdfCodigo")):
+            n.clic("[data-nombre] button", ver)
+            n.ventana(2)
+            # El dato que se pide, junto con el filtro del botón.
+            n.espera(".dialogo .hoja input")
+            n.js("const e = document.querySelector('.dialogo .hoja input'); e.value = '2026-02-01'; e.dispatchEvent(new Event('input', {bubbles: true}))")
+            n.clic(".dialogo button", "Aceptar")
+            esperadas = sum(v[0] == 2 and v[1] >= "2026-02-01" for v in VENTAS)
+            n.espera(".visor .cuantos", f"{esperadas} registros")
+            t = n.js("return document.querySelector('.visor').textContent")
+            assert "Bruno Peña" in t and "Ana Muñoz" not in t
+            n.captura("i10-aplicacion")
+            cerrar(n)
+            (SALIDA / "ventas-por-cliente.pdf").unlink()
+            n.clic("[data-nombre] button", en_pdf)
+            n.ventana(2)
+            n.clic(".dialogo button", "Aceptar")
+            _, texto = pdf("ventas-por-cliente.pdf")
+            assert "Carla Ibáñez" in texto and "Bruno" not in texto
+            cerrar(n)
         # Lo que saldría por la impresora: las mismas páginas, a su medida.
         n.clic("[data-nombre] button", "Imprimir")
         n.ventana(2)
