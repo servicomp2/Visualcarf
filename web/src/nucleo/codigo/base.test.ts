@@ -123,3 +123,16 @@ describe('código: base de datos', () => {
     expect(r.consultas.map((c) => [c.sitio.linea, c.sql, c.datos])).toEqual([[5, 'SELECT * FROM "Clientes" ORDER BY y', 0], [5, 'SELECT * FROM "Clientes" WHERE (x = ?)', 2], [6, 'DELETE FROM z', 0]])
   })
 })
+
+describe('código: transacciones una dentro de otra', () => {
+  const cuantos = () => db.prepare('SELECT COUNT(*) AS n FROM Clientes').all()[0].n
+  const anade = 'DB.Execute "INSERT INTO Clientes (nombre) VALUES (\'X\')"\n'
+  it('se guardan con la de fuera', async () => {
+    await da(`DB.BeginTrans\n${anade}DB.BeginTrans\n${anade}DB.CommitTrans\nDB.CommitTrans`)
+    expect(cuantos()).toBe(5)
+  })
+  it('si la de dentro se deshace, no se guarda nada', async () => {
+    await expect(da(`DB.BeginTrans\n${anade}DB.BeginTrans\n${anade}DB.Rollback\nDB.CommitTrans`)).rejects.toThrow('no se ha guardado nada')
+    expect(cuantos()).toBe(3)
+  })
+})

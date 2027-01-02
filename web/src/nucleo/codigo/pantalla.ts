@@ -1,7 +1,7 @@
 // El formulario y sus controles, vistos desde el código.
 import { cadena } from '../decimal'
 import { Fallo } from '../valores'
-import { CATALOGO, type Aspecto, type Columna, type Control, type Fila, type Formulario, type Procedimiento, type Tabla, type TipoControl, type Valor } from '../modelo'
+import { type Accion, CATALOGO, type Aspecto, type Columna, type Control, type Fila, type Formulario, type Procedimiento, type Tabla, type TipoControl, type Valor } from '../modelo'
 import { aCampo, deBase, Registro, type BaseCodigo } from './base'
 import { Objeto, type Ahora, type Miembro, type Miembros } from './objetos'
 import { Coleccion, esNumero, Fecha, Lista, logico, numero, texto, type Dato } from './valores'
@@ -18,6 +18,16 @@ export interface Puente {
   poner: (id: string, v: Valor) => void
   enfocar: (id: string) => Promise<void>
   error: (id: string, motivo?: string | null) => string
+  /** Cumple sus reglas. */
+  valido: (id: string) => boolean
+  /** Un campo del registro elegido en una tabla, también los calculados. */
+  dato: (id: string, campo: string) => Dato
+  /** Todos los valores de una columna de una tabla que se edita. */
+  columna: (id: string, campo: string) => Dato[] | null
+  /** Las variables de los bloques de este formulario. */
+  variable: (n: string, v?: Valor) => Dato
+  /** Lo que el formulario y la aplicación saben hacer con bloques. */
+  accion: (a: Accion) => Promise<void>
   pagina: (id: string, n?: number) => number
   /** Registro elegido en una tabla, un árbol o una lista. */
   elegido: (id: string) => Fila | null
@@ -113,6 +123,8 @@ const DATO: Miembros<ControlCodigo> = {
   Value: { lee: (o) => o.valor, pone: (o, v) => void (o.valor = v) },
   Locked: propiedad('soloLectura', 'logico'),
   /** El aviso rojo junto al control. Vacío, lo quita. */
+  /** Si lo escrito cumple sus reglas. */
+  Valid: { lee: (o) => o.p.valido(o.id) },
   ErrorText: { lee: (o) => o.p.error(o.id), pone: (o, v) => void o.p.error(o.id, texto(v) || null) },
 }
 const LIMPIA: Miembros<ControlCodigo> = { Clear: { llama: (o) => void (o.valor = o.tipo === 'booleano' ? false : null) } }
@@ -164,10 +176,21 @@ const MARCADAS: Miembros<ControlCodigo> = {
 const TABLA: Miembros<ControlCodigo> = {
   /** El registro elegido, o Nothing. */
   Row: { lee: (o) => o.registro() },
+  /** Un campo del registro elegido, o nada si no hay ninguno. */
+  Field: { datos: [1, 1], llama: (o, [n]) => o.p.dato(o.id, texto(n)) },
   Refresh: { llama: (o) => o.p.releer() },
 }
 const EDITABLE: Miembros<ControlCodigo> = {
   RowCount: { lee: (o) => o.p.filas(o.id)?.length ?? 0 },
+  /** Los valores de una columna, para sumarlos: Sum(tblLineas.Column("total")). */
+  Column: {
+    datos: [1, 1],
+    llama(o, [n]) {
+      const l = o.p.columna(o.id, texto(n))
+      if (!l) throw new Fallo(`«${o.nombre}» no es una tabla que se edite, o no tiene la columna «${texto(n)}».`)
+      return new Lista(l)
+    },
+  },
 }
 
 const POR_TIPO: Partial<Record<TipoControl, Miembros<ControlCodigo>[]>> = {

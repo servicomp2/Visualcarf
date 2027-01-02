@@ -259,3 +259,28 @@ describe('código: cálculo exacto', () => {
     expect(await da('F = Round(2.5, 0, "par") & Round(2.5) & Round(2.9, 0, "cortar") & Round(2.1, 0, "alejar")')).toBe('2323')
   })
 })
+
+describe('código: vueltas, listas y consultas al depurar', () => {
+  it('Continue pasa a la vuelta siguiente', async () => {
+    expect(await da('Dim i, s\nFor i = 1 To 5\nIf i Mod 2 = 0 Then Continue For\ns = s & i\nNext\nF = s')).toBe('135')
+    expect(await da('Dim i, s\nDo While i < 5\ni = i + 1\nIf i = 3 Then Continue Do\ns = s & i\nLoop\nF = s')).toBe('1245')
+    expect(await da('Dim x, s\nFor Each x In Array(1, 2, 3)\nTry\nIf x = 2 Then Continue For\ns = s & x\nCatch\nEnd Try\nNext\nF = s')).toBe('13')
+    expect(dentro('Continue For')[0]).toContain('tiene que ir dentro de un For')
+  })
+  it('calcula con listas', async () => {
+    expect(await da('F = Sum(Array(1, 2.5, Nothing), 1) & "|" & CountA(Array("a", "", Nothing)) & "|" & Max(Array(3, 9)) & "|" & PadLeft(7, 3, "0")')).toBe('4,5|1|9|007')
+  })
+  it('consulta con las variables de ese momento, sin cambiarlas', async () => {
+    const t = traducir([{ nombre: 'M', clase: 'modulo', codigo: 'Dim suya\nFunction F(n)\nDim total\ntotal = n * 2\nsuya = 5\nF = total\nEnd Function\nFunction Mas(x)\nMas = x + suya\nEnd Function' }], contexto, true)
+    const vistos: string[] = []
+    const m: Maquina = new Maquina(t.programa, {
+      async paso(l, v) {
+        if (l.linea !== 6) return
+        vistos.push(Object.keys(v.variables()).join(), texto(await v.evaluar(t.expresion('M', 'F', 'Mas(total) + n'))))
+      },
+    } as Anfitrion)
+    expect(await m.llamarEn('M', 'F', [4])).toBe(8)
+    expect(vistos[0].split(',')).toEqual(expect.arrayContaining(['n', 'total', 'suya']))
+    expect(vistos[1]).toBe('17')
+  })
+})

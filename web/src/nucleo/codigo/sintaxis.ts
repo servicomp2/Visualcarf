@@ -41,6 +41,7 @@ export type Orden = Sitio & (
   | { t: 'con'; que: Expresion; cuerpo: Orden[] }
   | { t: 'intentar'; cuerpo: Orden[]; fallo: Orden[] | null; siempre: Orden[] | null }
   | { t: 'salir'; de: 'for' | 'do' | 'sub' | 'function' | 'property' }
+  | { t: 'otra'; de: 'for' | 'do' }
   | { t: 'devolver'; valor: Expresion | null }
   | { t: 'etiqueta' | 'ir'; n: string }
   | { t: 'alfallar'; que: 'ir' | 'seguir' | 'nada'; n: string }
@@ -65,7 +66,7 @@ export interface Arbol {
   rutinas: Rutina[]
 }
 
-const RESERVADAS = new Set('and as byref byval call case const dim do each else elseif end exit false for function get goto if in is let like loop mod new next not nothing null on optional or private property public redim resume return select set static step sub then to true try catch finally until wend while with xor'.split(' '))
+const RESERVADAS = new Set('and as byref byval call case const continue dim do each else elseif end exit false for function get goto if in is let like loop mod new next not nothing null on optional or private property public redim resume return select set static step sub then to true try catch finally until wend while with xor'.split(' '))
 export const esReservada = (s: string) => RESERVADAS.has(s.toLowerCase())
 /** Palabras que cierran un bloque y las que lo abren. */
 const CIERRES: Record<string, string> = { if: 'If', select: 'Select Case', with: 'With', try: 'Try', sub: 'Sub', function: 'Function', property: 'Property' }
@@ -428,6 +429,13 @@ class Analizador {
         l.i++
         return lista({ ...s, t: 'salir', de: de as 'for' })
       }
+      case 'continue': {
+        l.i++
+        const de = l.p.v.toLowerCase()
+        if (de !== 'for' && de !== 'do') l.alto('Después de Continue va For o Do.')
+        l.i++
+        return lista({ ...s, t: 'otra', de })
+      }
       case 'return':
         l.i++
         return lista({ ...s, t: 'devolver', valor: l.fin ? null : l.expresion() })
@@ -648,6 +656,18 @@ class Analizador {
     this.cerrar('try', s)
     return { ...s, t: 'intentar', cuerpo, fallo, siempre }
   }
+}
+
+/** Una expresión suelta, para consultarla al depurar. */
+export function leerExpresion(s: string): Expresion {
+  const errores: ErrorCodigo[] = []
+  const [l, otra] = separar(s, errores)
+  const mal = errores[0]
+  if (mal || !l || otra) throw new Alto(mal?.mensaje ?? 'Escribe un solo dato o cálculo.', mal ?? { linea: 1, columna: 1, largo: 1 })
+  const x = new Lector(l)
+  const e = x.expresion()
+  x.terminar()
+  return e
 }
 
 export function analizar(codigo: string): { arbol: Arbol; errores: ErrorCodigo[] } {

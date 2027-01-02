@@ -9,25 +9,24 @@
   function consultar(e: SubmitEvent) {
     e.preventDefault()
     const t = consulta.trim()
-    // «{total}», «total * 2» o una fórmula completa.
-    if (t) d.pedir('evaluar', t.startsWith('=') ? t : /^[$\p{L}_][\p{L}\p{N}_.]*$/u.test(t) ? `={${t}}` : `=${t}`)
+    if (t) d.consultar(t)
   }
 </script>
 
 <div class="depuracion">
   <section class="datos" aria-label="Datos">
     {#if d.parada}
-      <p class="donde"><Icono nombre="pausa" medida={14} />Antes de {d.donde?.n}: <b>{accion}</b> <span>{d.parada.donde}</span></p>
+      <p class="donde"><Icono nombre="pausa" medida={14} />{#if d.parada.codigo}Línea {d.parada.codigo.linea} de <b>{d.parada.donde}</b>{:else}Antes de {d.donde?.n}: <b>{accion}</b> <span>{d.parada.donde}</span>{/if}</p>
       <table>
         <tbody>{#each d.parada.datos as v (v.nombre)}<tr><th>{v.nombre}</th><td>{v.valor}</td></tr>{:else}<tr><td>No hay datos en este momento.</td></tr>{/each}</tbody>
       </table>
     {:else}
-      <p>{d.activa ? 'La aplicación está en marcha. Pulsa el punto rojo junto a una acción para que se detenga en ella.' : ide.probando ? 'Se está ejecutando sin depurar.' : 'Pulsa el punto junto a una acción para detenerte en ella y ejecuta con F5.'}</p>
+      <p>{d.activa ? 'La aplicación está en marcha. Para que se detenga, pulsa el punto junto a una línea de código antes de que llegue a ella, o usa Pausar.' : ide.probando ? 'Se está ejecutando sin depurar.' : 'Pulsa el punto junto a una acción o una línea de código para detenerte en ella y ejecuta con F5.'}</p>
     {/if}
   </section>
   <section aria-label="Consultas">
     <form onsubmit={consultar}>
-      <input class="campo" aria-label="Consultar un dato o una fórmula" placeholder="Consultar: {'{total}'} * 2" bind:value={consulta} disabled={!d.parada} />
+      <input class="campo" aria-label="Consultar un dato o una fórmula" placeholder={d.parada?.codigo ? 'Consultar: total * 2' : 'Consultar: {total} * 2'} bind:value={consulta} disabled={!d.parada} />
       <button class="btn" disabled={!d.parada}>Ver</button>
     </form>
     {#each d.consultas as c (c.texto)}<p class="consulta"><code>{c.texto}</code><b>{c.valor}</b></p>{/each}

@@ -106,7 +106,8 @@
           base: { datos, tablas: () => tablas, iniciar: () => Lote.iniciar(), alCambiar: avisarCambio },
           usuario: () => usuario,
           abrir: async (f, registro, datos) => abrir(f.id, typeof registro === 'string' ? await buscarRegistro(f.id, registro) : registro, datos),
-          informe: (informe, condiciones, modo) => invoke('ventana_informe', { informe, condiciones: { unir: 'todas', lista: condiciones }, modo }),
+          informe: (informe, condiciones, modo) => invoke('ventana_informe', { informe, condiciones, modo }),
+          paso: depurar?.linea,
           salir: () => invoke('app_salir'),
         })
       secundaria = await invoke('ventana_inicial')

@@ -5,6 +5,7 @@
   import { claveDe, datos, Lote, mensajeError, mostrar, type Datos, type Filtro } from '../nucleo/api'
   import { componer, Corte, ejecutar, Fallo, fechaDeHoy, probar, todosLosElementos, valorDeTexto, type Ambito, type Entorno, type Evento, type Lectura } from '../nucleo/acciones'
   import { avisar, dialogo, notar, preguntar } from '../nucleo/avisos.svelte'
+  import { deBase } from '../nucleo/codigo/base'
   import { rutinaDe, unidadesDelFormulario } from '../nucleo/codigo/eventos'
   import { Detenido, FalloCodigo } from '../nucleo/codigo/maquina'
   import type { Puente } from '../nucleo/codigo/pantalla'
@@ -476,7 +477,7 @@
     },
     get antes() {
       if (!depurar) return undefined
-      return (a: Accion, ambito: Ambito) => depurar!(a, ambito.llamadas?.at(-1) ?? f.titulo, ambito.llamadas?.length ?? 0, () => aLaVistaDe(ambito), (n) => leer(n, ambito))
+      return (a: Accion, ambito: Ambito) => depurar!.accion(a, ambito.llamadas?.at(-1) ?? f.titulo, (codigo?.fondo ?? 0) + (ambito.llamadas?.length ?? 0), () => aLaVistaDe(ambito), (n) => leer(n, ambito))
     },
     preguntar: async (p) => (await dialogo({ titulo: p.titulo || f.titulo, texto: p.texto, clase: p.clase ?? 'pregunta', aceptar: p.si, cancelar: p.no })) !== null,
     pedir: (p) => dialogo({ titulo: p.titulo || f.titulo, texto: p.texto, aceptar: 'Aceptar', cancelar: 'Cancelar', entrada: { tipo: p.entrada, opciones: p.opciones, inicial: p.inicial, obligatorio: p.obligatorio } }),
@@ -554,6 +555,26 @@
       else if (motivo !== undefined) errores[id] = motivo
       return errores[id] ?? ''
     },
+    valido: (id) => motivo(vivo(id)!) === null,
+    dato(id, campo) {
+      const t = tablas.find((t) => t.nombre === vivo(id)!.tabla)
+      const k = t?.columnas.find((k) => k.nombre.toLowerCase() === campo.toLowerCase())
+      const d = detalles[id]
+      const n = k?.nombre ?? campo
+      const fila = d ? d.actual && d.completa(d.actual) : elegidas[id]
+      if (!k && !d?.columna(n)) throw new Fallo(`«${vivo(id)!.nombre}» no tiene el campo «${campo}».`)
+      return k ? deBase(fila?.[n], k.tipo) : deBloque(fila?.[n] ?? null)
+    },
+    columna(id, campo) {
+      const k = tablas.find((t) => t.nombre === vivo(id)!.tabla)?.columnas.find((k) => k.nombre.toLowerCase() === campo.toLowerCase())
+      return detalles[id]?.columna(k?.nombre ?? campo)?.map((v) => (k ? deBase(v, k.tipo) : deBloque(v))) ?? null
+    },
+    variable(n, v) {
+      const suya = Object.keys(variables).find((k) => k.toLowerCase() === n.toLowerCase()) ?? n
+      if (v !== undefined) variables[suya] = v
+      return deBloque(variables[suya] ?? null)
+    },
+    accion: (a) => sinCorte(() => entorno.hacer(a, { lote: codigo!.base.lote })),
     pagina(id, n) {
       if (n === undefined) return pagina(id)
       const c = vivo(id)!

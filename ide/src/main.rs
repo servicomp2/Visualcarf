@@ -28,6 +28,8 @@ struct EnPrueba(Mutex<Option<Child>>);
 struct Depurada {
     entrada: Mutex<Option<ChildStdin>>,
     prueba: AtomicU32,
+    /// El código traducido que usa la aplicación de prueba.
+    programa: Mutex<Option<tempfile::NamedTempFile>>,
 }
 /// La que usa el motor en `depurar.rs`.
 const MARCA_DEPURAR: &str = "@vcarf ";
@@ -177,7 +179,7 @@ fn motor(app: &AppHandle, plataforma: &str, proyecto: &Value) -> Result<PathBuf,
 }
 
 #[tauri::command]
-fn ejecutar(app: AppHandle, prueba: State<'_, EnPrueba>, depurada: State<'_, Depurada>, ruta: String, proyecto: Value, depurar: bool) -> Result<(), String> {
+fn ejecutar(app: AppHandle, prueba: State<'_, EnPrueba>, depurada: State<'_, Depurada>, ruta: String, proyecto: Value, programa: Option<Value>, paradas: Value, depurar: bool) -> Result<(), String> {
     let local = if cfg!(windows) { "windows" } else { "linux" };
     let motor = motor(&app, local, &proyecto)?;
     let mut actual = prueba.0.lock().unwrap();
@@ -189,12 +191,25 @@ fn ejecutar(app: AppHandle, prueba: State<'_, EnPrueba>, depurada: State<'_, Dep
     *depurada.entrada.lock().unwrap() = None;
     let mut orden = Command::new(motor);
     orden.arg("--proyecto").arg(&ruta);
+    // El archivo temporal dura hasta la siguiente prueba.
+    let mut traducido = depurada.programa.lock().unwrap();
+    *traducido = None;
+    if let Some(p) = programa {
+        let mut archivo = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
+        archivo.write_all(p.to_string().as_bytes()).and_then(|_| archivo.flush()).map_err(|e| format!("No se pudo preparar el código: {e}"))?;
+        orden.arg("--programa").arg(archivo.path());
+        *traducido = Some(archivo);
+    }
     if depurar {
         orden.arg("--depurar").stdin(Stdio::piped()).stdout(Stdio::piped());
     }
     let mut hijo = orden.spawn().map_err(|e| format!("No se pudo iniciar la aplicación: {e}"))?;
     if let Some(salida) = hijo.stdout.take() {
-        *depurada.entrada.lock().unwrap() = hijo.stdin.take();
+        let mut entrada = hijo.stdin.take();
+        if let Some(e) = entrada.as_mut() {
+            let _ = writeln!(e, "{}", json!({ "orden": "paradas", "texto": paradas.to_string() })).and_then(|_| e.flush());
+        }
+        *depurada.entrada.lock().unwrap() = entrada;
         let app = app.clone();
         std::thread::spawn(move || {
             let sigue = || app.state::<Depurada>().prueba.load(Ordering::SeqCst) == numero;

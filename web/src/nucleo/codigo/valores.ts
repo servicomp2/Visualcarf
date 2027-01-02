@@ -269,6 +269,14 @@ const lista = (v: Dato): Lista => {
 }
 const buscar = (donde: string, que: string, desde: number) => donde.toLocaleLowerCase().indexOf(que.toLocaleLowerCase(), desde)
 
+/** Los datos uno a uno, también los de dentro de una lista, sin los vacíos. */
+const conDato = (v: Dato[]): Dato[] => v.flatMap((x) => (x instanceof Lista ? x.datos : [x])).filter((x) => x !== null && x !== '')
+const sumarTodos = (v: Dato[]) => v.reduce<Num>((s, x) => sumar(s, decimal(x)), 0)
+const extremo = (v: Dato[], lado: 1 | -1): Dato => {
+  const l = conDato(v).map(decimal)
+  return l.length ? l.reduce((a, b) => (ordenar(a, b) * lado >= 0 ? a : b)) : null
+}
+
 /** Por su nombre en minúsculas. */
 export const FUNCIONES: Record<string, Funcion> = {
   len: f('Len(texto)', 'Cuántas letras tiene.', 1, 1, ([a]) => letras(a).length),
@@ -292,6 +300,7 @@ export const FUNCIONES: Record<string, Funcion> = {
   replace: f('Replace(texto, buscado, nuevo)', 'Cambia una parte por otra.', 3, 3, ([a, b, c]) => (texto(b) ? texto(a).split(texto(b)).join(texto(c)) : texto(a))),
   space: f('Space(cuántos)', 'Tantos espacios.', 1, 1, ([a]) => ' '.repeat(Math.min(1e5, cuantos(a)))),
   string: f('String(cuántas, letra)', 'La misma letra repetida.', 2, 2, ([a, b]) => (letras(b)[0] ?? '').repeat(Math.min(1e5, cuantos(a)))),
+  padleft: f('PadLeft(texto, largo, letra)', 'Completa por la izquierda: PadLeft(7, 4, "0") es 0007.', 2, 3, ([a, b, c]) => texto(a).padStart(Math.min(1e5, cuantos(b)), c === undefined ? ' ' : texto(c) || ' ')),
   strreverse: f('StrReverse(texto)', 'El texto al revés.', 1, 1, ([a]) => letras(a).reverse().join('')),
   chr: f('Chr(código)', 'La letra de ese código.', 1, 1, ([a]) => String.fromCodePoint(Math.min(0x10ffff, cuantos(a)))),
   asc: f('Asc(texto)', 'El código de la primera letra.', 1, 1, ([a]) => {
@@ -330,8 +339,14 @@ export const FUNCIONES: Record<string, Funcion> = {
   sqr: f('Sqr(número)', 'Raíz cuadrada.', 1, 1, ([a]) => raiz(decimal(a))),
   round: f('Round(número, decimales, modo)', `Redondea. El modo puede ser ${Object.entries(MODOS).map(([k, t]) => `"${k}": ${t}`).join('; ')}.`, 1, 3, ([a, b, c]) => redondear(decimal(a), b === undefined ? 0 : entero(b), c === undefined ? 'normal' : modoDe(texto(c)))),
   rnd: f('Rnd()', 'Un número al azar entre 0 y 1.', 0, 1, () => Math.random()),
-  min: f('Min(números)', 'El más bajo.', 1, 99, (v) => v.map(decimal).reduce((a, b) => (ordenar(a, b) <= 0 ? a : b))),
-  max: f('Max(números)', 'El más alto.', 1, 99, (v) => v.map(decimal).reduce((a, b) => (ordenar(a, b) >= 0 ? a : b))),
+  min: f('Min(números)', 'El más bajo, sin contar los vacíos. También de una lista.', 1, 99, (v) => extremo(v, -1)),
+  max: f('Max(números)', 'El más alto, sin contar los vacíos. También de una lista.', 1, 99, (v) => extremo(v, 1)),
+  sum: f('Sum(números)', 'La suma. También de una lista: Sum(tblLineas.Column("total")).', 1, 99, (v) => sumarTodos(conDato(v))),
+  avg: f('Avg(números)', 'El promedio, sin contar los vacíos. También de una lista.', 1, 99, (v) => {
+    const l = conDato(v)
+    return l.length ? dividir(sumarTodos(l), l.length) : null
+  }),
+  counta: f('CountA(datos)', 'Cuántos no están vacíos. También de una lista.', 1, 99, (v) => conDato(v).length),
   date: f('Date', 'La fecha de hoy.', 0, 0, () => new Fecha(fechaDeHoy())),
   now: f('Now', 'La fecha y la hora.', 0, 0, ahora),
   time: f('Time', 'La hora, como texto.', 0, 0, () => ahora().iso.slice(11)),
@@ -368,6 +383,6 @@ export const FUNCIONES: Record<string, Funcion> = {
 
 export const CONSTANTES: Record<string, string | number> = {
   vbcrlf: '\r\n', vbnewline: '\n', vblf: '\n', vbcr: '\r', vbtab: '\t', vbnullstring: '',
-  vbokonly: 0, vbokcancel: 1, vbyesnocancel: 3, vbyesno: 4, vbcritical: 16, vbquestion: 32, vbexclamation: 48, vbinformation: 64,
+  vbokonly: 0, vbokcancel: 1, vbyesnocancel: 3, vbyesno: 4, vbcritical: 16, vbquestion: 32, vbexclamation: 48, vbinformation: 64, vbsuccess: 80,
   vbok: 1, vbcancel: 2, vbyes: 6, vbno: 7,
 }

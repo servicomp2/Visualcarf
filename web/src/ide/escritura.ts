@@ -105,9 +105,9 @@ export interface Sugerencia {
   clase: 'control' | 'miembro' | 'funcion' | 'variable' | 'palabra' | 'tipo'
   ayuda?: string
 }
-const PALABRAS = 'And As Case Const Dim Do Each Else ElseIf End Exit Explicit False For Function GoTo If In Is Like Loop Mod New Next Not Nothing On Or Private Property Public ReDim Resume Return Select Set Step Sub Then To True Try Catch Finally Until Wend While With'.split(' ')
+const PALABRAS = 'And As Case Const Continue Dim Do Each Else ElseIf End Exit Explicit False For Function GoTo If In Is Like Loop Mod New Next Not Nothing On Or Private Property Public ReDim Resume Return Select Set Step Sub Then To True Try Catch Finally Until Wend While With'.split(' ')
 const TIPOS = ['String', 'Integer', 'Long', 'Double', 'Currency', 'Boolean', 'Date', 'Variant', 'Collection', 'Recordset']
-const CONSTANTE: Record<string, string> = Object.fromEntries(['vbCrLf', 'vbNewLine', 'vbTab', 'vbOKOnly', 'vbOKCancel', 'vbYesNoCancel', 'vbYesNo', 'vbCritical', 'vbQuestion', 'vbExclamation', 'vbInformation', 'vbOK', 'vbCancel', 'vbYes', 'vbNo'].map((n) => [n.toLowerCase(), n]))
+const CONSTANTE: Record<string, string> = Object.fromEntries(['vbCrLf', 'vbNewLine', 'vbTab', 'vbOKOnly', 'vbOKCancel', 'vbYesNoCancel', 'vbYesNo', 'vbCritical', 'vbQuestion', 'vbExclamation', 'vbInformation', 'vbSuccess', 'vbOK', 'vbCancel', 'vbYes', 'vbNo'].map((n) => [n.toLowerCase(), n]))
 
 /** Lo que se puede escribir en una posición, y desde dónde se sustituye. */
 export function sugerir(u: Unidad, posicion: number, todas: Unidad[], contexto: Contexto): { desde: number; lista: Sugerencia[] } {

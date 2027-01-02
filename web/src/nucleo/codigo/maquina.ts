@@ -16,7 +16,13 @@ export interface Anfitrion {
   /** Al preparar un módulo, el valor de cada variable: otra ventana puede haberla cambiado. */
   compartida?: (nombre: string, valor: Dato) => Dato
   /** Antes de cada orden, al depurar. */
-  paso?: (lugar: Lugar, variables: () => Record<string, Dato>) => void | Promise<void>
+  paso?: (lugar: Lugar, vista: VistaCodigo) => void | Promise<void>
+}
+/** Lo que se puede mirar mientras está parado. */
+export interface VistaCodigo {
+  variables: () => Record<string, Dato>
+  /** Calcula una expresión ya traducida, con las variables de ese momento. */
+  evaluar: (codigo: Instruccion[]) => Promise<Dato>
 }
 export interface Lugar {
   unidad: string
@@ -72,6 +78,9 @@ export class Maquina {
   private modulos = new Map<number, Instancia>()
   private parar = 0
   private codigos = 513
+  /** Se está calculando una consulta: lo que llame no se para. */
+  private consultando = 0
+  private comienzos = new WeakMap<RutinaHecha, Set<number>>()
   constructor(private p: Programa, private a: Anfitrion) {}
 
   /** Detiene todo lo que se esté ejecutando. */
@@ -164,12 +173,28 @@ export class Maquina {
   }
   private variables(m: Marco): Record<string, Dato> {
     const u = this.p.unidades[m.de.u]
-    return Object.fromEntries(u.variables.map((v, i) => [v.nombre, m.de.variables[i]]))
+    const suyas = (m.r.nombres ?? []).flatMap((n, i) => (n ? [[n, m.locales[i]] as const] : []))
+    const resultado = m.r.resultado === undefined ? [] : [[m.r.nombre, m.locales[m.r.resultado]] as const]
+    return Object.fromEntries([...suyas, ...resultado, ...u.variables.map((v, i) => [v.nombre, m.de.variables[i]] as const).filter(([n]) => !m.r.nombres?.includes(n))])
+  }
+  private async evaluar(m: Marco, codigo: Instruccion[], err: Err): Promise<Dato> {
+    const n = m.locales.length
+    this.consultando++
+    try {
+      // Con una copia de las variables: consultar no cambia nada de la rutina.
+      return await this.correr({ ...m, r: { ...m.r, nombre: '', codigo: [...codigo, ['gl', n], ['ret']], resultado: n }, ip: 0, locales: [...m.locales, null], pila: [], intentos: [], alFallar: { que: 'nada', ip: 0 }, fallada: null, callado: false }, err)
+    } finally {
+      this.consultando--
+    }
+  }
+  private comienza(r: RutinaHecha, ip: number): boolean {
+    let s = this.comienzos.get(r)
+    if (!s) this.comienzos.set(r, (s = new Set(r.inicios.map(([i]) => i))))
+    return s.has(ip)
   }
 
-  private async correr(primero: Marco): Promise<Dato> {
+  private async correr(primero: Marco, err = new Err()): Promise<Dato> {
     const marcos = [primero]
-    const err = new Err()
     const turno = this.parar
     let hechas = 0
     for (;;) {
@@ -181,8 +206,8 @@ export class Maquina {
           await new Promise((r) => setTimeout(r))
         }
         if (this.parar !== turno) throw new Detenido()
-        if (this.a.paso && m.r.nombre && m.r.inicios.some(([k]) => k === ip)) {
-          const e = this.a.paso(this.lugar(m, ip, marcos.length), () => this.variables(m))
+        if (this.a.paso && !this.consultando && m.r.nombre && this.comienza(m.r, ip)) {
+          const e = this.a.paso(this.lugar(m, ip, marcos.length), { variables: () => this.variables(m), evaluar: (c) => this.evaluar(m, c, err) })
           if (esPromesa(e)) await e
           if (this.parar !== turno) throw new Detenido()
         }

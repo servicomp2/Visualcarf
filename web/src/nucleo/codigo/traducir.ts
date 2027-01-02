@@ -1,5 +1,5 @@
 // Comprueba el código y lo traduce a órdenes simples, que son las que lleva la aplicación. Solo hace falta en VisualCarf.
-import { analizar, type Arbol, type Declarada, type Expresion, type Orden, type Rutina } from './sintaxis'
+import { analizar, leerExpresion, type Arbol, type Declarada, type Expresion, type Orden, type Rutina } from './sintaxis'
 import { Alto, type ErrorCodigo, type Sitio } from './lexico'
 import { Decimal, negar, type Num } from '../decimal'
 import { CONSTANTES, esNumero, FUNCIONES, leerFecha, tipoBasico } from './valores'
@@ -14,6 +14,8 @@ export interface RutinaHecha {
   parametros: { tipo: string; opcional?: boolean; valor?: string | number | boolean | null; largo?: boolean }[]
   /** Tipo de cada variable, empezando por los parámetros. */
   locales: string[]
+  /** Sus nombres, solo para depurar. Las que crea el traductor no tienen. */
+  nombres?: string[]
   /** Variable con el resultado, si es una función. */
   resultado?: number
   codigo: Instruccion[]
@@ -82,7 +84,15 @@ interface Ficha {
 const bajo = (s: string) => s.toLowerCase()
 const sitioDe = (s: Sitio): Sitio => ({ linea: s.linea, columna: s.columna, largo: s.largo })
 
-export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Programa; errores: ErrorUnidad[]; consultas: SqlEscrito[] } {
+interface Traducido {
+  programa: Programa
+  errores: ErrorUnidad[]
+  consultas: SqlEscrito[]
+  /** Calcula `texto` como si estuviera escrito en esa rutina. */
+  expresion: (unidad: string, rutina: string, texto: string) => Instruccion[]
+}
+/** `depurar` conserva los nombres de las variables. */
+export function traducir(unidades: Unidad[], contexto: Contexto, depurar = false): Traducido {
   const consultas: SqlEscrito[] = []
   const errores: ErrorUnidad[] = []
   const programa: Programa = { unidades: [], rutinas: [] }
@@ -131,6 +141,7 @@ export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Pr
       programa.rutinas.push({ nombre: r.nombre, clase: r.clase, parametros: [], locales: [], codigo: [], inicios: [] })
     })
   }
+  const taller: Taller = { fichas, clases, modulos, contexto, tipoDe, programa, depurar, anotar: () => {}, consulta: () => {} }
   for (const f of fichas) {
     const unidad: UnidadHecha = {
       nombre: f.u.nombre, clase: f.u.clase,
@@ -139,7 +150,7 @@ export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Pr
       publicas: [...f.rutinas].filter(([, r]) => r.r.publica).map(([n]) => n),
     }
     programa.unidades.push(unidad)
-    const t = new Traductor(f, { fichas, clases, modulos, contexto, tipoDe, programa, anotar: (e) => errores.push({ ...e, unidad: f.u.nombre }), consulta: (c) => consultas.push({ ...c, unidad: f.u.nombre }) })
+    const t = new Traductor(f, { ...taller, anotar: (e) => errores.push({ ...e, unidad: f.u.nombre }), consulta: (c) => consultas.push({ ...c, unidad: f.u.nombre }) })
     const inicio = t.inicio()
     if (inicio) {
       unidad.inicio = programa.rutinas.length
@@ -148,7 +159,13 @@ export function traducir(unidades: Unidad[], contexto: Contexto): { programa: Pr
     for (const { r, i } of f.rutinas.values()) programa.rutinas[i] = t.rutina(r)
   }
   const orden = new Map(unidades.map((u, i) => [u.nombre, i]))
-  return { programa, consultas, errores: errores.sort((a, b) => orden.get(a.unidad)! - orden.get(b.unidad)! || a.linea - b.linea || a.columna - b.columna) }
+  const expresion: Traducido['expresion'] = (unidad, rutina, texto) => {
+    const f = fichas.find((f) => bajo(f.u.nombre) === bajo(unidad))
+    const r = f && [...f.rutinas.values()].find(({ r }) => bajo(r.nombre) === bajo(rutina))
+    if (!r) throw new Error('El código ha cambiado: vuelve a ejecutar la aplicación.')
+    return new Traductor(f, taller).suelta(r.r, texto)
+  }
+  return { programa, consultas, expresion, errores: errores.sort((a, b) => orden.get(a.unidad)! - orden.get(b.unidad)! || a.linea - b.linea || a.columna - b.columna) }
 }
 
 interface Taller {
@@ -157,6 +174,7 @@ interface Taller {
   modulos: Map<string, Ficha>
   contexto: Contexto
   programa: Programa
+  depurar: boolean
   tipoDe: (t: string, s: Sitio) => string
   anotar: (e: ErrorCodigo) => void
   consulta: (c: Omit<SqlEscrito, 'unidad'>) => void
@@ -167,7 +185,7 @@ interface Publica {
   r?: { r: Rutina; i: number }
 }
 /** Bloque que rodea a la orden que se traduce: hay que cerrarlo bien al salir de él antes de tiempo. */
-type Alrededor = { t: 'for' | 'do'; salidas: number[] } | { t: 'intento' } | { t: 'siempre'; cuerpo: Orden[] }
+type Alrededor = { t: 'for' | 'do'; salidas: number[]; vueltas: number[] } | { t: 'intento' } | { t: 'siempre'; cuerpo: Orden[] }
 
 class Traductor {
   private hecha!: RutinaHecha
@@ -192,7 +210,7 @@ class Traductor {
   private get ip() { return this.hecha.codigo.length }
   private hasta(ip: number, lugar = 1) { this.hecha.codigo[ip][lugar] = this.ip }
   private nueva(nombre: string, clase: Rutina['clase']) {
-    this.hecha = { nombre, clase, parametros: [], locales: [], codigo: [], inicios: [] }
+    this.hecha = { nombre, clase, parametros: [], locales: [], ...(this.x.depurar && { nombres: [] }), codigo: [], inicios: [] }
     this.locales = new Map()
     this.alrededor = []
     this.etiquetas = new Map()
@@ -202,6 +220,7 @@ class Traductor {
   private local(nombre: string, tipo: string, lista = false): Variable {
     const v = { nombre, tipo, i: this.hecha.locales.length, lista }
     this.hecha.locales.push(lista ? 'variant' : tipo)
+    this.hecha.nombres?.push(nombre)
     if (nombre) this.locales.set(bajo(nombre), v)
     return v
   }
@@ -293,6 +312,14 @@ class Traductor {
       this.hecha.codigo[p.ip][p.lugar] = e.ip
     })
     return this.hecha
+  }
+
+  /** Una expresión escrita al depurar, con lo que se ve desde esa rutina. */
+  suelta(r: Rutina, texto: string): Instruccion[] {
+    this.rutina(r)
+    this.hecha.codigo = []
+    this.expresion(leerExpresion(texto), true)
+    return this.hecha.codigo
   }
 
   // ---- Órdenes ----
@@ -484,6 +511,13 @@ class Traductor {
         this.pon('ret')
         return
       }
+      case 'otra': {
+        const k = this.alrededor.findLastIndex((a) => a.t === o.de)
+        if (k < 0) this.alto(`«Continue ${o.de === 'for' ? 'For' : 'Do'}» tiene que ir dentro de ${o.de === 'for' ? 'un For' : 'un Do'}.`, o)
+        this.cerrarHasta(k)
+        ;(this.alrededor[k] as { vueltas: number[] }).vueltas.push(this.pon('salta', 0))
+        return
+      }
       case 'devolver': {
         const r = this.hecha.resultado
         if (o.valor) {
@@ -517,10 +551,11 @@ class Traductor {
   }
 
   private bucle(t: 'for' | 'do', cuerpo: Orden[], cerrar: () => void) {
-    const a = { t, salidas: [] as number[] }
+    const a = { t, salidas: [] as number[], vueltas: [] as number[] }
     this.alrededor.push(a)
     this.cuerpo(cuerpo)
     this.alrededor.pop()
+    for (const i of a.vueltas) this.hasta(i)
     cerrar()
     for (const i of a.salidas) this.hasta(i)
   }

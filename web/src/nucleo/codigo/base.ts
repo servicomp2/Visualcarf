@@ -65,12 +65,17 @@ interface Resultante {
   afectados: number
 }
 
+const ROTA = 'Una parte de la transacción se deshizo, así que no se ha guardado nada.'
+
 /** `DB`: cada tabla es uno de sus miembros. */
 export class BaseCodigo extends Objeto {
   readonly nombre = 'DB'
   /** La transacción abierta por el código o aquella desde la que se le ha llamado. */
   lote: Lote | undefined
   private propia = false
+  /** BeginTrans dentro de otra transacción: todo se guarda o se deshace con la de fuera. */
+  private dentro = 0
+  private rota = false
   constructor(readonly e: Enchufe) {
     super()
   }
@@ -98,9 +103,18 @@ export class BaseCodigo extends Objeto {
   }
   /** Lo que quede a medias al terminar se deshace. Devuelve si lo había. */
   async cerrar(): Promise<boolean> {
+    this.dentro = 0
+    this.fallida = false
     if (!this.propia) return false
     await this.deshacer()
     return true
+  }
+  /** El código formaba parte de la transacción de otro y deshizo lo suyo: la de fuera tampoco se puede guardar. */
+  comprobar() {
+    this.dentro = 0
+    if (!this.rota) return
+    this.rota = false
+    throw new Fallo(ROTA)
   }
   private async deshacer() {
     const l = this.lote!
@@ -123,18 +137,39 @@ export class BaseCodigo extends Objeto {
     return datos.length ? new TablaCodigo(this, t).llamar('Find', datos) : new TablaCodigo(this, t)
   }
   async iniciar() {
-    if (this.lote) throw new Fallo('Ya hay una transacción abierta. Ciérrala antes con CommitTrans o Rollback.')
+    if (this.lote) return void this.dentro++
     this.lote = await this.e.iniciar()
     this.propia = true
+    this.rota = false
   }
   async confirmar() {
+    if (this.dentro) return void this.dentro--
     if (!this.propia) throw new Fallo('No hay ninguna transacción abierta: falta DB.BeginTrans.')
+    if (this.rota) {
+      await this.deshacer()
+      this.fallida = true
+      throw new Fallo(ROTA)
+    }
     const l = this.lote!
     this.lote = undefined
     this.propia = false
-    await l.confirmar()
+    try {
+      await l.confirmar()
+    } catch (e) {
+      // No se pudo guardar: el Rollback que suele venir después ya no tiene nada que deshacer.
+      this.fallida = true
+      await l.deshacer().catch(() => {})
+      throw e
+    }
   }
+  private fallida = false
   async retroceder() {
+    if (this.dentro) {
+      this.dentro--
+      this.rota = true
+      return
+    }
+    if (this.fallida) return void (this.fallida = false)
     if (!this.propia) throw new Fallo('No hay ninguna transacción abierta: falta DB.BeginTrans.')
     await this.deshacer()
   }

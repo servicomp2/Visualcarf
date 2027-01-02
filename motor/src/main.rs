@@ -1,5 +1,5 @@
 //! Motor de VisualCarf: ejecuta el proyecto que lleva dentro del propio ejecutable.
-//! El IDE lo usa también para probar: `vcarf-motor --proyecto archivo.vcarf`.
+//! El IDE lo usa también para probar: `vcarf-motor --proyecto archivo.vcarf [--programa código.json] [--depurar]`.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -28,7 +28,13 @@ fn cargar() -> Result<(Value, Option<PathBuf>), String> {
     if argumentos.len() >= 3 && argumentos[1] == "--proyecto" {
         let ruta = PathBuf::from(&argumentos[2]);
         let texto = std::fs::read(&ruta).map_err(|e| format!("No se pudo abrir el proyecto: {e}"))?;
-        let proyecto = serde_json::from_slice(&texto).map_err(|e| format!("El proyecto está dañado: {e}"))?;
+        let mut proyecto: Value = serde_json::from_slice(&texto).map_err(|e| format!("El proyecto está dañado: {e}"))?;
+        // El proyecto guarda el código escrito; el IDE lo da ya traducido en otro archivo.
+        if let Some(i) = argumentos.iter().position(|a| a == "--programa") {
+            let programa = argumentos.get(i + 1).ok_or("Falta el archivo del código.")?;
+            let texto = std::fs::read(programa).map_err(|e| format!("No se pudo abrir el código: {e}"))?;
+            proyecto["programa"] = serde_json::from_slice(&texto).map_err(|e| format!("El código está dañado: {e}"))?;
+        }
         return Ok((proyecto, ruta.parent().map(Path::to_path_buf)));
     }
     let propio = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -188,8 +194,7 @@ fn main() {
             sesion::usuarios_guardar,
             sesion::usuarios_eliminar,
             bandeja::bandeja_oculta,
-            depurar::depurar_activo,
-            depurar::depurar_detiene,
+            depurar::depurar_estado,
             depurar::depurar_esperar,
             depurar::depurar_anotar,
             ventanas::ventana_inicial,
@@ -230,7 +235,7 @@ fn main() {
             app.state::<sesion::Globales>().reiniciar(&proyecto);
             app.state::<Abierta>().bloquear(sesion::con_usuarios(&proyecto));
             // Solo con un proyecto abierto desde el IDE: una aplicación generada no enseña sus datos por la salida.
-            if carpeta.is_some() && std::env::args().nth(3).as_deref() == Some("--depurar") {
+            if carpeta.is_some() && std::env::args().any(|a| a == "--depurar") {
                 depurar::empezar(app.handle());
             }
             app.manage(Aplicacion {

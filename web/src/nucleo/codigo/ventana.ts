@@ -3,11 +3,11 @@ import type { Lote } from '../api'
 import { FORMATOS as FORMATOS_ARCHIVO } from '../exportar'
 import { dialogo, notar, OTRO_BOTON } from '../avisos.svelte'
 import { globales, ponerGlobal } from '../globales.svelte'
-import type { Clase, Condicion, Entrada, Fila, Formulario, ModoInforme, Operador, Proyecto, Valor } from '../modelo'
+import type { Accion, Clase, Condicion, Condiciones, Entrada, Fila, Formulario, ModoInforme, Operador, Proyecto, Valor } from '../modelo'
 import { Decimal, leerNumero } from '../decimal'
 import { Fallo } from '../valores'
 import { BaseCodigo, type Enchufe } from './base'
-import { Maquina, type Anfitrion, type Instancia, type Lugar } from './maquina'
+import { Detenido, Maquina, type Anfitrion, type Instancia, type Lugar, type VistaCodigo } from './maquina'
 import { Objeto, type Ahora, type Miembros } from './objetos'
 import { FormularioCodigo, OtroFormulario, type Puente } from './pantalla'
 import { Fecha, leerFecha, Lista, numero, simple, texto, type Dato } from './valores'
@@ -18,9 +18,10 @@ export interface Aplicacion {
   base: Enchufe
   usuario: () => { usuario: string; nombre: string; rol: string } | null
   abrir: (f: Formulario, registro: Fila | string | null, datos?: Record<string, string>) => Ahora<void>
-  informe: (id: string, condiciones: Condicion[], modo: ModoInforme) => Promise<void>
+  informe: (id: string, condiciones: Condiciones, modo: ModoInforme) => Promise<void>
   salir: () => Promise<void>
-  paso?: (lugar: Lugar, variables: () => Record<string, Dato>) => Ahora<void>
+  /** `lugar.fondo` cuenta también los bloques y los eventos que lo rodean. */
+  paso?: (lugar: Lugar, vista: VistaCodigo) => Ahora<void>
 }
 
 /** Los bloques guardan casi todo como texto: un número o una fecha recuperan aquí su tipo. «0414» sigue siendo un texto. */
@@ -61,7 +62,7 @@ const MARCA = '\u0001'
 
 class Aplic extends Objeto {
   readonly nombre = 'Application'
-  constructor(readonly a: Aplicacion) {
+  constructor(readonly a: Aplicacion, readonly hacer: (a: Accion) => Promise<void>) {
     super()
   }
   protected miembros(): Miembros<this> { return APLICACION as Miembros<this> }
@@ -73,6 +74,21 @@ const APLICACION: Miembros<Aplic> = {
   UserName: { lee: (o) => o.a.usuario()?.nombre || (o.a.usuario()?.usuario ?? '') },
   Role: { lee: (o) => o.a.usuario()?.rol ?? '' },
   Quit: { llama: (o) => o.a.salir() },
+  /** Termina todo lo que se estaba haciendo, también en quien lo llamó. */
+  Stop: {
+    llama() {
+      throw new Detenido()
+    },
+  },
+  /** Vuelve a leer los datos de todas las ventanas. */
+  Refresh: { llama: (o) => o.hacer({ tipo: 'refrescar' }) },
+  /** Una notificación del sistema: título y texto. */
+  Notify: { datos: [2, 2], llama: (o, [t, x]) => o.hacer({ tipo: 'notificar_sistema', titulo: texto(t), texto: texto(x) }) },
+  Backup: { llama: (o) => o.hacer({ tipo: 'respaldar' }) },
+  Restore: { llama: (o) => o.hacer({ tipo: 'restaurar' }) },
+  ManageUsers: { llama: (o) => o.hacer({ tipo: 'usuarios' }) },
+  ChangePassword: { llama: (o) => o.hacer({ tipo: 'cambiar_clave' }) },
+  LogOff: { llama: (o) => o.hacer({ tipo: 'cerrar_sesion' }) },
 }
 export const MIEMBROS_APLICACION = Object.keys(APLICACION)
 
@@ -90,11 +106,22 @@ class Globales extends Objeto {
   }
 }
 
-const SIGNOS: Record<string, Operador> = { '=': 'igual', '<>': 'distinto', '>': 'mayor', '>=': 'mayor_igual', '<': 'menor', '<=': 'menor_igual', like: 'contiene' }
+/** Las variables de los bloques del formulario abierto. */
+class Variables extends Objeto {
+  readonly nombre = 'Vars'
+  constructor(private p: () => Puente) {
+    super()
+  }
+  protected miembros(): Miembros<this> { return {} }
+  leer(n: string) { return this.p().variable(n) }
+  poner(n: string, v: Dato) { this.p().variable(n, simple(v)) }
+}
+
+const SIGNOS: Record<string, Operador> = { '=': 'igual', '<>': 'distinto', '>': 'mayor', '>=': 'mayor_igual', '<': 'menor', '<=': 'menor_igual', like: 'contiene', 'not like': 'no_contiene', starts: 'empieza', ends: 'termina' }
 const FORMATOS: ModoInforme[] = Object.keys(FORMATOS_ARCHIVO) as ModoInforme[]
 /** `Reports.Ventas.Where("total", ">", 100).Show`. */
 class InformeCodigo extends Objeto {
-  constructor(readonly a: Aplicacion, readonly id: string, readonly nombre: string, readonly condiciones: Condicion[] = []) {
+  constructor(readonly a: Aplicacion, readonly id: string, readonly nombre: string, readonly condiciones: Condicion[] = [], readonly alguna = false) {
     super()
   }
   protected miembros(): Miembros<this> { return INFORME as Miembros<this> }
@@ -105,17 +132,19 @@ const INFORME: Miembros<InformeCodigo> = {
     llama(o, [campo, signo, v]) {
       const operador = SIGNOS[texto(signo).trim().toLowerCase()]
       if (!operador) throw new Fallo(`«${texto(signo)}» no es una comparación. Usa ${Object.keys(SIGNOS).join(', ')}.`)
-      return new InformeCodigo(o.a, o.id, o.nombre, [...o.condiciones, { control: texto(campo), operador, valor: v instanceof Fecha ? v.iso : String(simple(v) ?? '') }])
+      return new InformeCodigo(o.a, o.id, o.nombre, [...o.condiciones, { control: texto(campo), operador: v === null && operador === 'igual' ? 'vacio' : v === null && operador === 'distinto' ? 'no_vacio' : v === true && operador === 'igual' ? 'marcado' : v === false && operador === 'igual' ? 'no_marcado' : operador, valor: v instanceof Fecha ? v.iso : String(simple(v) ?? '') }], o.alguna)
     },
   },
-  Show: { llama: (o) => o.a.informe(o.id, o.condiciones, 'ver') },
-  Print: { llama: (o) => o.a.informe(o.id, o.condiciones, 'imprimir') },
+  /** Basta con que se cumpla una de las condiciones. */
+  Any: { lee: (o) => new InformeCodigo(o.a, o.id, o.nombre, o.condiciones, true) },
+  Show: { llama: (o) => o.a.informe(o.id, { unir: o.alguna ? 'alguna' : 'todas', lista: o.condiciones }, 'ver') },
+  Print: { llama: (o) => o.a.informe(o.id, { unir: o.alguna ? 'alguna' : 'todas', lista: o.condiciones }, 'imprimir') },
   Export: {
     datos: [1, 1],
     llama(o, [f]) {
       const modo = texto(f).toLowerCase() as ModoInforme
       if (!FORMATOS.includes(modo)) throw new Fallo(`Un informe se guarda como ${FORMATOS.join(', ')}.`)
-      return o.a.informe(o.id, o.condiciones, modo)
+      return o.a.informe(o.id, { unir: o.alguna ? 'alguna' : 'todas', lista: o.condiciones }, modo)
     },
   },
 }
@@ -130,15 +159,17 @@ class Informes extends Objeto {
   }
 }
 
-const CLASES: Record<number, Clase> = { 16: 'error', 48: 'aviso', 64: 'informacion' }
+const CLASES: Record<number, Clase> = { 16: 'error', 48: 'aviso', 64: 'informacion', 80: 'exito' }
+const ENTRADAS: Record<string, Entrada> = { text: 'texto', memo: 'parrafo', number: 'numero', date: 'fecha', password: 'contrasena' }
 const BOTONES: Record<number, [aceptar: string, n: number, cancelar?: string, n2?: number, otro?: string, n3?: number]> = {
   0: ['Aceptar', 1], 1: ['Aceptar', 1, 'Cancelar', 2], 3: ['Sí', 6, 'Cancelar', 2, 'No', 7], 4: ['Sí', 6, 'No', 7],
 }
 /** Las funciones que enseñan algo. Cuántos datos admiten lo mira también el editor. */
 export const DE_PANTALLA: Record<string, { uso: string; ayuda: string; min: number; max: number }> = {
   MsgBox: { uso: 'MsgBox(texto, botones, título)', ayuda: 'Enseña un mensaje. Con vbYesNo pregunta, y devuelve vbYes o vbNo.', min: 1, max: 3 },
-  InputBox: { uso: 'InputBox(texto, título, valor)', ayuda: 'Pide un dato. Si se cancela, devuelve un texto vacío.', min: 1, max: 3 },
-  Notify: { uso: 'Notify texto', ayuda: 'Un aviso que desaparece solo.', min: 1, max: 1 },
+  Ask: { uso: 'Ask(texto, sí, no, título)', ayuda: 'Pregunta con dos botones. Devuelve True si se acepta: If Ask("¿Seguimos?") Then.', min: 1, max: 4 },
+  InputBox: { uso: 'InputBox(texto, título, valor, tipo)', ayuda: 'Pide un dato. Si se cancela, no devuelve nada. El tipo puede ser "text", "memo", "number", "date", "password" o una lista de opciones.', min: 1, max: 4 },
+  Notify: { uso: 'Notify texto, clase', ayuda: 'Un aviso que desaparece solo. La clase puede ser vbSuccess, vbExclamation o vbCritical.', min: 1, max: 2 },
   Sleep: { uso: 'Sleep milisegundos', ayuda: 'Espera sin bloquear la ventana.', min: 1, max: 1 },
   DoEvents: { uso: 'DoEvents', ayuda: 'Deja que la ventana se actualice.', min: 0, max: 0 },
 }
@@ -160,10 +191,14 @@ export class CodigoVentana {
   private enviado: Record<string, string> = {}
   /** Cuántos eventos están en marcha. */
   private dentro = 0
+  /** Cuántos eventos y procedimientos de bloques hay abiertos, unos dentro de otros. */
+  private hondo = 0
+  /** Para dar pasos al depurar: lo que se llama queda más hondo que quien lo llama. */
+  get fondo() { return this.hondo * 1000 }
 
   constructor(readonly a: Aplicacion) {
     this.base = new BaseCodigo(a.base)
-    this.comunes = { db: this.base, application: new Aplic(a), globals: new Globales(a.proyecto), reports: new Informes(a) }
+    this.comunes = { db: this.base, application: new Aplic(a, (x) => this.suya().puente.accion(x)), vars: new Variables(() => this.suya().puente), globals: new Globales(a.proyecto), reports: new Informes(a) }
     const anfitrion: Anfitrion = {
       objeto: (n, de) => this.objeto(n, de),
       leer: (o, n) => (o as Objeto).leer(n),
@@ -178,11 +213,16 @@ export class CodigoVentana {
         this.enviado[c] = typeof s === 'string' ? s : (empaquetar(v) ?? '')
         return typeof s === 'string' ? desempaquetar(s) : v
       },
-      paso: a.paso,
+      paso: a.paso && ((l, v) => a.paso!({ ...l, fondo: this.fondo + l.fondo }, v)),
     }
     this.maquina = new Maquina(a.proyecto.programa!, anfitrion)
   }
 
+  /** El formulario en el que se está trabajando. */
+  private suya(): Abierta {
+    if (!this.activa) throw new Fallo('Esto necesita un formulario abierto.')
+    return this.activa
+  }
   private objeto(n: string, de: Instancia): Objeto {
     const k = n.toLowerCase()
     const f = this.abiertas.get(de)
@@ -219,16 +259,25 @@ export class CodigoVentana {
         return r === null ? (no ?? si) : r === OTRO_BOTON ? tercero! : si
       }
       case 'InputBox': {
-        const entrada = { tipo: 'texto' as Entrada, opciones: [], inicial: d[2] === undefined ? '' : texto(d[2]), obligatorio: false }
-        return (await dialogo({ titulo: d[1] ? texto(d[1]) : await titulo(), texto: texto(d[0]), aceptar: 'Aceptar', cancelar: 'Cancelar', entrada })) ?? ''
+        const opciones = d[3] instanceof Lista ? d[3].datos.map(texto) : []
+        const tipo = opciones.length ? 'lista' : ENTRADAS[d[3] === undefined || d[3] === null ? 'text' : texto(d[3]).toLowerCase()]
+        if (!tipo) throw new Fallo(`«${texto(d[3])}» no es un tipo de dato. Usa ${Object.keys(ENTRADAS).join(', ')} o una lista de opciones.`)
+        const entrada = { tipo, opciones, inicial: d[2] === undefined || d[2] === null ? '' : d[2] instanceof Fecha ? d[2].iso : texto(d[2]), obligatorio: false }
+        return (await dialogo({ titulo: d[1] ? texto(d[1]) : await titulo(), texto: texto(d[0]), aceptar: 'Aceptar', cancelar: 'Cancelar', entrada }))
       }
-      case 'Notify': return notar(texto(d[0]), 'informacion'), null
+      case 'Ask': return (await dialogo({ titulo: d[3] ? texto(d[3]) : await titulo(), texto: texto(d[0]), clase: 'pregunta', aceptar: d[1] ? texto(d[1]) : 'Sí', cancelar: d[2] ? texto(d[2]) : 'No' })) !== null
+      case 'Notify': return notar(texto(d[0]), CLASES[d[1] === undefined ? 64 : numero(d[1])] ?? 'informacion'), null
       case 'Sleep': case 'DoEvents': return new Promise((ok) => setTimeout(() => ok(null), n === 'Sleep' ? Math.max(0, numero(d[0])) : 0))
     }
     const p = this.a.proyecto.procedimientos?.find((p) => p.nombre === n)
     if (!p) throw new Fallo(`No existe «${n}».`)
     if (!f) throw new Fallo(`«${n}» necesita un formulario abierto.`)
-    return deBloque(await f.puente.procedimiento(p, d.map(simple)))
+    this.hondo++
+    try {
+      return deBloque(await f.puente.procedimiento(p, d.map(simple)))
+    } finally {
+      this.hondo--
+    }
   }
 
   /** Al abrirse un formulario. Lleva el código del que hereda y el suyo, en ese orden. */
@@ -273,8 +322,10 @@ export class CodigoVentana {
     this.activa = a
     this.recibir()
     this.dentro++
+    this.hondo++
     const terminar = () => {
       this.dentro--
+      this.hondo--
       if (!antes && lote && this.base.lote === lote) this.base.lote = undefined
       if (anterior) this.activa = anterior
       this.compartir()
@@ -289,6 +340,7 @@ export class CodigoVentana {
       throw e
     }
     terminar()
+    if (lote && !antes) this.base.comprobar()
     if (!this.dentro && (await this.base.cerrar())) throw new Fallo('Quedó una transacción sin terminar y se ha deshecho: falta DB.CommitTrans.')
     return r
   }

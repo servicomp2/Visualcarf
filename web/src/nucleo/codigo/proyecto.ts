@@ -13,7 +13,7 @@ const NOMBRE = /^[\p{L}_][\p{L}\p{N}_]*$/u
 export function malNombre(n: string): string | null {
   if (!NOMBRE.test(n)) return 'usa solo letras, números y guion bajo, y empieza por una letra'
   const k = n.toLowerCase()
-  if (esReservada(n) || tipoBasico(n) || k in FUNCIONES || k in CONSTANTES || Object.keys(DE_PANTALLA).some((f) => f.toLowerCase() === k) || ['me', 'err', 'db', 'application', 'globals', 'reports', 'iif', 'collection'].includes(k)) return 'es una palabra del lenguaje'
+  if (esReservada(n) || tipoBasico(n) || k in FUNCIONES || k in CONSTANTES || Object.keys(DE_PANTALLA).some((f) => f.toLowerCase() === k) || ['me', 'err', 'db', 'application', 'vars', 'globals', 'reports', 'iif', 'collection'].includes(k)) return 'es una palabra del lenguaje'
   return null
 }
 
@@ -22,6 +22,8 @@ export function contextoDe(p: Proyecto, tablas: Tabla[]): Contexto {
   const comunes: ReturnType<Contexto['objetos']> = {
     DB: { nombre: 'DB', miembros: [...MIEMBROS_BASE, ...utiles.map((t) => t.nombre)] },
     Application: { nombre: 'Application', miembros: MIEMBROS_APLICACION },
+    // Las variables de los bloques no se declaran: no se comprueba cuáles hay.
+    Vars: { nombre: 'Vars' },
     Globals: { nombre: 'Globals', miembros: (p.variables ?? []).map((v) => v.nombre) },
     Reports: { nombre: 'Reports', miembros: (p.informes ?? []).map((i) => i.nombre) },
   }
@@ -56,7 +58,7 @@ export function unidadesDe(p: Proyecto): Unidad[] {
   ]
 }
 export const hayCodigo = (p: Proyecto) => unidadesDe(p).length > 0
-export const traducirProyecto = (p: Proyecto, tablas: Tabla[]) => traducir(unidadesDe(p), contextoDe(p, tablas))
+export const traducirProyecto = (p: Proyecto, tablas: Tabla[], depurar = false) => traducir(unidadesDe(p), contextoDe(p, tablas), depurar)
 /** El proyecto tal como va dentro de la aplicación: con el código traducido y sin lo escrito. */
 export function conPrograma(p: Proyecto, tablas: Tabla[]): Proyecto {
   if (!hayCodigo(p)) return p

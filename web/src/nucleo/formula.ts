@@ -9,7 +9,7 @@ import { aDecimal, aNumero, esSi, Fallo, fechaDeHoy, guardado, probar } from './
 /** Durante el cálculo los números conservan todas sus cifras; al terminar se escriben como texto. */
 type Dato = Valor | Decimal
 type Leer = (nombre: string) => Lectura | undefined
-type Nodo =
+export type Nodo =
   | { t: 'valor'; v: Valor }
   | { t: 'cita'; n: string }
   | { t: 'op'; op: string; a: Nodo; b: Nodo }
@@ -264,6 +264,9 @@ function calcular(k: Nodo, leer: Leer): Dato {
 }
 
 export const evaluar = (formula: string, leer: Leer): Valor => guardado(calcular(analizar(formula), leer))
+
+/** La fórmula por partes, para escribirla de otra manera. */
+export const arbolDe = (formula: string): Nodo => analizar(formula)
 
 /** Motivo por el que una fórmula no está bien escrita, o `null`. */
 export function errorDeFormula(formula: string): string | null {
