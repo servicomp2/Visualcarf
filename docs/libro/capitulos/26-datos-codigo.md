@@ -73,9 +73,10 @@ Y para eliminarlo, `p.Delete`.
 ## Totales
 
 ```vb trozo
-Dim desde As Date
+Dim desde As Date, ventas As Currency
 desde = DateSerial(Year(Date), Month(Date), 1)
-lblVentas.Caption = Format(DB.facturas.Where("fecha >= ?", desde).Sum("total"), "#,##0.00")
+ventas = DB.facturas.Where("fecha >= ?", desde).Sum("total")
+lblVentas.Caption = Format(ventas, "#,##0.00")
 lblCuantas.Caption = DB.facturas.Where("fecha >= ?", desde).Count
 ```
 
@@ -98,7 +99,9 @@ Para preguntas que unen varias tablas, escribe la orden entera:
 
 ```vb trozo
 Dim r
-For Each r In DB.Query("SELECT c.nombre, SUM(f.total) AS total FROM facturas f JOIN clientes c ON c.id = f.cliente GROUP BY c.nombre ORDER BY total DESC")
+For Each r In DB.Query("SELECT c.nombre, SUM(f.total) AS total " & _
+        "FROM facturas f JOIN clientes c ON c.id = f.cliente " & _
+        "GROUP BY c.nombre ORDER BY total DESC")
     lstMejores.AddItem r.nombre & ": " & Format(r.total, "0.00")
 Next
 ```
@@ -128,7 +131,8 @@ Private Sub btnCobrar_Click()
     Try
         Me.Save True
         For Each linea In DB.lineas.Where("factura = ?", Me.id)
-            DB.Execute "UPDATE productos SET existencia = existencia - ? WHERE id = ?", linea.cantidad, linea.producto
+            DB.Execute "UPDATE productos SET existencia = existencia - ? " & _
+                "WHERE id = ?", linea.cantidad, linea.producto
         Next
         DB.CommitTrans
         Notify "Cobrada", vbSuccess
@@ -190,7 +194,9 @@ Private Sub btnSinCompras_Click()
     Dim c
     lstNombres.Clear
     For Each c In DB.clientes.OrderBy("nombre")
-        If Not DB.facturas.Where("cliente = ?", c.id).Exists Then lstNombres.AddItem c.nombre
+        If Not DB.facturas.Where("cliente = ?", c.id).Exists Then
+            lstNombres.AddItem c.nombre
+        End If
     Next
 End Sub
 ```

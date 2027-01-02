@@ -239,6 +239,8 @@ def leer():
         num = str(int(prefijo)) if prefijo.isdigit() else chr(64 + int(prefijo[1:]))
         m = re.match(r"# ([^\n]+)\n\n(.+?)\n\n", texto + "\n", re.S)
         CAPITULOS.append({"id": ident, "num": num, "titulo": m.group(1), "entrada": m.group(2), "texto": texto[m.end():], "objetivos": "", "secciones": []})
+    ids = [k["id"] for k in CAPITULOS]
+    assert len(ids) == len(set(ids)), f"Dos capítulos se llaman igual: {sorted({i for i in ids if ids.count(i) > 1})}"
     for p in partes:
         l = [k for k in CAPITULOS if k["num"] in p["capitulos"]]
         if l:

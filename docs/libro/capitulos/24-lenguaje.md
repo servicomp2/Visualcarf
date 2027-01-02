@@ -62,7 +62,8 @@ Al comparar textos no importan las mayúsculas: `"ANA" = "ana"` es verdadero.
 
 ```vb trozo
 Dim aviso As String
-aviso = "Total: " & Format(1234.5, "#,##0.00") & vbCrLf & "Vence: " & Format(Date + 30, "dd/mm/yyyy")
+aviso = "Total: " & Format(1234.5, "#,##0.00")
+aviso = aviso & vbCrLf & "Vence: " & Format(Date + 30, "dd/mm/yyyy")
 MsgBox aviso
 ```
 
@@ -141,7 +142,7 @@ Las {{listas|listas, en el código}} y las {{colecciones|Collection}} **empiezan
 Una **rutina** (`Sub`) hace algo. Una {{función|funciones, propias}} (`Function`) hace algo y **devuelve un resultado**:
 
 ```vb
-Private Function ConIva(precio As Currency, Optional tasa As Double = 16) As Currency
+Private Function ConIva(precio As Currency, Optional tasa = 16) As Currency
     Return Round(precio * (1 + tasa / 100), 2)
 End Function
 

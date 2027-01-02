@@ -88,7 +88,13 @@ Todo parece correcto y el resultado está mal. En vez de mirar fijamente la pant
 En la casilla de consulta puedes escribir un dato o una fórmula entera y ver cuánto vale en ese instante.
 
 ::: consejo El método
-1. ¿Qué esperaba que pasara? 2. ¿Qué ha pasado? 3. ¿En qué punto dejan de coincidir? Pon la parada a mitad de camino. Si ahí los datos están bien, el fallo está después; si no, antes. En cuatro o cinco intentos lo tienes acorralado.
+Hazte tres preguntas:
+
+1. ¿Qué esperaba que pasara?
+2. ¿Qué ha pasado?
+3. ¿En qué punto dejan de coincidir?
+
+Pon la parada a mitad de camino. Si ahí los datos están bien, el fallo está después; si no, antes. En cuatro o cinco intentos lo tienes acorralado.
 :::
 
 ::: resumen

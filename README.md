@@ -19,7 +19,8 @@ Descarga el paquete de tu sistema desde la [última versión](https://github.com
 
 
 ## Documentación
-- [Manual de uso](docs/manual.md)
+- [Manual de usuario (PDF)](docs/VisualCarf-Manual-de-usuario.pdf): 30 capítulos con prácticas, ejercicios y referencia completa
+- [Manual breve](docs/manual.md)
 - [Arquitectura y decisiones](docs/arquitectura.md)
 - [Cambios de cada versión](CAMBIOS.md)
 - [Marca](marca/MARCA.md)

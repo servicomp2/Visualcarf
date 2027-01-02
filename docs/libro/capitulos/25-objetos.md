@@ -66,7 +66,8 @@ En una **tabla de datos**, {{`.Row`|Row}} es el registro elegido, o `Nothing` si
 ```vb
 Private Sub tblClientes_RowSelect()
     If tblClientes.Row Is Nothing Then Exit Sub
-    lblDetalle.Caption = tblClientes.Field("nombre") & " · " & tblClientes.Field("telefono")
+    lblNombre.Caption = tblClientes.Field("nombre")
+    lblTelefono.Caption = tblClientes.Field("telefono")
 End Sub
 ```
 
@@ -104,7 +105,9 @@ Private Function Form_BeforeSave() As Boolean
 End Function
 
 Private Function Form_Unload() As Boolean
-    If Me.Changed Then Return Ask("Hay cambios sin guardar. ¿Salir?", "Salir", "Seguir aquí")
+    If Me.Changed Then
+        Return Ask("Hay cambios sin guardar. ¿Salir?", "Salir", "Seguir")
+    End If
     Return True
 End Function
 ```

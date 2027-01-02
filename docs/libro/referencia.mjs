@@ -83,7 +83,16 @@ try {
     console.error(`Falta explicar en textos.json: ${faltan.join(', ')}`)
     process.exitCode = 1
   }
-  writeFileSync(process.argv[2], JSON.stringify(salida, null, 1))
+  // Las ayudas nombran las tablas de muestra de arriba: en el libro valen para cualquiera.
+  const generales = [
+    ['Campo de «categorias» en el que se guarda.', 'Campo de la tabla en el que se guarda.'],
+    ['Campo de «ventas» que señala al registro de «categorias».', 'Campo que señala al registro del formulario.'],
+    ['Qué se lee de «categorias» en lugar de su clave.', 'Qué campo de la otra tabla se lee en lugar de su clave.'],
+  ]
+  let r = JSON.stringify(salida, null, 1)
+  for (const [de, a] of generales) r = r.replaceAll(de, a)
+  if (/«(categorias|ventas)»/.test(r)) throw new Error('Una ayuda nombra una tabla de muestra')
+  writeFileSync(process.argv[2], r)
 } finally {
   await s.close()
 }

@@ -135,7 +135,9 @@ En la casilla de consulta escribe cualquier expresión: `total * 2`, `tblLineas.
 Public Function Titulo(frase As String) As String
     Dim palabra, r As String
     For Each palabra In Split(Trim(frase), " ")
-        If palabra <> "" Then r = r & UCase(Left(palabra, 1)) & LCase(Mid(palabra, 2)) & " "
+        If palabra <> "" Then
+            r = r & UCase(Left(palabra, 1)) & LCase(Mid(palabra, 2)) & " "
+        End If
     Next
     Return Trim(r)
 End Function

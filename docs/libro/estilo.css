@@ -137,3 +137,7 @@ dl { margin: 0; } dt { font-weight: 700; color: var(--acento); margin-top: 2.4mm
 .alfabetico p { margin: 0 0 .6mm; padding-left: 3mm; text-indent: -3mm; hyphens: none; }
 .alfabetico .letra { font-size: 12pt; font-weight: 700; color: var(--acento); margin: 3mm 0 1mm; break-after: avoid; }
 table:not(.ref) { break-inside: avoid; }
+.cuerpo dl { columns: 2; column-gap: 9mm; } .cuerpo dt:first-child { margin-top: 0; } dd { break-inside: avoid; }
+table.ref td { padding-top: .75mm; padding-bottom: .75mm; }
+p:has(+ .codigo), p:has(+ figure), p:has(+ table) { break-after: avoid; }
+.cuerpo dt { margin-top: 1.5mm; }

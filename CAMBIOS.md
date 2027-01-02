@@ -1,6 +1,7 @@
 # Cambios
 
 ## Sin publicar
+- Manual de usuario en PDF: 30 capítulos paso a paso con un ejemplo completo, ejercicios resueltos y toda la referencia.
 
 ## 0.0.6 (2027-01-01)
 - Escribir código al estilo de Visual Basic 6, para quien lo necesite: en los eventos, en módulos y en clases. Los bloques siguen siendo la
