@@ -315,7 +315,7 @@ def app():
 
 def teclea(n, escrito):
     """Escribe en el editor donde esté el cursor."""
-    n._pedir("POST", f"/element/{n.espera('#codigo')[ELEMENTO]}/value", {"text": escrito})
+    n._pedir("POST", f"/element/{n.espera('#codigo')[ELEMENTO]}/value", {"text": escrito.replace("\n", "\ue007")})
 
 
 def codigo_es(n, esperado, que):
@@ -345,7 +345,7 @@ def usar_ide(n):
     def pieza(id, nombre):
         n.js("const b = document.querySelector(`[data-control=${arguments[0]}]`); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))", id)
         n.cumple(f"return document.querySelector('.propiedades #prop-nombre')?.value === '{nombre}'", f"se añade {nombre}")
-    pieza("texto", "txtTexto")
+    pieza("texto", "txtCaja")
     pieza("boton", "btnBoton")
 
     # Un módulo: el final se escribe solo y el nombre se cambia en todas partes.
@@ -353,10 +353,10 @@ def usar_ide(n):
     n.espera("#codigo")
     teclea(n, "Public Function Doble(n)\nReturn n * 2")
     codigo_es(n, "Public Function Doble(n)\n    Return n * 2\nEnd Function", "sangra y cierra la función")
-    n.escribe("#modulo-nombre", "Date")
+    n.elige("#modulo-nombre", "Date")
     n.js("document.activeElement.blur()")
     n.espera(".editor-codigo .error")
-    n.escribe("#modulo-nombre", "Calculos")
+    n.elige("#modulo-nombre", "Calculos")
     n.js("document.activeElement.blur()")
     n.espera(".modulos .item", "Calculos")
 
@@ -366,12 +366,12 @@ def usar_ide(n):
     n.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'F7', bubbles: true, cancelable: true}))")
     codigo_es(n, "Private Sub btnBoton_Click()\n    \nEnd Sub\n", "se escribe la rutina del evento")
     n.cumple("return document.activeElement.id === 'codigo' && document.querySelector('#codigo-evento').value === 'btnBoton_Click'", "el cursor está dentro")
-    teclea(n, "If txtTexto.Text = \"\" Then\nMsgB")
+    teclea(n, "If txtCaja.Text = \"\" Then\nMsgB")
     n.espera(".opciones [aria-selected=true]")
     n.captura("c1-sugerencias")
     teclea(n, "\n \"Falta\"\nEnd If\n")
-    codigo_es(n, "Private Sub btnBoton_Click()\n    If txtTexto.Text = \"\" Then\n        MsgBox \"Falta\"\n    End If\n    \nEnd Sub\n", "acepta la sugerencia y coloca End If")
-    teclea(n, "txtTexto.Texx = Calculos.Doble(4)")
+    codigo_es(n, "Private Sub btnBoton_Click()\n    If txtCaja.Text = \"\" Then\n        MsgBox \"Falta\"\n    End If\n    \nEnd Sub\n", "acepta la sugerencia y coloca End If")
+    teclea(n, "txtCaja.Texx = Calculos.Doble(4)")
     n.espera(".editor-codigo footer .falla", seg=5)
     assert "Texx" in n.js("return document.querySelector('.editor-codigo footer .falla').textContent")
     n.cumple("return document.querySelector('.margen .mal')?.dataset.linea === '5'", "el error se marca en su línea")
@@ -388,15 +388,15 @@ def usar_ide(n):
     n.elige("#codigo-objeto", "Form")
     n.elige("#codigo-evento", "Form_Load")
     n.cumple("return document.querySelector('#codigo').value.includes('Private Sub Form_Load()')", "se añade Form_Load")
-    teclea(n, "Dim i, total\nFor i = 1 To 3\ntotal = total + Calculos.Doble(i)\nNext\ntxtTexto.Text = total")
-    n.cumple("return document.querySelector('#codigo').value.endsWith(`Private Sub Form_Load()\n    Dim i, total\n    For i = 1 To 3\n        total = total + Calculos.Doble(i)\n    Next\n    txtTexto.Text = total\nEnd Sub\n`)", "el bucle queda sangrado")
+    teclea(n, "Dim i, total\nFor i = 1 To 3\ntotal = total + Calculos.Doble(i)\nNext\ntxtCaja.Text = total")
+    n.cumple("return document.querySelector('#codigo').value.endsWith(`Private Sub Form_Load()\n    Dim i, total\n    For i = 1 To 3\n        total = total + Calculos.Doble(i)\n    Next\n    txtCaja.Text = total\nEnd Sub\n`)", "el bucle queda sangrado")
     linea = n.js("return document.querySelector('#codigo').value.split('\\n').findIndex(l => l.includes('total + Calculos')) + 1")
     n.clic(f".margen [data-linea='{linea}']")
     n.espera(f".margen .para[data-linea='{linea}']")
 
     # Cambiar el nombre de un control llega al código.
     ver(n, "frmNuevo")
-    n.js("const e = [...document.querySelectorAll('.propiedades .objeto option')].find(o => o.textContent.startsWith('txtTexto')); const s = e.parentElement; s.value = e.value; s.dispatchEvent(new Event('change', {bubbles: true}))")
+    n.js("const e = [...document.querySelectorAll('.propiedades .objeto option')].find(o => o.textContent.startsWith('txtCaja')); const s = e.parentElement; s.value = e.value; s.dispatchEvent(new Event('change', {bubbles: true}))")
     n.clic(".propiedades button[aria-label=Propiedades], .propiedades button[title=Propiedades]")
     n.escribe("#prop-nombre", "txtSuma")
     n.js("document.activeElement.blur()")
@@ -411,7 +411,7 @@ def usar_ide(n):
     n.captura("c3-bloque")
     n.clic(".acciones .codigo button", "Pasar a código")
     n.cumple("return document.querySelector('#codigo')?.value.startsWith('Private Sub btnBoton_Click()\\n    Calculos.Doble txtSuma.Value\\n    If txtSuma.Text')", "la acción pasa al principio de su rutina")
-    assert "txtTexto" not in n.js("return document.querySelector('#codigo').value")
+    assert "txtCaja" not in n.js("return document.querySelector('#codigo').value")
 
     # Depurar: se para en la línea, enseña las variables, calcula y entra en la función.
     linea += 1
@@ -429,7 +429,7 @@ def usar_ide(n):
     n.clic(".herramientas [aria-label='Paso a paso']")
     n.cumple("return document.querySelector('#codigo-objeto') && document.querySelector('.margen .aqui')", "y vuelve a quien la llamó")
     n.clic(".herramientas [aria-label=Continuar]")
-    n.cumple(f"return document.querySelector('.margen .aqui')?.dataset.linea === '{linea}' && /\\b2\\b/.test(document.querySelector('.depuracion .datos').innerText)", "se para en la vuelta siguiente")
+    n.cumple(f"return document.querySelector('.margen .aqui')?.dataset.linea === '{linea}' && /\\b3\\b/.test(document.querySelector('.depuracion .datos').innerText)", "se para en la vuelta siguiente")
     # Sin la parada, sigue hasta el final.
     n.clic(f".margen [data-linea='{linea}']")
     n.clic(".herramientas [aria-label=Continuar]")
@@ -452,7 +452,7 @@ def ide():
     p = json.loads((TMP / "con-codigo/con-codigo.vcarf").read_text())
     assert p["modulos"][0]["nombre"] == "Calculos" and "programa" not in p, "el proyecto guarda lo escrito y no lo traducido"
     # La misma aplicación, sin depurar.
-    n = Navegador(MOTOR, ["--proyecto", str(traducir(p, "con-codigo/listo.vcarf"))])
+    n = Navegador(MOTOR, ["--proyecto", str(traducir(p, "listo.vcarf"))])
     try:
         n.cumple("return document.querySelector('[data-nombre=txtSuma] input')?.value === '12'", "Form_Load suma con la función del módulo")
         n.clic("[data-nombre=btnBoton] button")

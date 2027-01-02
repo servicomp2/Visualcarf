@@ -20,6 +20,8 @@ actual=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 pagina=$(python3 -c 'import json; print(json.load(open("ide/tauri.conf.json"))["plugins"]["updater"]["endpoints"][0].split("/latest/")[0])')
 
 if [ "${1:-}" = --enviar ]; then
+  # Las pares se quedan en este equipo; sus cambios salen en el aviso de la impar siguiente.
+  (( ${actual##*.} % 2 )) || fallo "La $actual es par: a GitHub solo van las impares."
   git rev-parse -q --verify "refs/tags/v$actual" >/dev/null || fallo "La versión $actual no está preparada."
   [ "$(git rev-parse "v$actual^{commit}")" = "$(git rev-parse HEAD)" ] || fallo "main ha cambiado después de preparar la $actual."
   # La rama de prueba de esta versión, si la hubo, ya no hace falta.

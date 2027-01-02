@@ -560,6 +560,7 @@ class Estado {
       const texto = suya ? antes.split('\n').toSpliced(suya.linea, 0, ...lineas).join('\n') : `${antes}${antes ? '\n\n' : ''}${escribirEvento(e, `${lineas.join('\n')}\n`)}`
       this.cambiar(() => {
         f.codigo = texto.trimEnd() + '\n'
+        if (suya) codigo.mover(f.nombre, suya.linea, lineas.length)
         lista.splice(0)
       })
       this.verCodigo(f.id, rutinaLlamada(f.codigo!, nombre)!.linea + 1)

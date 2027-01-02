@@ -39,6 +39,8 @@ def main():
             p = fichas[clave]
             assert p["license"] or p["license_file"], f"{clave} no declara licencia"
             todos.append((p["name"], p["version"], p["license"] or "ver texto", textos(Path(p["manifest_path"]).parent)))
+        # Va dentro de cada AppImage que se genera.
+        todos.append(("AppImage type2-runtime", "", "MIT", textos(RAIZ / "crates/proyecto/appimage")))
         todos.append(("WebView2Loader.dll", "", "Microsoft Edge WebView2 SDK (solo en Windows)", []))
         por_texto = {}
         lineas = ["Componentes de terceros incluidos en este programa y sus licencias.", ""]

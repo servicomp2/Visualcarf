@@ -96,6 +96,24 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
 - Notificaciones del sistema sin dependencias pesadas: D-Bus con GLib en Linux y WinRT en Windows, donde la aplicación se
   registra en `HKCU\Software\Classes\AppUserModelId`.
 
+### Código
+Todo está en `web/src/nucleo/codigo`. El código no se compila ni pasa por `eval`: el IDE lo traduce a una lista de órdenes y el motor las ejecuta.
+- **Recorrido**: `lexico.ts` (piezas) → `sintaxis.ts` (árbol y errores) → `traducir.ts` (órdenes simples, `Programa`) → `maquina.ts` (pila).
+  Las dos primeras partes solo van en el IDE: la aplicación lleva el programa ya traducido y no lo escrito.
+- El proyecto guarda lo escrito: `codigo` en cada formulario y `modulos`. `conPrograma` lo cambia por `programa` al generar. Al ejecutar
+  desde el IDE va en un archivo temporal (`--programa`), con los nombres de las variables locales para depurar.
+- Lo que el código toca se declara en tablas de miembros: `pantalla.ts` (controles y formulario), `base.ts` (`DB`, tablas y registros) y
+  `ventana.ts` (`Application`, informes, mensajes). De ahí salen también las sugerencias del editor y la comprobación de nombres.
+- Cada evento hace primero sus bloques y después su rutina. `eventos.ts` decide el nombre: `btnGuardar_Click`.
+- **Transacciones**: una dentro de otra cuenta como la misma. Si la de dentro se deshace, la de fuera no se puede guardar.
+- **Bloques a código** (`ide/aCodigo.ts`): el resultado debe hacer lo mismo. `aCodigo.test.ts` pasa todas las acciones y compara unas cincuenta fórmulas
+  calculadas de las dos maneras. Una acción nueva no compila hasta que se añade ahí.
+- **Depurador**: la máquina avisa antes de cada línea solo si se está depurando. La interfaz de la aplicación guarda las paradas, para no
+  preguntar al motor en cada línea. Lo que se consulta lo traduce el IDE y la máquina lo calcula con una copia de las variables.
+- **Editor** (`EditorCodigo.svelte`): un `textarea` transparente sobre el texto con colores. Así el cursor, la selección y Deshacer son
+  los del sistema; para no perderlos, el editor escribe con `execCommand('insertText')`.
+- Al cambiar un nombre, `renombrar.ts` lo cambia en el código. Un campo, solo donde se sabe de qué tabla es; el resto lo señala la lista de errores.
+
 ### Datos y lógica avanzada
 - `formula.ts` analiza y calcula las fórmulas; no usa `eval`.
 - **Transacciones.** El puente abre una y devuelve su número (`lote`); las órdenes que lo llevan van por esa conexión. Si la
@@ -110,8 +128,11 @@ recurso dentro del APK, no al final del ejecutable), firmar el APK y adaptar los
   responde a ninguna orden de datos, ni abre ventanas o informes que el rol no pueda ver. Crear, cambiar y eliminar los limita
   la interfaz. No sustituye a los permisos del servidor.
 - **Copias.** Un formato propio, igual para las tres bases, con las tablas en orden de sus relaciones. Se restaura en una transacción.
-- **Instaladores.** El `.deb` se escribe en Rust (ar, tar y gzip), sin `dpkg`. El de Windows es un programa propio con el
-  paquete al final: así los dos salen desde cualquiera de los dos sistemas, sin instalar nada.
+- **Instaladores** (`crates/proyecto/src/instaladores.rs`). El `.deb` se escribe en Rust (ar, tar y gzip), sin `dpkg`. El AppImage es el arranque
+  oficial (`crates/proyecto/appimage`, en el repositorio y con su huella comprobada) seguido de un squashfs escrito con `backhand`. El de Windows
+  es un programa propio (`crates/instalador`), un asistente `PropertySheet` con el paquete al final. Los tres salen
+  desde cualquiera de los dos sistemas, sin instalar nada.
+- El AppImage usa el WebKitGTK del equipo: llevarlo dentro lo haría muchas veces mayor.
 
 ### Administrador de datos
 - **Consultas guardadas** (`consultas.rs`, `consultas.ts`). El proyecto guarda la definición y la base, una vista más una tabla
@@ -156,7 +177,7 @@ los informes y los controles. **Un importe no se suma nunca con `+` ni se redond
 
 ## Formato `.vcarf`
 JSON con `formato: 1`. Los tipos están en `web/src/nucleo/modelo.ts`. `esquema` es una copia de las tablas usadas, que el
-motor crea la primera vez si la base es SQLite. `consultas` y `diagrama` son las consultas guardadas y el sitio de cada tabla.
+motor crea la primera vez si la base es SQLite. `codigo` y `modulos` son lo escrito en código. `consultas` y `diagrama` son las consultas guardadas y el sitio de cada tabla.
 
 ## Componentes de terceros
 | Componente | Licencia |
@@ -170,6 +191,8 @@ motor crea la primera vez si la base es SQLite. `consultas` y `diagrama` son las
 | reqwest, keyring, tempfile (solo en el IDE) | MIT o Apache 2.0 |
 | calamine, csv, encoding_rs (solo en el IDE) | MIT; MIT o Unlicense; MIT o Apache 2.0, y BSD 3-Clause |
 | IBM Plex Sans | SIL OFL 1.1 |
+| backhand (solo en el IDE) | MIT o Apache 2.0 |
+| Arranque de AppImage (type2-runtime) | MIT |
 | WebView2Loader.dll | Microsoft, redistribuible con el SDK de WebView2 |
 
 La lista completa, con sus textos, la crea `herramientas/terceros.py`. El IDE la incluye y copia la del motor junto a cada

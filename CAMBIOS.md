@@ -1,6 +1,15 @@
 # Cambios
 
 ## Sin publicar
+- Escribir código al estilo de Visual Basic 6, para quien lo necesite: en los eventos, en módulos y en clases. Los bloques siguen siendo la
+  forma normal de trabajar; el código está oculto y se activa en **Configuración > Entorno**.
+- Editor con colores, sugerencias, sangrado automático y errores marcados en su línea, también los de las consultas.
+- Pasar a código los bloques de un evento o un procedimiento, y usar desde los bloques las funciones escritas en código.
+- La base de datos desde el código, sin abrir ni cerrar nada: `For Each c In DB.clientes`. El SQL es el mismo para SQLite, PostgreSQL y MariaDB.
+- Depurador línea a línea: paradas, variables y consultas.
+- Tus aplicaciones para Windows llevan un instalador con asistente: condiciones, carpeta, accesos directos y finalizar.
+- Tus aplicaciones para Linux se pueden generar también como AppImage, un solo archivo para cualquier distribución.
+- Al generar eliges los formatos, y los de Linux y Windows se crean desde los dos sistemas.
 - Los cálculos son decimales y exactos, como en COBOL: 0,1 + 0,2 es 0,3 y no se pierde ni un céntimo, sumes lo que sumes. Vale para
   las fórmulas, las acciones, los informes, los gráficos y las consultas, con 50 cifras en los pasos intermedios.
 - Siete formas de redondear en `REDONDEAR`, incluida la de la banca: `REDONDEAR({total}; 2; "par")`.

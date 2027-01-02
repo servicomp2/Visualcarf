@@ -220,6 +220,82 @@ Pulsa el punto que hay junto a una acción y ejecuta con **F5**. La aplicación 
 **Depuración** enseña los datos de ese momento. Puedes consultar uno o probar una fórmula, avanzar **paso a paso** (F8), pasar un
 procedimiento de una vez (Mayús+F8) o continuar (F5). Ahí salen también los errores. **Ctrl+F5** ejecuta sin detenerse.
 
+### Escribir código (opcional)
+Los bloques bastan para casi todo. Si necesitas más, activa **Configuración > Entorno > Escribir código**. El lenguaje es como el de
+Visual Basic 6, más sencillo. Un proyecto que ya lleva código lo enseña sin activarlo.
+
+**Dónde se escribe**
+- **En un evento**: elige el control y pulsa **F7**, o **Escribir código** bajo sus acciones. Si el evento tiene también bloques, se
+  hacen primero los bloques. Mayús+F7 vuelve al formulario.
+- **En un módulo**: funciones que se usan desde cualquier sitio, como `Calculos.ConIva(100)`. Se crea en el explorador.
+- **En una clase**: un molde para crear objetos, cada uno con sus datos: `Dim f As New Factura`.
+
+Usa un módulo para funciones sueltas, que es lo normal, y una clase si necesitas varias cosas iguales a la vez.
+
+**De los bloques al código y al revés**
+- **Pasar a código**, bajo las acciones de un evento o en un procedimiento, las escribe como código. No hay camino de vuelta, salvo Deshacer.
+- La acción **Usar una función escrita en código** llama desde los bloques a una función pública de un módulo.
+
+**El editor** sugiere mientras escribes (Ctrl+Espacio las pide), sangra, cierra `End Sub` y marca los errores en su línea. Las
+variables se declaran siempre con `Dim`. Al cambiar el nombre de un control, un formulario, una tabla o un campo, cambia también en el código; dentro
+del SQL no, pero queda señalado como error.
+
+```vb
+Private Sub btnCobrar_Click()
+    Dim total As Decimal(12, 2), linea
+    For Each linea In DB.lineas.Where("factura = ?", txtNumero.Value)
+        If linea.cantidad = 0 Then Continue For
+        total = total + linea.cantidad * linea.precio
+    Next
+    If Not Ask("¿Cobrar " & Format(total, "#,##0.00") & "?") Then Exit Sub
+    lblTotal.Caption = total
+End Sub
+```
+
+| Para | Se escribe |
+|---|---|
+| Decidir | `If… ElseIf… Else… End If`, `Select Case` |
+| Repetir | `For… Next`, `For Each… In`, `Do While… Loop`, `Exit For`, `Continue For` |
+| Atender un fallo | `Try… Catch… End Try` con `Err.Description`, o `On Error GoTo` como en VB6 |
+| Avisar y preguntar | `MsgBox`, `Ask`, `InputBox`, `Notify` |
+| Un control | `txtNombre.Text`, `.Value`, `.Enabled`, `.Visible`, `.SetFocus`, `.ErrorText`, `.Valid` |
+| Una lista o una tabla | `lst.AddItem`, `tbl.Row.campo`, `tbl.Field("campo")`, `Sum(tbl.Column("total"))` |
+| El formulario | `Me.Save`, `Me.AddNew`, `Me.Delete`, `Me.Close`, `Me.campo`, `Me.IsNew` |
+| Otro formulario | `frmCliente.Show 5`; antes puedes darle datos: `frmCliente.txtNombre.Text = "Ana"` |
+| Informes | `Reports.rptVentas.Where("total", ">", 100).Show`, `.Print`, `.Export "pdf"` |
+| Variables de los bloques | `Vars.cuenta` las del formulario y `Globals.iva` las de la aplicación |
+
+**Base de datos.** Cada tabla se usa por su nombre, sin abrir ni cerrar nada. Lo que va en `?` nunca se confunde con una orden:
+
+```vb
+Dim c As New clientes
+c.nombre = txtNombre.Text
+c.Save
+
+Set c = DB.clientes.Find(5)
+If c Is Nothing Then MsgBox "No existe"
+
+MsgBox DB.ventas.Where("fecha >= ?", Date - 30).Sum("total")
+
+DB.BeginTrans
+Try
+    DB.Execute "UPDATE productos SET existencia = existencia - ? WHERE id = ?", 1, 7
+    DB.CommitTrans
+Catch
+    DB.Rollback
+    MsgBox Err.Description, vbCritical
+End Try
+```
+
+También están `.OrderBy`, `.Limit`, `.First`, `.Count`, `.Update`, `.Delete` y, para quien venga de VB6, `DB.OpenRecordset`. El SQL es el
+mismo con SQLite, PostgreSQL y MariaDB, y se comprueba al escribirlo. Dos diferencias no dependen de VisualCarf: SQLite solo iguala
+mayúsculas y minúsculas de las letras sin acento, y MariaDB no distingue las letras con acento de las que no lo llevan.
+
+**Números exactos.** `Decimal(12, 2)` guarda 12 cifras, 2 de ellas decimales: redondea y, si el número no cabe, avisa. `Currency` lleva 4 decimales.
+
+**Depurar.** Pulsa a la izquierda de una línea, o F9, y ejecuta con F5. La aplicación se para antes de hacerla y enseña las variables; puedes
+consultar cualquier expresión. F8 avanza una línea y Mayús+F8 no entra en las funciones.
+
 ### Usuarios y permisos
 En **Proyecto > Usuarios y permisos** activas la entrada con usuario y contraseña, y creas los roles: qué formularios e informes ve
 cada uno y si puede crear, cambiar o eliminar. La primera vez, la aplicación pide crear a quien la administra. Los demás
@@ -286,18 +362,29 @@ filtrarlo con lo que haya en el formulario. No hay informes dentro de otros info
 ## 8. Generar la aplicación
 Pulsa **Generar aplicación**, marca los sistemas y elige la carpeta. Se revisa el proyecto y se avisa de lo que falte.
 
-- **Linux**: un solo ejecutable. El equipo necesita `libwebkit2gtk-4.1-0` (en Debian y Ubuntu,
-  `sudo apt install libwebkit2gtk-4.1-0`).
-- **Windows**: el `.exe` y `WebView2Loader.dll`, que deben ir juntos. Windows 11 ya trae WebView2; en Windows 10 puede
-  hacer falta instalarlo desde Microsoft.
+Todos los formatos se crean igual desde Linux y desde Windows:
+
+| Sistema | Formato | Para qué |
+|---|---|---|
+| Linux | `.deb` | Debian, Ubuntu y derivados. Instala lo que necesita y añade la aplicación al menú |
+| Linux | AppImage | Cualquier distribución: un solo archivo que se abre sin instalar |
+| Linux | Programa suelto | El ejecutable, para repartirlo a tu manera |
+| Windows | Instalador | Un `.exe` con asistente: condiciones, carpeta, accesos directos y finalizar |
+| Windows | Programa suelto | El `.exe` y `WebView2Loader.dll`, que deben ir juntos |
+
+- El AppImage y el programa suelto de Linux necesitan `libwebkit2gtk-4.1-0`, que no se incluye para que pesen poco. En Debian y Ubuntu:
+  `sudo apt install libwebkit2gtk-4.1-0`.
+- Si creas el AppImage en Windows, en Linux hay que darle permiso para ejecutarse: `chmod +x archivo.AppImage`.
+- Windows 11 ya trae WebView2; en Windows 10 puede hacer falta instalarlo desde Microsoft. El instalador lo avisa.
 
 En Windows, el `.exe` lleva el icono, el nombre y la versión de tu aplicación. En Linux el icono va en la ventana; con
 Wayland, algunos escritorios no lo enseñan.
 
-Con **Crear también el instalador** salen además:
-- **Linux**: un `.deb`, para Debian, Ubuntu y derivados. Instala también lo que necesita y añade la aplicación al menú.
-- **Windows**: un `.exe` que instala sin permiso de administrador, crea los accesos directos y permite quitarla desde la
-  configuración de Windows. Sin certificado, Windows puede mostrar una advertencia.
+**Datos del instalador** guarda el autor, el correo, la web, la descripción, la categoría del menú y las condiciones de uso. Si hay
+condiciones, el asistente de Windows pide aceptarlas.
+
+El instalador de Windows no necesita permiso de administrador y la aplicación se quita desde la configuración de Windows. Sin
+certificado, Windows puede mostrar una advertencia. Para instalar sin preguntas: `instalador.exe /S`, y `/D=C:\carpeta` elige dónde.
 
 Al instalar una versión nueva encima, los datos se conservan. Sube el número en **Propiedades de la aplicación**.
 
@@ -338,4 +425,4 @@ Las aplicaciones que creas con VisualCarf no se actualizan solas: hay que repart
 
 ## 11. Configuración
 En **Herramientas > Configuración**: tema claro u oscuro de VisualCarf, color de realce, guardado automático, paneles a la
-vista, cuadrícula, editor de órdenes SQL y actualizaciones. Con un proyecto abierto están también los datos de la aplicación y su base de datos.
+vista, cuadrícula, escribir código, editor de órdenes SQL y actualizaciones. Con un proyecto abierto están también los datos de la aplicación y su base de datos.

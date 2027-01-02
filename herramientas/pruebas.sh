@@ -14,9 +14,11 @@ done
 mkdir -p salida/motores
 (cd web && npm run -s check) & a=$!
 (cd web && npx vitest run --mode test) & b=$!
+python3 herramientas/contraste_decimal.py & c=$!
 fallo=0
 cargo test -q -p vcarf-datos -p vcarf-informes -p vcarf-proyecto -p vcarf-puente -p vcarf-motor -p visualcarf || fallo=1
 wait $a || fallo=1
 wait $b || fallo=1
+wait $c || fallo=1
 [ $fallo = 0 ] && echo "Todo correcto" || echo "HAY FALLOS"
 exit $fallo
