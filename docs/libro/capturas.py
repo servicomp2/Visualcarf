@@ -244,10 +244,16 @@ def registros(n):
 
 @escena
 def importar(n):
-    (TMP / "clientes-nuevos.csv").write_text("Nombre;Teléfono;Correo;Ciudad\nRosa Gil;0414 555 8080;rosa@correo.com;Mérida\nPedro Sosa;0412 555 4040;pedro@correo.com;Coro\n", encoding="utf-8")
+    (TMP / "guardados/importar.csv").write_text("Nombre;Teléfono;Correo;Ciudad\nRosa Gil;0414 555 8080;rosa@correo.com;Mérida\nPedro Sosa;0412 555 4040;pedro@correo.com;Coro\n", encoding="utf-8")
     n.menu("Base de datos", "Importar datos…")
     n.espera(".dialogo h2", "Importar datos")
     n.foto("importar-1", ".dialogo")
+    n.clic(".dialogo button", "Elegir archivo…")
+    n.espera("#importar-nombre")
+    destino = n.js("return [...document.querySelectorAll('.dialogo select')].find((s) => [...s.options].some((o) => o.textContent.trim() === 'Una tabla nueva')).id")
+    n.elige(f"#{destino}", "clientes")
+    time.sleep(0.5)
+    n.foto("importar-2", ".dialogo")
 
 
 @escena
@@ -259,7 +265,7 @@ def diagrama(n):
     n.clic(".editor button", "Ordenar")
     n.clic(".editor button", "Ver todo")
     time.sleep(0.4)
-    n.foto("diagrama", ".editor")
+    n.foto("diagrama", ".editor", hasta=430)
 
 
 @escena
@@ -282,7 +288,7 @@ def consulta(n):
 def base(n):
     n.menu("Base de datos", "Administrar la base de datos")
     n.espera(".editor button", "Compactar la base")
-    n.foto("administrar", ".editor")
+    n.foto("administrar", ".editor", hasta=640)
 
 
 @escena
@@ -304,7 +310,7 @@ def disenar(n):
     n.escribe("[data-accion='1'] [aria-label=Título]", "Saludo")
     n.escribe("[data-accion='1'] [aria-label=Mensaje]", "¡Hola, {txtNombre}!")
     n.quita_foco()
-    n.foto("accion-mensaje", ".propiedades .acciones", margen=6)
+    n.foto("accion-mensaje", ".propiedades .acciones", hasta=230)
     n.control("")
     n.pestana("Propiedades")
     n.nombra("frmSaludo")
@@ -337,7 +343,7 @@ def alinear(n):
 def controles(n):
     """Un formulario con cada familia de controles, para las figuras del capítulo de controles."""
     grupos = {
-        "comunes": [("boton", 24, 24), ("etiqueta", 24, 72), ("enlace", 24, 104), ("casilla", 24, 136), ("interruptor", 24, 176), ("opciones", 232, 24), ("lista_visible", 232, 136), ("casillas", 456, 24), ("lista", 456, 180), ("combo", 24, 232), ("archivo", 300, 292)],
+        "comunes": [("boton", 24, 24), ("etiqueta", 24, 72), ("enlace", 24, 104), ("casilla", 24, 136), ("interruptor", 24, 176), ("opciones", 232, 24), ("lista_visible", 232, 128), ("casillas", 456, 24), ("lista", 456, 200), ("combo", 24, 272), ("archivo", 456, 272)],
         "textos": [("texto", 24, 24), ("solo_numeros", 24, 72), ("contrasena", 24, 120), ("mascara", 24, 168), ("correo", 24, 216), ("telefono", 24, 264), ("texto_largo", 320, 24), ("texto_rico", 320, 144)],
         "numeros": [("numero", 24, 24), ("deslizador", 24, 72), ("progreso", 24, 120), ("fecha", 24, 160), ("hora", 24, 208), ("fecha_hora", 24, 256), ("color", 24, 304), ("calendario", 320, 24)],
         "contenedores": [("panel", 24, 24), ("grupo", 376, 24), ("pestanas", 24, 248)],
@@ -446,7 +452,7 @@ def procedimiento(n):
     n.elige("[aria-label='Acción 1']", "devolver")
     n.escribe("[data-accion='1'] input.campo", "=REDONDEAR({precio} * 1,16; 2)")
     n.quita_foco()
-    n.foto("procedimiento", ".editor")
+    n.foto("procedimiento", ".editor", hasta=380)
     explorador(n, "frmSaludo")
     n.espera(".hoja [data-nombre=btnSaludar]")
     n.control("btnSaludar")
@@ -518,10 +524,6 @@ def usuarios(n):
     n.clic(".dialogo button", "Rol nuevo")
     time.sleep(0.3)
     n.foto("usuarios", ".dialogo")
-    n.js("[...document.querySelectorAll('.dialogo section button')].find((b) => b.textContent.trim() === 'Quitar').click()")
-    n.clic(".dialogo .peligro", "Quitar")
-    time.sleep(0.3)
-    n.js("document.querySelector('.dialogo section input[type=checkbox]').click()")
     n.clic(".dialogo nav button", "Variables")
     n.clic(".dialogo button", "Añadir variable")
     n.elige("[aria-label='Nombre de la variable 1']", "iva")
@@ -547,7 +549,7 @@ def ordenes_sql(n):
     n.escribe("[aria-label='Orden SQL']", "SELECT ciudad, COUNT(*) AS cuantos FROM clientes GROUP BY ciudad ORDER BY cuantos DESC")
     n.clic(".editor button", "Ejecutar")
     n.cumple("return document.querySelectorAll('.editor table tbody tr').length > 2", "el resultado")
-    n.foto("sql", ".editor")
+    n.foto("sql", ".editor", hasta=420)
 
 
 @escena
@@ -618,7 +620,7 @@ def asistente(n):
     n.menu("Herramientas", "Asistente")
     n.espera("[aria-label=Asistente]")
     time.sleep(0.5)
-    n.foto("asistente", ".asiste")
+    n.foto("asistente", ".asiste", hasta=320)
     n.menu("Herramientas", "Asistente")
     n.menu("Ver", "Lista de errores")
     time.sleep(0.5)

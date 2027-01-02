@@ -1,0 +1,306 @@
+{
+ "controles": {
+  "etiqueta": "Muestra un texto que quien usa la aplicación no puede cambiar: un título, el nombre de un campo o un resultado.",
+  "texto": "Una línea para escribir. Según la pieza que arrastres, admite cualquier cosa, solo letras, solo cifras, un correo, un teléfono, una contraseña o un texto con máscara.",
+  "texto_largo": "Varias líneas: observaciones, una dirección completa, una descripción.",
+  "numero": "Un número, con flechas para subir y bajar. Puedes fijar los decimales, el mínimo y el máximo.",
+  "casilla": "Una pregunta de sí o no que se contesta marcándola.",
+  "interruptor": "Lo mismo que una casilla, con aspecto de llave de luz. Se usa para encender o apagar algo.",
+  "opciones": "Varias opciones a la vista, de las que solo se puede elegir una. Ideal entre dos y cinco.",
+  "fecha": "Una fecha, escrita o elegida en un calendario que se despliega.",
+  "hora": "Una hora y sus minutos.",
+  "fecha_hora": "Una fecha con su hora, en un solo control.",
+  "calendario": "Un mes entero siempre a la vista, para elegir un día.",
+  "lista": "Una lista que se despliega y de la que se elige un elemento. Puede sacar las opciones de una tabla.",
+  "lista_visible": "Una lista que siempre enseña varios elementos a la vez. Se elige uno.",
+  "deslizador": "Un número que se cambia arrastrando un botón entre un mínimo y un máximo.",
+  "progreso": "Una barra que se llena para enseñar cuánto falta. No se cambia con el ratón: su valor lo pones tú con una acción o una fórmula.",
+  "color": "Un color, elegido en el cuadro del sistema.",
+  "boton": "Hace algo cuando se pulsa. Es el control que más acciones lleva.",
+  "enlace": "Como un botón, con aspecto de texto subrayado. Para acciones secundarias.",
+  "imagen": "Una fotografía, un dibujo o un logotipo. Queda guardado dentro de la aplicación.",
+  "separador": "Una línea, horizontal o vertical, para separar partes del formulario.",
+  "figura": "Un rectángulo o una elipse, para adornar o agrupar a la vista.",
+  "rejilla": "Los registros de una tabla o de una consulta, en filas y columnas. Si marcas **Editable**, se escribe en ella como en una hoja de cálculo.",
+  "grafico": "Un dibujo de tus datos: columnas, barras, líneas, área, circular o anillo.",
+  "combo": "Una lista en la que también se puede escribir para encontrar antes lo que se busca. Muy útil con listas largas.",
+  "casillas": "Varias opciones de las que se pueden marcar todas las que hagan falta.",
+  "arbol": "Datos que dependen unos de otros, en ramas que se abren y se cierran: categorías, cuentas, carpetas.",
+  "vista_lista": "Los registros como iconos, tarjetas o lista, con una imagen si la tabla la tiene.",
+  "texto_rico": "Un texto con negrita, cursiva, listas, alineación y colores.",
+  "archivo": "Un botón para buscar un archivo o una carpeta. Guarda su ruta, no el archivo.",
+  "web": "Una página de internet dentro del formulario. Algunos sitios no permiten verse dentro de otro programa.",
+  "divisor": "Parte el sitio en dos, con una barra que se arrastra para repartirlo.",
+  "navegador": "Botones para recorrer los registros: primero, anterior, siguiente, último, nuevo, guardar y eliminar.",
+  "panel": "Un recuadro que lleva otros controles dentro y se mueve con ellos.",
+  "grupo": "Como un panel, con un título en el borde.",
+  "pestanas": "Varias páginas en el mismo sitio. Cada una lleva sus propios controles.",
+  "temporizador": "Hace algo cada cierto tiempo. No se ve en la aplicación.",
+  "menu": "La barra de menús de arriba: Archivo, Ver, Ayuda…",
+  "menu_contextual": "El menú que aparece con el botón derecho del ratón.",
+  "barra_herramientas": "Una fila de botones con iconos debajo del menú.",
+  "barra_estado": "La línea de abajo de la ventana, para avisos cortos."
+ },
+ "miembros": {
+  "Name": "El nombre del control. Solo se lee.",
+  "Enabled": "Si se puede usar. En un temporizador, si está en marcha.",
+  "Visible": "Si se ve.",
+  "Left": "Distancia al borde izquierdo, en píxeles.",
+  "Top": "Distancia al borde de arriba.",
+  "Width": "Ancho.",
+  "Height": "Alto.",
+  "ToolTipText": "El texto que aparece al dejar el ratón encima.",
+  "BackColor": "Color de fondo: `\"#FFBE45\"` o un nombre en inglés, como `\"red\"`.",
+  "ForeColor": "Color del texto.",
+  "BorderColor": "Color del borde.",
+  "FontName": "Tipo de letra.",
+  "FontSize": "Tamaño de la letra, en píxeles.",
+  "FontBold": "Negrita.",
+  "FontItalic": "Cursiva.",
+  "FontUnderline": "Subrayado.",
+  "SetFocus": "Lleva el cursor al control.",
+  "Caption": "El texto que se lee en el control.",
+  "Text": "Lo que contiene, siempre como texto.",
+  "Value": "Lo que contiene, con su tipo: número, fecha, verdadero o falso…",
+  "Locked": "Solo lectura.",
+  "Valid": "Si lo escrito cumple sus reglas. Solo se lee.",
+  "ErrorText": "El aviso rojo que se ve junto al control. Con `\"\"` se quita.",
+  "Clear": "Lo deja vacío. En una lista, quita todas sus opciones.",
+  "MaxLength": "Cuántas letras admite.",
+  "PlaceHolder": "El texto gris que se ve mientras está vacío.",
+  "Min": "El valor más bajo.",
+  "Max": "El valor más alto.",
+  "AddItem": "Añade una opción: `lstColores.AddItem \"Rojo\"`. Con un segundo dato, en esa posición.",
+  "RemoveItem": "Quita la opción de esa posición. La primera es la 0.",
+  "List": "Las opciones, como una lista.",
+  "ListCount": "Cuántas opciones hay.",
+  "ListIndex": "La posición de la elegida, desde 0; -1 si no hay ninguna.",
+  "Picture": "La imagen.",
+  "Row": "El registro elegido, o `Nothing`: `tblProductos.Row.nombre`.",
+  "Field": "Un campo del registro elegido: `tblProductos.Field(\"nombre\")`.",
+  "Refresh": "Vuelve a leer los datos.",
+  "RowCount": "Cuántas filas tiene una tabla que se edita.",
+  "Column": "Los valores de una columna de una tabla que se edita: `Sum(tblLineas.Column(\"importe\"))`.",
+  "SelectedItems": "Las casillas marcadas, para recorrerlas con `For Each`.",
+  "Selected": "Si una casilla está marcada: `casExtras.Selected(\"Queso\")`.",
+  "Address": "La dirección de la página.",
+  "Tab": "La pestaña que está a la vista. La primera es la 0.",
+  "Interval": "Cada cuántos milisegundos se repite. El mínimo es 10."
+ },
+ "acciones": {
+  "guardar": "Comprueba los datos y guarda el registro del formulario. Si algo no es válido, lo marca y no sigue.",
+  "validar": "Revisa todos los controles, marca los que fallan y, si hay alguno, no sigue. No guarda nada.",
+  "nuevo": "Vacía el formulario para escribir un registro nuevo.",
+  "eliminar": "Borra el registro que se está viendo. Pide confirmación, salvo que lo desmarques.",
+  "primero": "Enseña el primer registro de la tabla.",
+  "anterior": "Enseña el registro anterior.",
+  "siguiente": "Enseña el registro siguiente.",
+  "ultimo": "Enseña el último registro.",
+  "refrescar": "Vuelve a leer las tablas, las listas y los gráficos.",
+  "si": "Hace unas acciones si se cumplen las condiciones y otras si no.",
+  "preguntar": "Enseña una pregunta con dos botones y hace unas acciones u otras según la respuesta.",
+  "crear_registro": "Añade un registro a cualquier tabla, con los campos que indiques. Puede guardar su clave en una variable.",
+  "cambiar_registros": "Cambia campos en todos los registros que cumplan las condiciones. Sin condiciones, en todos.",
+  "borrar_registros": "Borra los registros que cumplan las condiciones. Sin condiciones, todos.",
+  "buscar": "Busca un registro y hace unas acciones si lo encuentra y otras si no. Dentro se citan sus campos: `{productos.precio}`.",
+  "cuenta": "Cuenta los registros de una tabla, o calcula la suma, el promedio, el mínimo o el máximo de un campo.",
+  "transaccion": "Si falla cualquiera de las acciones de dentro, se deshacen todas.",
+  "repetir": "Repite las acciones de dentro el número de veces que digas. `{vuelta}` es por cuál va.",
+  "mientras": "Repite las acciones de dentro mientras se cumplan las condiciones.",
+  "por_cada": "Repite las acciones de dentro una vez por cada registro de una tabla. Dentro se citan sus campos.",
+  "romper": "Termina el bucle.",
+  "continuar": "Deja la vuelta actual y empieza la siguiente.",
+  "mensaje": "Enseña una ventana con un texto y espera a que se acepte.",
+  "notificar": "Enseña un aviso en una esquina, que se quita solo.",
+  "notificar_sistema": "Envía una notificación al escritorio. Si no las admite, el aviso sale dentro.",
+  "pedir": "Pregunta un dato y lo guarda en un control o en una variable. Si se cancela, no sigue.",
+  "intentar": "Hace las acciones de dentro y, si alguna falla, las otras. `{error}` es el motivo.",
+  "marcar_error": "Pone un aviso rojo en un control.",
+  "detener": "Deja de hacer lo que falte. En «Antes de guardar» impide guardar y en «Al cerrarse», cerrar.",
+  "poner": "Escribe un valor en un control o en una variable.",
+  "sumar": "Añade una cantidad a lo que ya tiene un control o una variable.",
+  "calcular": "Suma, resta, multiplica, divide o saca un porcentaje de dos valores.",
+  "mostrar": "Hace visible un control.",
+  "ocultar": "Esconde un control.",
+  "activar": "Permite usar un control, o pone en marcha un temporizador.",
+  "desactivar": "Impide usar un control, o para un temporizador.",
+  "enfocar": "Pone el cursor en un control.",
+  "abrir": "Abre otro formulario. Puede abrirlo con un registro y pasarle datos.",
+  "informe": "Enseña un informe, lo imprime o lo guarda en un archivo, con el filtro que indiques.",
+  "cerrar": "Cierra el formulario.",
+  "salir": "Cierra la aplicación entera.",
+  "esperar": "Espera los milisegundos que digas antes de seguir. 1000 es un segundo.",
+  "llamar": "Hace las acciones de un procedimiento y, si devuelve algo, lo guarda donde digas.",
+  "codigo": "Llama a una función pública de un módulo escrito en código.",
+  "devolver": "Dentro de un procedimiento, termina y entrega un resultado a quien lo usó.",
+  "respaldar": "Guarda todas las tablas en un archivo.",
+  "restaurar": "Cambia los datos actuales por los de una copia.",
+  "usuarios": "Abre la ventana para crear, cambiar y quitar usuarios.",
+  "cambiar_clave": "Abre la ventana para que cada persona cambie su contraseña.",
+  "cerrar_sesion": "Vuelve a pedir usuario y contraseña."
+ },
+ "constantes": {
+  "vbcrlf": [
+   "vbCrLf",
+   "Salto de línea, como lo escribe Windows."
+  ],
+  "vbnewline": [
+   "vbNewLine",
+   "Salto de línea."
+  ],
+  "vblf": [
+   "vbLf",
+   "Salto de línea."
+  ],
+  "vbcr": [
+   "vbCr",
+   "Retorno de carro."
+  ],
+  "vbtab": [
+   "vbTab",
+   "Tabulador."
+  ],
+  "vbnullstring": [
+   "vbNullString",
+   "Texto vacío."
+  ],
+  "vbokonly": [
+   "vbOKOnly",
+   "Botón Aceptar."
+  ],
+  "vbokcancel": [
+   "vbOKCancel",
+   "Botones Aceptar y Cancelar."
+  ],
+  "vbyesnocancel": [
+   "vbYesNoCancel",
+   "Botones Sí, No y Cancelar."
+  ],
+  "vbyesno": [
+   "vbYesNo",
+   "Botones Sí y No."
+  ],
+  "vbcritical": [
+   "vbCritical",
+   "Mensaje de error."
+  ],
+  "vbquestion": [
+   "vbQuestion",
+   "Mensaje de pregunta."
+  ],
+  "vbexclamation": [
+   "vbExclamation",
+   "Mensaje de advertencia."
+  ],
+  "vbinformation": [
+   "vbInformation",
+   "Mensaje de información."
+  ],
+  "vbsuccess": [
+   "vbSuccess",
+   "Mensaje de que todo ha ido bien."
+  ],
+  "vbok": [
+   "vbOK",
+   "Se pulsó Aceptar."
+  ],
+  "vbcancel": [
+   "vbCancel",
+   "Se pulsó Cancelar."
+  ],
+  "vbyes": [
+   "vbYes",
+   "Se pulsó Sí."
+  ],
+  "vbno": [
+   "vbNo",
+   "Se pulsó No."
+  ]
+ },
+ "me": {
+  "Name": "El nombre del formulario.",
+  "Caption": "El título de la ventana.",
+  "Width": "Ancho del contenido. Solo se lee.",
+  "Height": "Alto del contenido. Solo se lee.",
+  "Save": "Guarda el registro. Con `True`, sin decir «Guardado».",
+  "AddNew": "Empieza un registro nuevo.",
+  "Delete": "Borra el registro. Con `True`, sin preguntar.",
+  "MoveFirst": "Va al primer registro.",
+  "MovePrevious": "Va al anterior.",
+  "MoveNext": "Va al siguiente.",
+  "MoveLast": "Va al último.",
+  "Validate": "Comprueba los datos y marca los que fallan.",
+  "Refresh": "Vuelve a leer los datos.",
+  "Close": "Cierra el formulario.",
+  "IsNew": "Si el registro todavía no se ha guardado.",
+  "Changed": "Si hay cambios sin guardar."
+ },
+ "otro": {
+  "Name": "El nombre del formulario.",
+  "Show": "Lo abre. Con un registro o su clave, para cambiarlo: `frmCliente.Show 5`."
+ },
+ "aplicacion": {
+  "Title": "El nombre de la aplicación.",
+  "Version": "Su versión.",
+  "User": "El usuario que ha entrado.",
+  "UserName": "El nombre de esa persona.",
+  "Role": "Su rol.",
+  "Quit": "Cierra la aplicación.",
+  "Stop": "Termina todo lo que se estaba haciendo, también en quien lo llamó.",
+  "Refresh": "Vuelve a leer los datos de todas las ventanas.",
+  "Notify": "Notificación del escritorio: título y texto.",
+  "Backup": "Hace una copia de seguridad.",
+  "Restore": "Restaura una copia.",
+  "ManageUsers": "Abre la administración de usuarios.",
+  "ChangePassword": "Abre el cambio de contraseña.",
+  "LogOff": "Cierra la sesión."
+ },
+ "informe": {
+  "Where": "Añade una condición: campo, comparación y valor. La comparación puede ser `=`, `<>`, `>`, `>=`, `<`, `<=`, `Like`, `Not Like`, `Starts` o `Ends`.",
+  "Any": "Basta con que se cumpla una de las condiciones.",
+  "Show": "Lo enseña en pantalla.",
+  "Print": "Lo imprime.",
+  "Export": "Lo guarda en el formato que digas, por ejemplo `\"pdf\"`."
+ },
+ "db": {
+  "OpenRecordset": "Hace una consulta SQL y devuelve un Recordset.",
+  "Query": "Lo mismo que OpenRecordset, con un nombre más corto.",
+  "Value": "Hace una consulta y devuelve solo el primer dato.",
+  "Execute": "Hace una orden SQL que cambia datos. Devuelve cuántos registros cambió.",
+  "BeginTrans": "Empieza una transacción.",
+  "CommitTrans": "La termina y guarda todo.",
+  "Rollback": "La termina y lo deshace todo."
+ },
+ "tabla": {
+  "Where": "Se queda con los registros que cumplan la condición. Los datos van en `?`.",
+  "OrderBy": "Los ordena: `\"nombre\"` o `\"total DESC\"`.",
+  "Limit": "Solo los primeros.",
+  "First": "El primer registro, o `Nothing`.",
+  "Find": "El registro con esa clave, o `Nothing`.",
+  "Count": "Cuántos hay.",
+  "Exists": "Si hay alguno.",
+  "Sum": "La suma de un campo.",
+  "Avg": "El promedio de un campo.",
+  "Min": "El valor más bajo.",
+  "Max": "El valor más alto.",
+  "Update": "Cambia un campo en todos. Devuelve cuántos cambió.",
+  "Delete": "Los borra. Exige un `Where`, para no vaciar la tabla por descuido."
+ },
+ "registro": {
+  "Save": "Lo guarda: lo crea si es nuevo o lo cambia si ya existía.",
+  "Delete": "Lo borra.",
+  "Reload": "Vuelve a leerlo de la base.",
+  "IsNew": "Si todavía no se ha guardado."
+ },
+ "recordset": {
+  "EOF": "Si ya no quedan registros.",
+  "BOF": "Si se está antes del primero.",
+  "MoveNext": "Pasa al siguiente.",
+  "MovePrevious": "Vuelve al anterior.",
+  "MoveFirst": "Va al primero.",
+  "MoveLast": "Va al último.",
+  "RecordCount": "Cuántos hay.",
+  "Fields": "Los nombres de las columnas. Con un nombre o un número, su valor.",
+  "Close": "Lo cierra. No es obligatorio."
+ }
+}
