@@ -15,6 +15,7 @@ En los capítulos, además de Markdown:
 """
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -370,8 +371,10 @@ def imprimir(h, destino):
     (TMP / "manual.html").write_text(h)
     chrome = next((c for c in ("google-chrome", "chromium", "chromium-browser") if shutil.which(c)), None) or sys.exit("Falta Google Chrome o Chromium")
     destino.unlink(missing_ok=True)
+    # Chrome abre un socket en la carpeta temporal, y su ruta no puede pasar de 108 letras.
     r = subprocess.run([chrome, "--headless=new", "--no-sandbox", f"--user-data-dir={TMP / 'chrome'}", "--no-pdf-header-footer", "--generate-pdf-document-outline",
-                        f"--print-to-pdf={destino}", (TMP / "manual.html").as_uri()], capture_output=True, text=True, timeout=280)
+                        f"--print-to-pdf={destino}", (TMP / "manual.html").as_uri()], capture_output=True, text=True, timeout=280,
+                       env={**os.environ, "TMPDIR": "/tmp"})
     assert destino.exists(), r.stderr[-2000:]
     salida = subprocess.run(["pdfinfo", "-dests", str(destino)], capture_output=True, text=True).stdout
     return {m.group(2): int(m.group(1)) for m in re.finditer(r'^\s*(\d+) \[.*?\] "([^"]+)"', salida, re.M)}
