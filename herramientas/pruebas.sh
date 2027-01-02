@@ -13,7 +13,8 @@ done
 # Para compilar el IDE basta con que exista la carpeta; las pruebas no usan los motores.
 mkdir -p salida/motores
 (cd web && npm run -s check) & a=$!
-(cd web && npx vitest run --mode test) & b=$!
+# También con el equipo en inglés, como el de GitHub: cambian la coma decimal y el orden de las letras.
+(cd web && npx vitest run --mode test && LC_ALL=C.UTF-8 npx vitest run --mode test) & b=$!
 python3 herramientas/contraste_decimal.py & c=$!
 fallo=0
 cargo test -q -p vcarf-datos -p vcarf-informes -p vcarf-proyecto -p vcarf-puente -p vcarf-motor -p visualcarf || fallo=1

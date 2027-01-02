@@ -318,7 +318,7 @@ describe('código: vueltas, listas y consultas al depurar', () => {
     expect(dentro('Continue For')[0]).toContain('tiene que ir dentro de un For')
   })
   it('calcula con listas', async () => {
-    expect(await da('F = Sum(Array(1, 2.5, Nothing), 1) & "|" & CountA(Array("a", "", Nothing)) & "|" & Max(Array(3, 9)) & "|" & PadLeft(7, 3, "0")')).toBe('4,5|1|9|007')
+    expect(await da('F = Sum(Array(1, 2.5, Nothing), 1) & "|" & CountA(Array("a", "", Nothing)) & "|" & Max(Array(3, 9)) & "|" & PadLeft(7, 3, "0")')).toBe(`${(4.5).toLocaleString()}|1|9|007`) // la coma o el punto, según el equipo
   })
   it('consulta con las variables de ese momento, sin cambiarlas', async () => {
     const t = traducir([{ nombre: 'M', clase: 'modulo', codigo: 'Dim suya\nFunction F(n)\nDim total\ntotal = n * 2\nsuya = 5\nF = total\nEnd Function\nFunction Mas(x)\nMas = x + suya\nEnd Function' }], contexto, true)

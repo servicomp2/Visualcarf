@@ -669,7 +669,7 @@ async fn estandar(b: &Base) {
     da("SELECT v FROM medidas ORDER BY id LIMIT 2", json!([]), "1.123457 -2.68").await;
     da("SELECT SUM(total) AS s FROM compras WHERE id > 99", json!([]), "-").await;
     da("SELECT DISTINCT persona FROM compras ORDER BY persona DESC", json!([]), "2 1").await;
-    da("SELECT nombre FROM personas WHERE id = 1 UNION SELECT nombre FROM personas WHERE id < 4 UNION ALL SELECT 'z' ORDER BY nombre DESC LIMIT 1", json!([]), "z").await;
+    da("SELECT nombre FROM personas WHERE id = 1 UNION SELECT nombre FROM personas WHERE id < 4 UNION ALL SELECT '0' ORDER BY nombre LIMIT 1", json!([]), "0").await;
     da("SELECT nombre FROM personas p WHERE EXISTS (SELECT id FROM compras WHERE persona = p.id AND total > ?) AND p.saldo < (SELECT MAX(saldo) FROM personas)", json!([1]), "Ana").await;
     da("SELECT id FROM personas WHERE id NOT IN (SELECT persona FROM compras) AND nombre IN (SELECT UPPER(nombre) FROM personas) ORDER BY id", json!([]), "3 4").await;
 
